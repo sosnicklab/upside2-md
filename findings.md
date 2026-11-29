@@ -914,7 +914,7 @@ between frames and their mirror images would separate them.
 
 ---
 
-### 1.21 ConDiv workers destroy free replicas at dt 0.015; the round-4 panels; the side-chain verdict (2026-10-06/21)
+### 1.21 ConDiv workers destroy free replicas at dt 0.015; the round-4 panels; the side-chain verdict (2026-10-06/21, 11-27)
 
 **The event.** At dt 0.015 about 0.14% of worker protein-steps destroy a free replica. ff30_gdepth step 12
 (epoch_00_minibatch_12): protein 3jtz ended with replicas 11 and 12 at `avg_kinetic_energy/1.5kT` 59.3 and 176.9,
@@ -1047,7 +1047,18 @@ control ff_2.1_ctrl38 on held-out proteins; detail in `$P/training/ff21_nobp_dt0
   row (derivative on the native and free frames only), as in `ff3x_u3r`, although plan.md Phase 41 step 7b lists
   the sheet for the KL form. The arms ran on the pre-audit Upside 2 engine. Upside 3 changes BP itself (A34, A95)
   and the side-chain parameter derivatives (A98, A99), which reach the BP arms and not no-BP's single state, so the
-  verdict is Upside 2's and does not transfer to Upside 3 without its own runs.
+  verdict was Upside 2's until its own runs (next bullet).
+- **On Upside 3 the verdict holds** (user 11-24: "yes. rerun them all"; plan.md Phase 42; read 11-27). The three arms
+  retrained by the October protocol with three changes (the Upside 3 engine, the trainer's Upside 3 interface, the
+  SI's SARW of A193), each CONVERGED at step 76, panels at dt 0.009, TM as above. Mean TM, 44 domains / mdCATH:
+  released ff2.1 0.679 / 0.727 (equal to Upside 2's, p 0.51 / 0.72), BP 0.654 / 0.699, most probable state 0.652 /
+  0.698, deterministic 0.620 / 0.658. The deterministic side chain is below BP by -0.034 (p 3e-4) and -0.041 (p 4e-10,
+  lower on 70 of 89); the most-probable-state side chain is level with BP (-0.002, p 0.57 and 0.45) and above the
+  deterministic one (+0.032, +0.039); all three sit below released ff2.1 (BP -0.025 / -0.028, most probable state
+  -0.028 / -0.030). Each arm equals its October run within noise but the deterministic one on mdCATH, -0.009
+  [-0.015, -0.002] (p 0.007), which widens its loss. The sheet mixing moved in both arms read for it (mean
+  deterministic 0.0505 to 0.0003, BP 0.205 to 0.157) without moving BP's panels, so it is not likely that drop's
+  cause; the cause is not measured.
 
 ### 1.22 Round 4 after one epoch: the panels lose folding as round 3's did (2026-10-06)
 
@@ -2762,7 +2773,16 @@ User 11-25, on BBA's recurring loss: "we might need a ff design change"; "ok. pr
   but falls through its blocks, 0.541, 0.189, 0.110, 0.036. So `ur_03`, the most accurate checkpoint on test 1 (mean
   TM 0.693), does not hold BBA. Between `ur_02` and `ur_03` E_beta weakened -1.700 -> -1.623, E_alpha strengthened
   -2.001 -> -2.062 and the burial scale rose -0.102 -> -0.059. BBA is a beta-beta-alpha fold, and the split traced
-  E_beta's weakening to the DSE. Which change unfolds BBA is not measured; one arm per checkpoint.
+  E_beta's weakening to the DSE. Which change unfolds BBA is not measured; one arm per checkpoint. `ur_04` (read
+  13:16 11-26) fails both: BBA folded 0.000 (Ca-RMSD median 7.97 A; start minus `ur_04` +0.585, SE 0.073), and BBL
+  0.267 (+0.184, SE 0.091, just past two SE; blocks 0.170, 0.410, 0.405, 0.082; ff2.1 minus `ur_04` -0.010, which
+  passes), with E_alpha -2.101 and E_beta -1.555 further along the same drift.
+  `ur_05`, `ur_07` and `ur_08` (read 11-27) fail test 2 the same way: BBA folded 0.000, 0.000 and 0.123 (`ur_08`'s
+  blocks 0.456, 0.031, 0.002, 0.003: folded in its first quarter only), start minus each +0.585, +0.585, +0.462. BBL
+  0.197, 0.099 and 0.346: test 3 fails at `ur_05` (+0.254, SE 0.048) and `ur_07` (+0.352, SE 0.079) and holds at `ur_08`
+  (+0.105, SE 0.127), whose blocks fall 0.562 to 0.136. So from `ur_03` on no checkpoint holds BBA. The tests left
+  (`ur_06` and `ur_09`'s tests 2-3, test 4 of `ur_04`-`ur_09`) were cancelled 11-27 at the user's word, and the
+  tests' trajectories deleted; ff3x_u3r ends with `ur_02` its one checkpoint to pass all four.
   **Test 1 by epoch** (mean TM on the 44 domains; ff2.1 0.676): `ur_00`-`ur_07` 0.683, 0.687, 0.690, 0.693, 0.687,
   0.692, 0.690, 0.679, every one passing. `ur_07` falls back to ff2.1's level (+0.003 [-0.008, +0.015], 23 domains
   lower and 21 higher) in the epoch where the averaged backbone burial scale moved from +0.014 to +0.052, the
@@ -2786,6 +2806,15 @@ User 11-25, on BBA's recurring loss: "we might need a ff design change"; "ok. pr
   quarter 0.332. Its release also ended at 0.53 (135-138 and 144-147 lost). 47 walkers unwound and 31 came back
   (29 of the 32 that never flipped a glycine), yet no walker is helical at the block's end: here TM4 also re-opens
   without a glycine flip. With test 4 failing, `ur_01` fails the rule although tests 1-3 hold.
+  **`ur_03` passes test 4 on its draw** (block 1 COMPLETED 14:14 11-26, moved to `/project` 14:22; read 14:23): mean
+  0.907, last quarter 0.877, only 135 below 0.8. Its release ended at 0.82 (135, 146-147 lost); 2 walkers unwound,
+  32 are helical at the block's end. It does not change `ur_03`'s verdict, which test 2 already failed (BBA 0.010).
+  **`ur_02` passes test 4, so it passes the rule** (block 1 COMPLETED 14:55 11-26, moved to `/project` 14:58; read
+  14:59): mean 0.865, last quarter 0.810 (207 frames, t 0-2060), only 135-136 below 0.8. Its release ended at 0.76
+  (135, 149-151 lost); 10 walkers unwound, 5 came back, 27 helical at the block's end. With tests 1-3 held, `ur_02`
+  is ff3x_u3r's one checkpoint to pass all four, on one draw for test 4. By the user's rule (11-26) it starts
+  ff3x_u3p (plan.md Phase 44 step 6). The four draws so far follow the release: 0.53, 0.53, 0.76, 0.82 at release
+  give 0.43, 0.39, 0.87, 0.91 (3.16).
   At `ur_00` the H-bond energies have hardly moved (E_alpha -1.923, E_beta -1.828; the start -1.906, -1.846; the
   split 0.095 against 0.060), so **the helix/sheet split is not what loses BBL at epoch 0**; it grows later (0.17,
   0.30, 0.44 at `ur_01`-`ur_03`). What has moved by `ur_00` is the backbone burial scale (-0.301 -> -0.235; -0.188,
@@ -2852,6 +2881,90 @@ split at `ur_03`, every group), `panel_by_class.py` and `gly_tm4_maps.py` cover 
   nominal rate. The 12 H-bond numbers, 4 backbone burial numbers, 20 sheet energies and the 80 environment scalars
   each touch every protein, against 21,600 pair-table entries that each touch a few. Their drifts are monotonic over
   the run, and each failure traces to one of them.
+* **ff3x_u3p's probe at its start (`ur_02`, glycine balanced; relaxation visit 20:40 11-26;
+  `checks/ff3x_u3p_20261126/set_priors.log`, `probe_gly_step.txt`).** On the NSE alone, every H-bond energy and the
+  bias are pulled stronger (per step E_alpha +29.6, E_beta +21.9, E_other +4.3, bias +10.3), and the backbone burial
+  scale hardest (|g| 112 a step), so the priors' widths come out 0.010 (E_alpha), 0.017 (bias) and 0.0042 (burial
+  scale). Glycine: one round of the depth update from this data moves central glycine's ln(M_L/M_R) from 0 to a mean
+  +0.033 (34 of 39 maps above 0), toward alpha_L. The NSE alone would move it +0.129 (all 39), the DSE's share -0.096
+  (all 39): the natives hold glycine in alpha_L more than the balanced free ensemble does, and the unfolded ensembles
+  hold it there more than the SARW. That step is the depth update's Newton step applied at ETA 0.5, so under linear
+  response the rounds settle at the full step: a mean +0.066, the most-pushed map +0.200 (for scale, `ur_02`'s own
+  maps sit at +0.342). By memory `probe-balanced-start` this is a push back toward the known-bad side; at the
+  user's word ("Bound it with a prior") a Gaussian prior on the balance alone held it (width 0.0950: settled +0.031,
+  at most 0.050, the common depth +0.164 against +0.166); both the balanced start and that prior were removed later
+  the same evening (user: "We do not need to set GLY"; lesson 10.81), once the depths trained on their own data.
+* **Rare Rama cells move through the shared offsets** (user 11-26: "if we train all basin depths without restriction
+  the rare region goes off"; `diagnose_20261126/rare_cells.py`, `.txt`). Of ff3x_u3r's 5,040 (map, basin) cells,
+  2,588 have under 5 native sites; 529 of those move, all only through their central residue's shared offset
+  (pooled mode; an own deviation needs 20 sites). Start -> `ur_09`, rms |d ln M| by support: 0-1 sites 0.77, 1-5
+  0.76, 5-20 0.48, 20-50 0.46, 50-200 0.59, 200+ 0.76. The 20 largest moves are 19 thin cells (0-7 sites), the
+  non-glycine alpha_L of GLU, LEU, PHE and ALA maps, their mass cut to about 30% by the residue's shared offset
+  (+0.5 to +0.8), and ILE|left|ARG alpha_R (50 sites, -1.23). So the thin cells move most, and only because the
+  shared offset carries a residue's data-rich maps' pull into maps with no data of their own (rule 1.8's concern).
+  Support barely ranks the moves overall (Spearman -0.08): well-supported cells moved almost as far. Whether these
+  moves caused the failures is not shown: the per-term reads above put BBA's collapse on the H-bond term and
+  `ur_07`'s on the side chains, the map favoured 1xovA03's native (-1.06), and the thin cells' change makes
+  non-glycine alpha_L rarer. ff3x_u3p repeats it: its settled depth step from the relaxation visit is nearly all
+  shared (rms 0.384 against own 0.032; thin cells rms |d ln M| about 0.46), its largest ILE's alpha_R in every ILE
+  map (-1.2 to -1.3, through ILE's shared +0.43; linear response, which overstates large moves). At the user's word
+  ("Own data only"; then "if there are few data support a specific Rama map change we should stick to the original
+  value") ff3x_u3p's depths now train on each map's own data: the shared offsets folded into the deviations and
+  frozen (rama_basin mode 'data', 1442 trainable depths), and the 3598 cells under 20 native sites set back to
+  NDRD's value (at `ur_02` they sat rms 0.348 from it, 935 past 0.3, all from the pooled training of p57_09 and
+  ff3x_u3r; p57_09 alone rms 0.152). Its settled step then moves no cell under
+  20 sites, and the rest by rms |d ln M| 0.04 / 0.08 / 0.19 at 20-50 / 50-200 / 200+ sites, at most 0.28 (the
+  alpha_R of LEU, ALA, GLU maps). Glycine's maps are then not set; the training puts their relative depths. Last,
+  the start moved from `ur_02` to ff2.1 itself (user: "since ur_02 already have the distorted rama map"): `ur_02`'s
+  supported cells too sat rms 0.512 from ff2.1's map (p57_09's 0.280), much of it through the shared offsets, and a
+  prior centred on the start would have held it. Then no depth is frozen either (user: "I prefer to have a
+  penalizing function"): every depth trains under a prior centred on ff2.1 of width sigma_full sqrt(min(n + 1,
+  N_full) / N_full), so the pull back grows as the native support n falls (rama_basin mode 'graded'; on the ur_02
+  relaxation data at 0.2 and 100, a cell with no native site moves rms 1e-4, a fully supported one 0.11);
+  (sigma_full, N_full) was to be chosen by held-out transfer on the ff2.1 relaxation visit, and there that score does
+  not choose (11-27, `checks/ff3x_u3p_20261126/set_priors_ff21.txt`, `penalty_criterion.txt`). The settled step follows
+  the DSE rows as well as the NSE (its DSE part 3-4 times the NSE part in rms), and the held-out NSE map-level gap it
+  is scored on rises above 1 for every pair, falling toward 1 only as the penalty tightens (1.0296 at 0.2 / 20, 1.0054
+  at 0.2 / 400, 1.0003 at 0.1 / 1600; the hard 20-site cut 1.0302); ff3x_u3r's own rounds read the same, 1.087 down
+  to 1.005. A step fit on the NSE rows alone transfers a little (0.992-0.998, best 0.9915 at 0.5 / 100), as 1.29
+  found. So the score takes its grid's tightest pair, 0.2 / 400. No cell has 400 native sites (at most about 216), so
+  every width is 0.2 sqrt((n + 1) / 400): 0.010 with no site, at most 0.15. At it the settled step moves cells under 5
+  sites by rms |d ln M| 0.01 (ff3x_u3r: 0.77) and the 11 cells over 200 sites by 0.093, at most 0.14 (alpha_R made
+  shallower in LEU, GLU and LYS maps); glycine's ln(M_L/M_R) +1.198 to +1.171. The pilot runs at 0.2 / 400; a looser
+  pair, or a score that counts the DSE rows, was left to the user, who then asked for the decision ("decide the best
+  depth penalty for me"). The score that counts the DSE rows, the held-out proteins' value of the update's own
+  quadratic objective (`penalty_heldout.py`, `.txt`), does not choose either: their DSE part improves in proportion
+  to the step at every width (the DSE pull points the same way in held-out and training proteins), their NSE part
+  worsens, and the model has no DSE curvature to bound the pull (rama_basin's top: the map moves both of the DSE's
+  ensembles alike), so it is best at the loosest point tried (1.0 / 20, moves up to 3 nats). The depths' width is
+  therefore a tolerance, as the other groups' priors are. **The rule (11-27): the loosest penalty whose settled
+  step costs the held-out proteins no more of their NSE map-level gap than the best NSE-only fit removes (0.85%,
+  at 0.5 / 100).** For N_full past the most-supported cell (about 216 sites) only k = sigma_full / sqrt(N_full)
+  matters: k 0.010 (0.2 / 400) costs 0.54%, k 0.0125 (0.5 / 1600) 0.90%, past the bound. So 0.2 / 400 stays:
+  settled moves at most 0.20 nats, rms 0.002 below 20 sites, 0.12 above 200.
+
+### 1.49 ff3x_u3p's checkpoints: accuracy rises, BBA holds, BBL is the open test (2026-11-28)
+
+The run from ff2.1 under priors (plan.md Phase 44 step 6), read by the checkpoint rule against ff2.1's Upside 3
+references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126/read_bba_bbl_up_EE.txt`).
+* **Test 1 rises every epoch**: mean TM against ff2.1 +0.007, +0.014, +0.021, +0.028, +0.032 at `up_00`-`up_04`
+  (`up_03` [+0.015, +0.043], Ca-RMSD -0.297 A). Every class gains, but the gain leans helical and reaches
+  significance at `up_03` (Spearman with strand fraction -0.34, p 0.025; all-alpha +0.058, all-beta +0.013),
+  the sign ff3x_u3r showed at `ur_03` (-0.39, p 0.008) with all-beta then losing (-0.004); `up_04` -0.32 (p
+  0.032) with all-beta still gaining (+0.018).
+* **The parameters stay near ff2.1** (1.48's failures do not recur by `up_03`): the H-bond energies move
+  together, about 0.03 stronger (helix-sheet gap 0.02, ff2.1 0.015, ff3x_u3r 0.17 by `ur_01`); the backbone
+  burial scale -0.28 to -0.30 (ff2.1 -0.301); the sheet energies 8% from ff2.1 at `up_01`, their prior level
+  at about 1.0-1.2 from step 12; the depth rounds small (step rms 0.003-0.007).
+* **`up_00`: test 2 holds, test 3 fails on its last half** (13:06 11-28). BBA folded 0.758 against ff2.1's 0.755
+  (last half 0.794 / 0.798). BBL TM > 0.5 0.205 against 0.257 holds on the full window (SE 0.045), but its
+  blocks fall 0.306, 0.202, 0.204, 0.107 and the last half reads 0.155 against 0.279 (+0.124, SE 0.024); mean
+  TM 0.455 against 0.460, so the fold is not lost, fewer frames clear 0.5.
+* **Interim BBL reads** (13:26, every second frame, read-only; not the tests): `up_01` over frames 2000-13322 0.163
+  against ff2.1's 0.251 over the same frames (+0.088, SE 0.052), its blocks 0.112, 0.117, 0.250, 0.172, last half
+  0.211 / 0.238; `up_02` over 2000-5200 0.316 against 0.250. ff2.1's own blocks span 0.095-0.362 within one
+  arm. BBL is a marginal fold at T 0.70 read from one trajectory per arm, so a block trend within an arm is not
+  yet a trend over checkpoints; the full reads of `up_01` (about 11-28 night) and `up_02` decide it.
 
 ## 2. The hybrid model: what each side supplies
 
@@ -7013,6 +7126,33 @@ The user: "Don't assume the implicit membrane model is completely correct. It is
 **Agreement or disagreement between two models shows where they differ, not which is right. Judge a model against
 experiment or measured physics (here findings 4.12's transfer free energies, the crystal structures, HDX), and treat a
 model trained on a few systems as one more model.**
+
+### 10.81 Fix the data support, then let the training set the value (2026-11-26)
+
+User correction. After the thin Rama cells were set to train on their own data only, I kept a balanced glycine
+start and a prior holding that balance. The user: "We do not need to set GLY. The training should be able to put
+the relative basin depth to the correct value." **When a trained parameter went wrong because of how the training
+used its data (here, shared offsets moving cells with no data), fix that and let the training set the parameter;
+do not also hand-set its start or hold it with a prior. A probe of the data's push is a measurement, not a reason
+to fix the value.** A hand-set start is a design choice like any other parameter change and needs the user's word.
+
+### 10.82 A record's time comes from the clock, not from a round guess (2026-11-27)
+
+Self-caught, recurring (11-26 and twice 11-27). I stamped `WATCH_STATUS.md`'s "Latest pass" and `remote_jobs.md`'s
+"Newest" with a rounded time ahead of the clock (10:30 at 10:25; 11:17 and 11:20 at 11:16). The next pass takes its
+SINCE from that line, so a time in the future makes the probe's `sacct -S` fail and drops every job that ended in
+between from "left the queue". **Read `date` in the same command that writes the record and use that minute; never
+round up.**
+
+### 10.83 Keep the training running while its checkpoints are tested (2026-11-27)
+
+User correction. ff3x_u3p's pilot reached its 16 steps at 14:03 11-27, clean, and I left the run idle while `up_00`'s
+and `up_01`'s tests ran (tests 2-3 take about 25 h), planning to ask before the full 80. The user: "you should continue
+training instead of stopping." The run sat idle 9.5 h and then queued again for 798 CPUs. **A checkpoint's tests judge
+that checkpoint and need no stopped training: run the training on and test each epoch's checkpoint beside it; the
+tests choose among checkpoints, and a failing trend goes to the user, who decides whether to stop.** A pilot's own job
+is to show the run works (steps clean, no error line, the priors behaving), which its first steps show; queue the
+next link so it starts at once, and hold the run only when the user asks or a check finds a defect in the run itself.
 ### Wild type against G46A/G48A under ff_2.1 (2026-10-01/02)
 
 `ff3_benchmark/pdb/lambda.pdb` is byte-identical (md5 c85500a3) to Peng's

@@ -1722,3 +1722,121 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   failed because it subtracted in float64 what the trainer stores in float32; it now compares exactly in the stored
   precision. midway2 nodes 0144 and 0177 added to the exclusion law. Files: `checks/ff3x_u3p_20261126/` (README,
   scripts, `test/check.txt`), `slurm/midway2.args` and its README row.
+* **11-26 10:40-15:01, Mac Studio and midway2: the last ff3x_u3r readouts and ff3x_u3p's start (plan.md Phase 44
+  step 6).** `ur_09` test 1 at ff2.1's level (0.675 vs 0.676); `ur_04` fails tests 2 and 3 (BBA folded 0.000);
+  `ur_03` passes test 4 on its draw (0.907) but already failed test 2; **`ur_02` passes test 4** (0.865, last quarter
+  0.810), so it is ff3x_u3r's one checkpoint passing all four. Per the user's rule ff3x_u3p was built from `ur_02`
+  (every source md5-equal, its map reproduced, 39 glycine maps balanced), the test build deleted, and its relaxation
+  visit submitted. ur_02's and ur_03's glpG runs moved to `/project` (97 files md5-equal each). Two glpG blocks run on
+  the nodes excluded at 09:45, reported to the user. Files: findings.md 1.47, remote_jobs.md,
+  `checks/ff3x_u3p_20261126/` (`build_ff3x_u3p.log`, `submitted.log`).
+* **11-26 20:40-21:00, midway2 login node: ff3x_u3p's probe (plan.md Phase 44 step 6).** The relaxation visit
+  completed (8 of 8 visits, no error line). `set_priors.py` set the prior widths from it; `probe_gly_step.py` (new,
+  read-only) applied one round's depth update to a copy of the state: glycine's ln(M_L/M_R) goes 0 -> +0.033 toward
+  alpha_L (NSE +0.129, DSE -0.096). Reported to the user before any training link. Files: findings.md 1.48,
+  `checks/ff3x_u3p_20261126/` (`set_priors.log`, `probe_gly_step.py`, `probe_gly_step.txt`).
+* **11-26 21:05-22:15, Mac Studio and midway2 login node: the glycine balance prior and the pilot (plan.md Phase 44
+  step 6; user: "Bound it with a prior").** `rama_basin.py` gained a Gaussian prior on central glycine's alpha_L minus
+  alpha_R (`_balance`, in the Newton step and the step gradient; width None leaves it out); `seed_u3p.py` leaves it
+  unset; `set_priors.py` sets it by bisection so the settled step keeps every map within 0.05 (width 0.0950).
+  `check_balance.py`: bitwise equal to ff3x_u3r's module at width None, gradient matches the penalty, the step solves
+  its system, settled within 0.05. The run re-seeded from `.ndrd_start` (reproduced) and its widths reset (Adam widths
+  identical); ConDiv.py's docstring corrected. Also corrected to the user: the earlier "ten rounds would return to
+  ur_02's +0.34" was wrong; the Newton step already holds the response, so the rounds settle near +0.07. The pilot
+  50308636 submitted 22:11. Files: `checks/ff3x_u3p_20261126/` (README, scripts, logs).
+* **11-26 22:15-22:40, midway2: own-data Rama depths for ff3x_u3p (plan.md Phase 44 step 6; user: "Own data only").**
+  `rare_cells.py` on ff3x_u3r: the cells with under 5 native sites moved most (rms |d ln M| 0.77), all through their
+  residue's shared offset; `rare_cells_u3p.py`: the pooled pilot would repeat it. The pilot 50308636 cancelled 22:31 in
+  its first step (no checkpoint; partial step kept without trajectories). `seed_u3p.py` now folds the shared offsets
+  into the deviations and sets mode 'data'; re-seeded (offsets bitwise unchanged), `set_priors.py` (glycine balance
+  width 0.1915), `check_balance.py` all pass, no thin cell moves. The pilot resubmitted as 50308642. Files: findings.md
+  1.48, `checks/ff3x_u3p_20261126/`, `checks/ff3x_u3r_20261123/diagnose_20261126/rare_cells.*`.
+* **11-26 22:36-22:45, midway2: thin Rama cells back to the original map (user: "stick to the original value").** The
+  own-data state kept the thin cells at `ur_02`'s values, which carried the pooled moves (rms 0.348 from NDRD). The
+  second pilot 50308642 cancelled 22:38 after 3 min; `seed_u3p.py` now sets the 3598 cells under 20 native sites to
+  offset 0; re-seeded, `set_priors.py` (widths unchanged), `check_balance.py` all pass, `rare_cells_u3p.py` no thin
+  cell moves. The pilot resubmitted as 50308645 (22:41). The side-chain arms train no depths (rama_basin is only their
+  diagnostic), so they are unaffected.
+* **11-26 22:50-23:00, midway2: glycine not set (user: "We do not need to set GLY").** The third pilot 50308645
+  cancelled 22:55 in its first step. The balanced glycine start and the balance prior removed: `seed_u3p.py` loses its
+  glycine step, `set_priors.py` sets the Adam widths only, `rama_basin.py` is ff3x_u3r's a63f2d6d again,
+  `check_balance.py` retired. Re-seeded (map 15167b54: ur_02's supported cells, NDRD on the thin cells), the Adam widths
+  identical; glycine starts at ln(M_L/M_R) +0.432. The pilot resubmitted as 50308653 (22:58). Lesson 10.81.
+* **11-26 23:05-23:20, midway2: ff3x_u3p restarted from ff2.1 (user: "since ur_02 already have the distorted rama map,
+  do you think we should start from ff2.1?", then "ok").** The ur_02 pilot 50308653 cancelled 23:10; its build archived
+  as `training/ff3x_u3p.ur02_20261126`. `build_ff3x_u3p.sh` and `seed_u3p.py` now take the ff2.1 start alone: ff2.1's
+  five files (md5-equal to the references'), round 0's library ff2.1's `common/rama.dat` itself, mode 'data', priors
+  centred on ff2.1. `read_bba_bbl_up.py` handles ff2.1 as the start (checked on synthetic arms). The new relaxation
+  visit 50308762 submitted 23:16.
+* **11-26 23:25-23:45, Mac Studio and midway2: a support-graded penalty for the Rama depths (user: "I do not like the
+  idea that completely frozen rama map parameters. I prefer to have a penalizing function").** `rama_basin.py` mode
+  'graded': every depth trains under a prior centred on ff2.1 of width sigma_full sqrt(min(n + 1, N_full) / N_full);
+  `seed_u3p.py` sets it; `set_priors.py` chooses (sigma_full, N_full) by held-out transfer; `check_graded.py` passes on
+  the ur_02 build's relaxation data (old modes bitwise, widths by formula, step solves its system, nothing frozen).
+  The ff2.1 run re-seeded graded with its pending relaxation visit 50308762 held for the swap. The first seed run
+  failed only in its summary print with the widths unset; fixed (`describe` prints "widths unset") and re-run.
+* **11-27 04:42-05:00, midway2: ff3x_u3p's penalty set and its pilot submitted.** The ff2.1 relaxation visit
+  50308762 COMPLETED 04:42 (8 of 8, 57 of 57 each, no error line). `set_priors.py` set the Adam widths and took the
+  depth penalty (sigma_full 0.20, N_full 400) at its grid's tight edge; `penalty_criterion.py` (new, read-only)
+  shows why: with the DSE rows in the step the held-out NSE score only falls toward no step (findings 1.48).
+  `check_graded.py` and `rare_cells_u3p.py` pass. Pilot link 50309401 submitted 04:55, R. Files: the run's
+  `initial_checkpoint.pkl` (756ae6ed; before, `.no_prior_widths`), `checks/ff3x_u3p_20261126/` (`set_priors_ff21.txt`,
+  `penalty_criterion.py` and `.txt`, `check_graded_ff21.txt`, `rare_cells_ff21.txt`, `submitted.log`), findings 1.48,
+  plan.md Phase 44 step 6, remote_jobs.md.
+* **11-27 05:00-08:10, midway2: ff3x_u3r's last test reads.** `ur_07` (03:12), `ur_05` (05:45) and `ur_08` (08:05)
+  fail test 2 (findings 1.47); the pilot's steps 0-4 clean, the Adam groups' priors holding (burial scale back toward
+  ff2.1, H-bond energies about 0.03 from it).
+* **11-27 08:30-08:50, midway2: the old tests cancelled and the disk reclaimed (user: "Cancel the tests that runs for
+  previous ff training. Cleanup the disk for space").** Nine jobs cancelled (`ur_06`, `ur_09` arms; `ur_04`-`ur_09`
+  glpG blocks), none resubmitted. `checks/disk_reclaim_20261127/` (`build_manifests.sh`, `reclaim.sh`, 11-04's
+  method): four manifests, the user chose all four groups; the build first stopped on a size mismatch (the `ur_EE` arm
+  copies on `/beagle3` are earlier snapshots), fixed to check only presence for those and equality for the
+  references; the guard line's grep fixed and run. 7,914 `.up` files, 769 GB, deleted, 0 remain: `/project` 405 G to
+  902 G free, `/beagle3` 911 G to 1.2 T. Files: remote_jobs.md (rows moved to "Finished runs", "Reclaimed"), findings
+  1.47, plan.md Phase 41 items 6, 7b, 9.
+* **11-27 11:40-11:51: the depth penalty decided (user: "decide the best depth penalty for me").** New read-only
+  `checks/ff3x_u3p_20261126/penalty_heldout.py`: the held-out proteins' value of the update's quadratic objective over
+  21 (sigma_full, N_full) pairs; it improves without bound as the penalty loosens (the DSE pull has no curvature), so it
+  cannot choose. Rule taken: the loosest penalty costing held-out proteins no more NSE gap than the NSE-only fit removes
+  (0.85%); the running 0.2 / 400 costs 0.54% and stays, so the pilot runs on unchanged. Files: findings 1.48, plan.md
+  Phase 44 step 6 and Known Errors, remote_jobs.md.
+* **11-25 to 11-27 11:40, Mac Studio: the three side-chain arms on Upside 3, finished and read (plan.md Phase 42).**
+  All three CONVERGED at step 76 (nobp, ctrl, bpmax); the last links' wall limits cut to about 1.5 times their work
+  (user "ok" 11-26), which let nobp's 12-node link start after 21 h in the queue. Both panels at dt 0.009 for each arm
+  (bpmax's checked on its own engine), TM paired by `tm.sbatch`. Mean TM, 44 domains / mdCATH: ff2.1 0.679 / 0.727,
+  ctrl 0.654 / 0.699, bpmax 0.652 / 0.698, nobp 0.620 / 0.658. Upside 2's verdict holds: nobp below BP (-0.034, -0.041),
+  bpmax level with BP, every arm below ff2.1; only nobp's mdCATH moved from October (-0.009, p 0.007). Watched by a
+  local 10-min poller (`scratchpad/sc_audit/monitor/`), stopped at the end. Fixes on the way: the poller's step reader
+  (a filename prefix once a run had two logs); a count corrected in plan.md (16 of 20 sheet types, not 15). Files:
+  plan.md Phase 42, findings.md 1.21, upside3.md 7.1, remote_jobs.md (line 1 moved to "Finished runs").
+* **11-27 12:00-13:40, Mac Studio: Peng's benchmark for the three Upside 3 side-chain arms (plan.md Phase 42 step 9).**
+  User: "Continue in them anyway", then, shown about 130,000 of 336,834 SU, "Arms + ff2.1 on A241". New bench
+  `upside3_validation/peng_sc/` from the existing Upside 3 bench (paths changed; env chosen by force field;
+  `--nice=30000` so `ff3x_u3p` keeps priority; a collector and `compare_sc.py` from October's). Step-76 force fields
+  staged md5-equal (bpmax only in its own tree); ff2.1's two A241 references linked. Login-node checks pass for all
+  four (mode, binary, 100 tu finite); `--test-only` passed; 126 arms and the collector submitted 13:26, every written
+  config's mode flag as expected. Files: plan.md Phase 42 step 9, remote_jobs.md line 1, the bench's README.
+* **11-27 20:40-21:20, midway2: ff3x_u3p's direction after the pilot, read-only (user: "How is the training looking? Is
+  ff moving toward promising direction?").** Piped scripts, nothing written on the cluster. Parameter drift
+  (`param_traj.py` on ff_2.1, `up_00`, `up_01`): bb env 0.7%, environment weights 3.7% (epoch 1 partly undid epoch 0),
+  H-bond 1.0%, sheet 8.4%, side chains 0.5%, against ff3x_u3r's 2.3 / 11.7 / 0.8 / 9.5% in its first epoch alone; the
+  H-bond helix-sheet gap 0.019 (ff2.1 0.015, ur_01 0.17), both energies 0.03 stronger; sheet energies still rising
+  (mean +0.009, then +0.020; cosine +0.3 with ff3x_u3r's rise), their prior term level at about 1.0 over steps 12-15.
+  Test 1 by class (`panel_by_class.py u3_ff21 up_00`): no helix-for-sheet trade (Spearman with strand fraction -0.11,
+  p 0.5; ur_03 -0.39). Interim arms, `up_00`'s first chunk against ff2.1 over the same frames (read_bba_bbl_up.py's
+  reading without its COMPLETE check): BBA folded 0.686 vs 0.706 (SE 0.060), blocks rising 0.46 to 0.86; BBL TM > 0.5
+  0.248 vs 0.268 (SE 0.066), blocks falling 0.29, 0.39, 0.18, 0.13, within ff2.1's own swing (0.16-0.34) so far. Not
+  the tests; those read the full arms. `up_01`'s test 1 (22:25) passes at +0.014; its gain over `up_00` leans
+  helical (all-alpha +0.025, alpha/beta +0.001, all-beta +0.010; Spearman with helix fraction +0.26, p 0.09), to watch
+  beside the sheet energies. Files: this entry, remote_jobs.md.
+* **11-27 23:25-23:30, midway2: ff3x_u3p's full run submitted (user: "you should continue training instead of
+  stopping").** The resume checkpoint `epoch_01_minibatch_07/checkpoint.pkl` checked read-only: epoch 2 step 0, prior
+  centres and widths equal to the initial state's (8 groups), the depth penalty graded 0.20 / 400; `.chain_starts`
+  holds 0 only. `--test-only` clean; link 50314126 submitted 23:30 (`train_chain57.sbatch RUN_DIR 80`), logged in
+  `checks/ff3x_u3p_20261126/submitted.log`. Lesson 10.83. Files: remote_jobs.md, plan.md Phase 44 step 6,
+  findings.md 10.83, memory.
+* **11-28 12:09-13:26, midway2: `up_00`'s tests 2-3 and an interim BBL look.** Both `up_00` arms COMPLETE (final
+  frames finite, KE/1.5kT 1.002-1.007); the approved read (`read_bba_bbl_up.sbatch read_bba_bbl_up_00.txt ff_2.1
+  up_00`) submitted 12:09, COMPLETED 13:06: BBA holds, BBL fails on its last half, so `up_00` fails the rule.
+  Interim BBL reads of `up_01` and `up_02` (scratchpad `partial_bbl.py`, piped, read-only) show no consistent fall.
+  Training runs on. Files: findings.md 1.49, remote_jobs.md.

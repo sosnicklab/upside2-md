@@ -518,7 +518,7 @@ Two points bear on the mappings:
 
 ### 7.1 The side-chain model
 
-Measured 10-20 and 10-21 (findings 1.21):
+Measured 10-20 and 10-21 on Upside 2, again 11-27 on Upside 3 (findings 1.21):
 * **At the two fixed points** (both continued from step 38, at step 76): mdCATH folded fraction 0.241 for
   deterministic (no-BP) side chains against 0.353 for probabilistic (BP).
   * The difference is -0.111 [-0.160, -0.065], Wilcoxon p 1e-5, lower in 54 domains and higher in 18.
@@ -526,6 +526,10 @@ Measured 10-20 and 10-21 (findings 1.21):
 * **On TM-score at the fixed points:** mdCATH 0.667 against 0.702, and the 44 domains 0.623 against 0.650.
 * **At matched length,** earlier: 0.264 against 0.365.
 * **Verdict:** the deterministic side chain loses folding on held-out proteins.
+* **On Upside 3** (retrained 11-24 to 11-27, plan.md Phase 42, findings 1.21): the verdict holds. Mean TM, 44
+  domains / mdCATH: BP 0.654 / 0.699, most probable state 0.652 / 0.698, deterministic 0.620 / 0.658, released ff2.1
+  0.679 / 0.727. The deterministic side chain is below BP on both panels (-0.034, p 3e-4; -0.041, p 4e-10); the
+  most-probable-state side chain is level with BP (p 0.57, 0.45).
 
 Every current force field (ff3.0, ff3.1, the Phase 33 runs) uses BP. The choice is the user's (plan.md Phase 25:
 "Choosing the side-chain model for Upside 3 ... is the user's"), and it has not been made (11, item 3). The GPU needs

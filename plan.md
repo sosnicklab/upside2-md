@@ -3403,7 +3403,7 @@ old (Known Errors; findings 10.74).
    - Test 4: `upside3_validation/glpg_<tag>/run.py`, `glpg_ff33_r33_19`'s with only `force_field` changed;
      `glpg/glpg_u3_block1.py`.
    - The mdCATH panel and the 32 Peng arms only for a candidate (step 1).
-6. [ ] References on the A241 build (the U1 build of A240, installed 18:20 11-23), the start = the staged
+6. [x] References on the A241 build (the U1 build of A240, installed 18:20 11-23), the start = the staged
    `ff_bba_32bbenv21`, md5-equal to `ff3x_u3r`'s `init_param` plus `rama_round_00.dat`: ff2.1 and the start on the
    44-domain panel, the BBA and BBL native arms and glpG TM4. Costs: a 44-domain panel about 45 min on 28 CPUs; a BBA
    or BBL native arm about 25 h on 14 CPUs (Upside 3 at A231: 32 and 23 time units/s); a glpG prep plus block about
@@ -3418,7 +3418,7 @@ old (Known Errors; findings 10.74).
    worker, the master's update and the epoch end; the run rebuilt and resubmitted 14:38 as 50289964 (PD). Each epoch
    end (8 steps) judged by the rule with the Upside 3 numbers once steps 4-6 are done (tags `u3_EE`); the TM4 swaps'
    reads (11-23) may add H-bond or glycine holds to a second run.
-7b. [ ] **The DSE reference bug (found 11-23; user: "a bug we need to address ... DSE is using an old version of ff to
+7b. [x] **The DSE reference bug (found 11-23; user: "a bug we need to address ... DSE is using an old version of ff to
    train new one"; findings 1.46, 10.78).** Since 11-14 the SARW reads ff2.1's `rama.dat` (`996a607b`) while the model
    reads the round's library, so every DSE row compares the trained model's unfolded state with a coil of ff2.1; on
    glycine the DSE rows undo the fix in all 48 steps of `ff3x_u3` (alpha_L -294, the NSE +104). In `ff3x_u3` and both
@@ -3443,6 +3443,9 @@ old (Known Errors; findings 10.74).
      difference of KL to 3.4e-8; the worker's record reproduced; epoch 0 starts at the relaxed frames; the average and
      the prior centre as designed. At 101 SARW frames the reference term is noisy (rms 0.13 against the contrast's
      0.07); read in the run by glycine's summed DSE rows per round, against ff3x_u3's one-signed -294 / +105.
+   - [x] ff3x_u3r finished 09:35 11-26 (80 steps). Its checkpoint tests: test 1 passes at every epoch, `ur_02` alone
+     passes all four (findings 1.47). The last tests (`ur_06`, `ur_09` arms; `ur_04`-`ur_09` glpG) cancelled 08:30
+     11-27 at the user's word and the tests' trajectories deleted with the earlier lines' (remote_jobs.md, Disk).
 8. [ ] Records: CLAUDE.md ("Shared Upside Deployment", the training tree), `upside3.md` 5.4, `remote_jobs.md`.
 9. [ ] BBA's recurring loss and a force-field design change (user 11-25: "we might need a ff design change to
    accomendate for failures like BBA"; findings 1.47).
@@ -3459,7 +3462,7 @@ old (Known Errors; findings 10.74).
      for the user: an H-bond-carrying DSE reference (findings 1.23) for the first; the native-side data or the burial
      form for the second.
    - [ ] The next trainer records NSE and DSE separately for every field.
-   - [ ] Read `ur_00`/`ur_01` tests 2-4 first: an early checkpoint passing all four can release while the design
+   - [x] Read `ur_00`/`ur_01` tests 2-4 first: an early checkpoint passing all four can release while the design
      question goes to the converged model. Tests 2-3 read 09:40 11-25 (user): `ur_00` holds test 2 and fails test 3
      (BBL 0.282 against the start's 0.451), so it does not pass; with its H-bond energies hardly moved, the BBL loss
      at epoch 0 is not the helix/sheet split (findings 1.47). `ur_01`-`ur_03`'s reads when their arms end (about 14:00,
@@ -3480,7 +3483,7 @@ old (Known Errors; findings 10.74).
    on `/beagle3`: the five glpG blocks mid-block (a block cannot resume; each moves at its end), and the Upside 3 tree,
    which every job reads for its code and `ur_00`-`ur_04`'s force fields (reads create no files).
 
-### Phase 42 - the three side-chain arms retrained on Upside 3 (STARTED 2026-11-24, user)
+### Phase 42 - the three side-chain arms retrained on Upside 3 (STARTED 2026-11-24, panels done 2026-11-27, user)
 
 User 11-24: "yes. rerun them all", after the audit (findings 1.21, last bullet): the three arms carry no stale DSE
 reference, but they ran on pre-audit Upside 2, and Upside 3 changes BP (A34, A95) and the side-chain parameter
@@ -3540,16 +3543,72 @@ worse than BP, and is the most-probable-state side chain still level with BP?
    and 6; every trajectory finite; the update moves exactly the groups with a non-zero rate; two epochs end. Two
    checker faults fixed on the way (a NaN pad in `backbone_pairs/ref_pos`, glycine's absent CB, read as a difference;
    the empty `hbg` group expected to move). bpmax the same 00:13 11-25, `most_probable_state = 1` on all 14 systems.
-5. [ ] Training (remote_jobs.md §1 line 1). nobp reached 76 ~09:55 11-26 and its gate CONVERGED; ctrl and bpmax in
-   their last links. The last links' wall limits were cut to 1.5 times their work (user "ok", 11-26) so they backfill.
+5. [x] Training (remote_jobs.md §1 line 1): all three reached 76 and their gates CONVERGED (nobp ~09:55 11-26, ctrl
+   20:41 11-26, bpmax ~03:40 11-27), as in October. The last links' wall limits were cut to 1.5 times their work
+   (user "ok", 03:20 11-26) so they backfilled: nobp's, queued 18 h by then, started 06:28; ctrl's and bpmax's started
+   within seconds of their predecessors' ends.
 6. [x] Released ff2.1 on both panels at dt 0.009 on Upside 3, `p44u3_ff21` and `mdcu3_ff21`, complete 06:02 11-25.
-7. [ ] Read: TM paired between the arms and against released ff2.1 (`checks/sc_u3_20261124/tm.sbatch`, outputs
-   `tm_<panel>_<tag>_vs_<ref>.txt` there). 44 domains so far: ff2.1 on Upside 3 equals ff2.1 on Upside 2 (0.679 /
-   0.681, -0.001 [-0.009, +0.007], p 0.51); nobp on Upside 3 equals October's nobp (0.620 / 0.623, -0.004 [-0.011,
-   +0.004], p 0.57) and stays below ff2.1 on Upside 3 (-0.060 [-0.074, -0.045], p 1.7e-10, 41 of 44 lower; October
-   -0.057). Its sheet mean ended 0.0003 against October's 0.0505 (16 of 20 types lower, at most 0.16), with no effect
-   on this panel. Owed: mdCATH for nobp, then ctrl and bpmax on both panels.
-8. [ ] Records: findings 1.21, upside3.md 7.1, remote_jobs.md.
+7. [x] Read 11-25 to 11-27 (`checks/sc_u3_20261124/tm.sbatch`, outputs `tm_<panel>_<tag>_vs_<ref>.txt` there; mean
+   TM-score to the native, frames after 2000 every 10th, 4 seeds pooled, paired by domain, Wilcoxon). Each arm on
+   Upside 3 against its October run on Upside 2, and the bpmax panels checked on the bpmax engine:
+
+   | arm | 44 domains, Upside 3 / October | mdCATH (89), Upside 3 / October |
+   | --- | --- | --- |
+   | released ff2.1 | 0.679 / 0.681, p 0.51 | 0.727 / 0.727, p 0.72 |
+   | ctrl (BP) | 0.654 / 0.650, p 0.55 | 0.699 / 0.702, p 0.45 |
+   | bpmax (most probable state) | 0.652 / 0.652, p 0.84 | 0.698 / 0.696, p 0.98 |
+   | nobp (one fixed state) | 0.620 / 0.623, p 0.57 | 0.658 / 0.667, -0.009 [-0.015, -0.002], p 0.0065 |
+
+   Paired on Upside 3 (October's difference in brackets after each):
+   * nobp below ctrl: 44 domains -0.034 [-0.051, -0.018], p 0.00032 (-0.026); mdCATH -0.041 [-0.051, -0.031], p
+     4.2e-10, lower on 70 of 89 (-0.034).
+   * bpmax level with ctrl: 44 domains -0.002 [-0.013, +0.008], p 0.57 (+0.003); mdCATH -0.002 [-0.007, +0.003], p
+     0.45, 50 lower / 39 higher (-0.006).
+   * bpmax above nobp: 44 domains +0.032 [+0.014, +0.049], p 0.0015 (+0.029); mdCATH +0.039 [+0.030, +0.049], p
+     5.8e-10, higher on 66 (+0.028).
+   * Every retrained arm below released ff2.1: 44 domains ctrl -0.025, bpmax -0.028, nobp -0.060 (October -0.031,
+     -0.028, -0.057); mdCATH ctrl -0.028, bpmax -0.030, nobp -0.069 (October -0.025, -0.032, -0.060); every p below
+     1e-4.
+
+   The only change from October beyond noise is nobp's mdCATH -0.009 (largest at 151-250 residues and in beta TM >
+   0.5), which widens its gap to the BP arms. The sheet moved in both retrained arms that were read for it (mean nobp
+   0.0505 to 0.0003, ctrl 0.205 to 0.157, from A193's SARW or the engine, not separated) and left ctrl's panels
+   unchanged, which argues against the sheet as the cause; the cause is not measured.
+   **Result:** Upside 2's verdict holds on Upside 3. The deterministic side chain folds worse than BP on both panels;
+   keeping only BP's most probable state folds as well as full BP; the retraining's gap to released ff2.1 is the
+   same in the BP arms as in October.
+8. [x] Records 11-27: findings 1.21 (last bullet), upside3.md 7.1, remote_jobs.md (the block moved to finished runs,
+   the watcher stopped), progress.md.
+9. [ ] Peng's benchmark for the three arms (user 11-27, told it did not separate the arms in October: "Continue in
+   them anyway"; then, shown the cost, "Arms + ff2.1 on A241"). Files in
+   `/project/trsosnic/yinhan/upside3_validation/peng_sc/` (README); jobs in remote_jobs.md §1 line 1.
+   * **Force fields:** each arm's step-76 fixed point, the files its panels ran (`ff3_selection/params/<arm>u3_03`,
+     `rama.dat` ff2.1's `996a607b`), staged md5-equal as `ff_2.1_ctrlu3` and `ff_2.1_nobpu3` in the validation tree's
+     `parameters/` and `ff_2.1_bpmaxu3` only in `upside3-bpmax/parameters/`. October's Peng arms were the step-37
+     releases, so they are not a like-for-like comparison. The reference is released ff2.1 at A241: its BBA and BBL
+     native arms are `peng_a241`'s references (same bench, seed and tree), linked, and its other 30 run here. The A231
+     ff2.1 runs predate A238 and A240, which change H-bond occupancy, so they are not the reference.
+   * **Bench:** `/beagle3` `peng_a241/bench_run.py` (force field from the engine tree's `parameters/`, so the bpmax
+     files are reachable only in their mode) with only its base directory changed; `bench.sbatch` sources the
+     validation tree's `env_upside3.sh` or, for bpmax, `upside3-bpmax/training/env.sh`, and every chunk carries
+     `--nice=30000` (priority about 70,400 against `ff3x_u3p`'s 100,500).
+   * [x] **Checks** (13:20 11-27): BBA native's config written as `bench_run.py` writes it, under each force field's
+     environment: ctrl and ff2.1 BP (1, 3 and 6 states a residue), nobp one state, bpmax `most_probable_state = 1`;
+     each on its tree's binary (validation `4aaa2a5a`, bpmax `349bcaa3`), 100 tu finite (`static/`). `submit.sh plan`
+     passed `--test-only` on 126 arms and the collector. After submission every written run config carries the
+     expected flag (bpmax 1, the others 0).
+   * [x] **Submitted** 13:26 11-27: 126 arms and the collector `collect.sbatch` (scores with
+     `upside3_validation/peng/score/score.sbatch`, writes `peng_sc.txt` ending DONE).
+   * [ ] **Read** when `peng_sc.txt` is DONE: first every arm's final frames (finite, KE/1.5kT; bpmax runs 1-2% hot by
+     design, findings 1.38), then the rule.
+   * **Rule, fixed before the data** (October's): mean TM-score at the bottom rung, native and de novo apart, paired
+     over the 16 proteins with a 95% bootstrap interval over proteins and the Wilcoxon p (`compare_sc.py`, from
+     `compare_peng.py`); an interval holding 0 reads level. Pairs: nobp against ctrl, bpmax against ctrl, bpmax
+     against nobp, and each arm against ff2.1. The panels' verdict holds on Peng if nobp's interval against ctrl lies
+     below 0 on either start and bpmax is level with ctrl; otherwise Peng disagrees and is reported as such.
+   * **Cost:** the A231 bench took 239 chunks, about 33,000 CPU-hours and 10 days for 32 arms, and 35 GB, so these
+     126 arms about 130,000 of the 336,834 SU left on 11-27 (`ff3x_u3p` runs on 798 CPUs, about 19,000 SU a day), and
+     about 140 GB on `/project`.
 
 ### Phase 43 - why glpG TM4's fate changes from run to run (STARTED 2026-11-25, user)
 
@@ -3597,8 +3656,9 @@ of the 48 walkers visit rung 0 in a block. So each run may be one sample of TM4,
 User 11-26: "can we look at these failed ones, and the onces that got worse, and find out what caused them, and propose
 a next round of training that will fix them? Even a ff re-design is OK for me."
 
-**What fails** (findings 1.47): `ur_00` BBL and TM4, `ur_01` TM4, `ur_03` BBA (0.010 from `ur_02`'s 0.661); BBL at or
-below ff2.1's level from `ur_00` and falling within arms; test 1 down to ff2.1's level at `ur_07`-`ur_08`.
+**What fails** (findings 1.47): `ur_00` BBL and TM4, `ur_01` TM4, `ur_03` BBA (0.010 from `ur_02`'s 0.661), `ur_04`
+BBA (0.000) and BBL; BBL at or below ff2.1's level from `ur_00` and falling within arms; test 1 down to ff2.1's level
+at `ur_07`-`ur_09`.
 
 **Steps** (read-only until the proposal is approved; files in `checks/ff3x_u3r_20261123/diagnose_20261126/`):
 1. [x] Per-term stability on the BBA and BBL arms (`stability_terms.py`, `hb_split_bba.py`), findings 1.48: BBA's
@@ -3625,11 +3685,69 @@ below ff2.1's level from `ur_00` and falling within arms; test 1 down to ff2.1's
    - [x] Built; the one-protein login-node test (relaxation visit plus two epochs, `check.txt`) passes all six
      checks: contrast = native - free exactly with the DSE rows recorded, each step = param + Adam(data + prior) to
      0, priors fixed, depths on their DSE, glycine balanced to 2e-7, averaged files written.
-   - [ ] START: `ur02` if `ur_02` passes test 4 (block 1 of `glpg_ff33_ur_02`, about 15:40 11-26), else `start`.
-   - [ ] Build the run dir from START, delete the test build `training/ff3x_u3p_test_ur02`, submit the relaxation
-     visit (the probe of (e)).
-   - [ ] `set_priors.py`: report the widths and glycine's push to the user before any training link.
-   - [ ] The pilot: the chain to 16 steps (2 epochs), `up_00` and `up_01` through tests 1-3; then the full 80.
+   - [x] START `ur02`: `ur_02` passed test 4 (TM4 mean 0.865, last quarter 0.810; findings 1.47), so all four.
+   - [x] Built from `ur02` 15:00 11-26 (`build_ff3x_u3p.log`: sources md5-equal, map `ur_02`'s, 39 glycine maps
+     balanced), the test build deleted, the relaxation visit (the probe of (e)) submitted 15:00 (remote_jobs.md).
+   - [x] Relaxation visit COMPLETED 20:40 (8 of 8). `set_priors.py` set the widths (E_alpha 0.010, bias 0.017,
+     burial scale 0.0042; findings 1.48 last bullet). `probe_gly_step.py`: one round moves glycine's ln(M_L/M_R)
+     0 -> +0.033 toward alpha_L (NSE +0.129, DSE -0.096); the Newton step is applied at ETA 0.5, so under linear
+     response the rounds settle near twice that, about +0.07 (the most-pushed map about +0.2).
+   - [x] User 21:05: "Bound it with a prior". A Gaussian prior on central glycine's balance alone, alpha_L minus
+     alpha_R of every pooled central-glycine map's deviation and of glycine's shared offset, centred on the start;
+     the basins' common depth stays the data's. `rama_basin.py` gains it (`state['gly_balance']`, its width;
+     None leaves it out; `_balance` in the Newton step and the step gradient); `seed_u3p.py` sets the width unset;
+     `set_priors.py` sets it by bisection so that the settled step (the Newton step at ETA 1) keeps every map's
+     |ln(M_L/M_R)| within 0.05. Checks before any link: with the width None the update is bitwise the old one on
+     the relaxation data; the prior's gradient and curvature match its penalty; the solved step satisfies its
+     system; the settled balance within 0.05. Then re-seed from `.ndrd_start`, `set_priors.py`, report, the pilot.
+     Done 22:10: re-seeded (equal to the first seed but for the width), the Adam widths unchanged, balance width
+     0.0950 (settled +0.031, max 0.050), all four checks pass (`check_balance.txt`); trainer ConDiv.py `e7e6adf2`
+     (docstring only), rama_basin.py `dd2b448d`.
+   - [x] User 22:25: "Own data only" for the depths (findings 1.48: in ff3x_u3r the thinnest cells moved most, all
+     through the shared offsets). The first pilot (22:11) cancelled 22:31 in its first step; `seed_u3p.py` folds the
+     shared offsets into the deviations (offsets bitwise unchanged) and sets mode 'data' (1442 trainable depths);
+     re-seeded, `set_priors.py` (Adam widths identical, glycine balance width 0.1915), `check_balance.py` all pass,
+     `rare_cells_u3p.py`: no cell under 20 sites moves. User 22:36: "stick to the original value": the second
+     pilot (22:35) cancelled 22:38; the seed also sets the 3598 cells under 20 sites back to NDRD (offset 0; they
+     sat rms 0.348 from it at `ur_02`); re-seeded, the three scripts rerun, all pass. ConDiv.py `3f6c2255`
+     (docstring only), seed `45ec3bcc`. The relaxation visit ran under `ur_02`'s thin-cell values (not rerun).
+   - [x] User 22:50: "We do not need to set GLY. The training should be able to put the relative basin depth to
+     the correct value" (lesson 10.81). The third pilot (22:41) cancelled 22:55; the glycine balancing and the
+     balance prior removed (`rama_basin.py` back to ff3x_u3r's a63f2d6d, `check_balance.py` retired); re-seeded,
+     `set_priors.py` (Adam widths identical), `rare_cells_u3p.py`. ConDiv.py `e7a6d41e` (docstring only), seed
+     `eb110265`, set_priors `cb0a714e`; glycine starts at ln(M_L/M_R) +0.432.
+   - [x] User 23:05: start from ff2.1, not `ur_02` ("since ur_02 already have the distorted rama map"; ur_02's
+     supported cells sit rms 0.51 from ff2.1's map, much of it through the shared offsets, and its other groups descend
+     from p57_09, trained on the pre-audit engine; the priors centred on the start would hold that). The ur_02 pilot
+     (22:58) cancelled 23:10. The ur_02 build archived as `training/ff3x_u3p.ur02_20261126`; a fresh `ff3x_u3p` from
+     ff2.1's five files (the files ff2.1's Upside 3 references used) and the map at NDRD (offset 0, ff2.1's library
+     itself), mode 'data', glycine not set; `build_ff3x_u3p.sh` and `seed_u3p.py` take the ff2.1 start only. Then a new
+     relaxation visit, `set_priors.py`, `rare_cells_u3p.py`, the pilot; tests 2-3 against ff2.1's Upside 3 arms.
+     Done 23:16: built (`build_ff3x_u3p.log`: ff2.1's files md5-equal, round 0's library ff2.1's own file, written by
+     the trainer it matches to 1e-6), its relaxation visit submitted; `read_bba_bbl_up.py` reads ff2.1 as the start
+     without the duplicate "beside" line (checked on synthetic arms).
+   - [x] User 23:30: a penalizing function in place of frozen depths ("I do not like the idea that completely frozen
+     rama map parameters. I prefer to have a penalizing function"; chose "Replace the hard cut"). `rama_basin.py` mode
+     'graded': every (map, basin) depth trains, no shared offsets, each under a Gaussian prior centred on ff2.1 whose
+     width shrinks with its native sites n: sigma_mb = sigma_full sqrt(min(n_mb + 1, N_full) / N_full), one pseudo-site
+     so a cell with no native data is held hard but not frozen. `set_priors.py` chooses (sigma_full, N_full) on the
+     relaxation visit by the held-out proteins' map-level gap left after the settled step (as findings 1.29 chose the
+     width), the hard 20-site cut as the baseline row. Checks before the pilot: modes 'data' and 'pooled' bitwise
+     ff3x_u3r's module; the graded curvatures match the formula, finite everywhere, the constant at full support; the
+     solved step satisfies its system; no depth frozen. Done 23:40: `rama_basin.py` `c3515c54`, seed `1248cf58`,
+     set_priors `d9ce8a1f`, `check_graded.py` all pass on the ur_02 build's relaxation data; the ff2.1 run re-seeded
+     graded (5040 trainable depths) with its pending relaxation visit held during the swap. The ff2.1 relaxation
+     visit COMPLETED 04:42 11-27 (8 of 8); `set_priors.py` set the Adam widths and took (0.20, 400), the tightest
+     pair of its grid, because its held-out score cannot choose when the step carries the DSE rows (findings 1.48);
+     `check_graded.py` and `rare_cells_u3p.py` pass at it (cells under 5 sites settle within rms 0.01).
+     Kept 11-27 at the user's "decide the best depth penalty for me": neither held-out score can choose (the DSE pull
+     has no curvature), so the width is a tolerance: the loosest whose step costs held-out proteins no more NSE gap
+     than the NSE fit removes (0.85%); 0.2 / 400 costs 0.54% (findings 1.48, `penalty_heldout.txt`).
+   - [x] The pilot: the chain to 16 steps (2 epochs), clean 04:55-14:03 11-27. `up_00` and `up_01` pass test 1
+     above ff2.1 (mean TM +0.007 [+0.002, +0.012] and +0.014 [+0.004, +0.025]); their tests 2-3 run.
+   - [ ] The full 80 steps, from step 16 (user 11-27: "you should continue training instead of stopping"; findings
+     10.83): the chain submitted 23:30 11-27 (remote_jobs.md). Each epoch's tests are submitted at its end and judge
+     the checkpoints beside the training; a failing trend goes to the user, who decides whether to stop.
 
 ## Known Errors / Blockers
 
