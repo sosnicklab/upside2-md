@@ -1,15 +1,16 @@
 # The expanded training set: PDB chains plus AlphaFold structures
 
 A list of proteins only; no coordinates are kept or were downloaded. The AlphaFold filter read AlphaFold DB's
-per-residue pLDDT and PAE files, which hold scores, not structures. Built 2026-11-29 (plan.md Phase 45, findings 1.50).
+per-residue pLDDT and PAE files, which hold scores, not structures. Built 2026-11-29, membrane proteins removed 2026-11-30
+(plan.md Phase 45, findings 1.50).
 
 | split | size | PDB | AlphaFold | AlphaFold share |
 |---|---|---|---|---|
-| train | small (50-150) | 492 | 1,244 | 72% |
-| train | large (151-500) | 802 | 1,648 | 67% |
+| train | small (50-150) | 492 | 1,227 | 71% |
+| train | large (151-500) | 802 | 1,625 | 67% |
 | val | small / large | 78 / 110 | | |
 | test | small / large | 74 / 113 | | |
-| all | | 1,669 | 2,892 | 69% of training |
+| all | | 1,669 | 2,852 | 69% of training |
 
 Small proteins train whole, as the 456 do. Large ones are to train as crops in a frozen native context (`upside3.md`
 8.3.5 L5) and are tested whole; the trainer does not crop yet. Val and test are experimental structures only.
@@ -52,6 +53,13 @@ Small proteins train whole, as the 456 do. Large ones are to train as crops in a
 Of the 11,928 PISCES chains, 1,864 pass. The rest fail on oligomer state (6,779), ligand (2,658), disulfide (443),
 non-standard residue (78), size (63) or membrane (43).
 
+Membrane check, 2026-11-30. A detergent is a ligand, so a chain crystallized in detergent fails above. TMbed on every
+chain's SEQRES puts a transmembrane residue among the observed residues of 6 chains. Three are proteins that insert
+into membranes, crystallized here in their water-soluble form: BAX with its C-terminal helix in its own groove
+(5W60A, val), and two pore-forming toxins, Hemolysin BL L1 (7NMQA, test) and a Bt crystal protein (2D42A, test).
+The three in training are a construct terminus (RetS periplasmic domain 3JYBA, 5 residues; NqrC soluble domain
+3LWXA, 7) and two short segments of the secreted effector SIX8 (8EB9A). All stay.
+
 **Split.**
 - Whole CATH topologies are held out, about 10% of chains to val and 10% to test, so val and test are new folds.
   Topologies holding more than 2% of the chains stay in training.
@@ -82,19 +90,34 @@ size class). Every candidate cluster was tried, and 69% is what passes.
 
 32,296 members were tried. They failed on an internal residue below pLDDT 70 (18,543), kept length outside 50-500
 (4,413), no model in AFDB v6 (2,366), a held-out topology (1,659), mean PAE (1,422), mean pLDDT (523), domain-pair PAE
-(416), the model's sequence against UniProt's (44) or TED's domain sequences against the model (18). 2,892 passed. Of these, 190 lie within 30% identity of a PDB training chain.
+(416), the model's sequence against UniProt's (44) or TED's domain sequences against the model (18). 2,892 passed.
+- Membrane filter (`af_tmbed.py`). UniProt marks no transmembrane segment on many low-annotation Swiss-Prot entries,
+  so the annotation filter let membrane proteins through: outer-membrane porins and other beta barrels, and helical
+  membrane enzymes such as a beta-carotene hydroxylase. TMbed (Bernhofer & Rost 2022) predicts transmembrane helices
+  and beta strands from the sequence; its labels come from the authors' Swiss-Prot predictions of 2022-05-11 (2,793
+  entries, sequence unchanged) and from a local run for the other 99. An entry is dropped if any kept residue is
+  labelled transmembrane: 40, of which 11 have beta strands (9 barrels) and 29 only helices. Three of the 40 are
+  soluble domains whose kept region clips 1-7 residues of an anchor helix outside it; the rule keeps it simple and
+  loses those three. A cluster that loses its entry is not tried again, which costs at most 40 replacements. The
+  remaining entries are ranked again.
+
+2,852 remain. Of these, 190 lie within 30% identity of a PDB training chain. Lipid-anchored and peripheral membrane
+proteins stay (83 lipid-anchored and 43 peripheral by UniProt): their chain is a soluble fold.
 
 ## Not yet checked (needs coordinates, plan.md Phase 45 step 5)
 
 - Jumper's log Rg / log N outliers.
 - Exposed hydrophobic surface, for unannotated oligomers.
-- Fold leakage for the 1,881 training proteins with `fold_checked` false (662 PDB, 1,219 AlphaFold), by Foldseek.
+- Fold leakage for the 1,852 training proteins with `fold_checked` false (662 PDB, 1,190 AlphaFold), by Foldseek.
 - The crop and context choice for large proteins.
 
 ## Rebuild
 
 The scripts read and write a work directory holding `lists/` (downloads), `work/` (mmseqs) and `out/`. They need
-pandas, numpy and requests, and mmseqs2 on `PATH` (version 20-ae60e here). From `WORK/scripts`, a copy of `build/`:
+pandas, numpy and requests, and mmseqs2 on `PATH` (version 20-ae60e here). The membrane step also needs TMbed 1.0.2
+in its own environment (`pip install torch "transformers<4.50" sentencepiece typer h5py tqdm
+git+https://github.com/BernhoferM/TMbed.git`; transformers 5 cannot load ProtT5's tokenizer), which downloads the
+2.25 GB ProtT5-XL encoder on first use. From `WORK/scripts`, a copy of `build/`:
 
 ```bash
 # downloads into lists/
@@ -110,6 +133,8 @@ C=accession,length,organism_id,organism_name,keywordid,cc_subunit,cc_cofactor,ft
 C=$C,ft_chain,ft_propep,sequence
 curl -s -G https://rest.uniprot.org/uniprotkb/stream --data-urlencode "query=$Q" --data-urlencode format=tsv \
     --data-urlencode compressed=true --data-urlencode fields=$C -o ../lists/uniprot_sprot_af_nopdb.tsv.gz
+curl -s -L -o ../lists/swissprot_110522_tmbed.preds \
+    https://zenodo.org/api/records/14705941/files/swissprot_110522_tmbed.preds/content    # md5 5cc47fc8...
 
 python fetch_pdb_meta.py ../lists/ids_all.txt ../lists/pdb_meta.jsonl          # RCSB GraphQL
 python pdb_table.py ../lists/$F ../lists/pdb_meta.jsonl ../lists/pdb_chains.tsv
@@ -117,6 +142,9 @@ python pdb_split.py ../lists ../out
 python af_annotation_filter.py ../lists/uniprot_sprot_af_nopdb.tsv.gz ../lists/af_annot.tsv ../lists/af_annot.fasta
 mmseqs easy-cluster ../lists/af_annot.fasta ../work/af30 ../work/tmp --min-seq-id 0.30 -c 0.5 --cov-mode 0
 python af_confidence.py ../lists ../out      # AFDB and TED requests; about 13 h at AFDB's rate limit
+python af_tmbed.py ../lists ../out           # stops, listing the 99 entries without TMbed labels
+python -m tmbed predict -f ../out/af_tmbed_missing.fasta -p ../lists/af_tmbed_local.pred --no-use-gpu -t 3
+python af_tmbed.py ../lists ../out
 python assemble.py ../out
 ```
 
@@ -127,4 +155,5 @@ different list; this one is the record.
 Checked 2026-11-29: these scripts, run in a fresh directory on the same downloads and the confidence cache,
 reproduce `protein_list.tsv` byte for byte. mmseqs2 wrote its cluster blocks in a different order, which the scripts
 do not read (they sort the representatives); the member order inside each cluster, which the seeded shuffle does read,
-was the same.
+was the same. Checked 2026-11-30: the local TMbed run reproduces the published Swiss-Prot labels residue for residue on 12
+entries (5 membrane, 7 soluble), and `assemble.py` run twice writes the same file.

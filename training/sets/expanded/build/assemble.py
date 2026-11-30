@@ -3,7 +3,8 @@
 Usage: python assemble.py <out_dir>
 
 Writes <out_dir>/protein_list.tsv (one row per protein) and prints the counts by split, size, source and CATH class.
-A budget takes, in each (split, size, source), the rows of rank 1 to N.
+AlphaFold entries with a transmembrane residue in af_tmbed.py's labels are dropped and the rest ranked again, so a
+budget still takes, in each (split, size, source), the rows of rank 1 to N.
 """
 import os
 import sys
@@ -33,6 +34,11 @@ def main(out):
         pae_domain_pair_max='', cath=pdb.cath.fillna(''), fold_checked=pdb.cath.notna(), uniprot=pdb.uniprot.fillna(''),
         organism=pdb.organism, in_old456=pdb.in_old456, seq=pdb.seq))
     af = pd.read_csv(os.path.join(out, 'af_train.tsv'), sep='\t')
+    tm = pd.read_csv(os.path.join(out, 'af_tmbed.tsv'), sep='\t').set_index('acc')
+    membrane = (tm.tm_helix + tm.tm_strand > 0)[af.acc].values
+    print('AlphaFold entries TMbed puts in a membrane, dropped: %d of %d\n' % (membrane.sum(), len(af)))
+    af = af[~membrane].sort_values(['size', 'rank'])
+    af['rank'] = af.groupby('size').cumcount() + 1
     af = pd.DataFrame(dict(
         id='AF-' + af.acc + '-F1', source='AFDB', split='train', size=af['size'], rank=af['rank'],
         n_res=af.n_res.astype(int), region=af.start.astype(int).astype(str) + '-' + af.end.astype(int).astype(str),

@@ -3749,9 +3749,10 @@ at `ur_07`-`ur_09`.
      than the NSE fit removes (0.85%); 0.2 / 400 costs 0.54% (findings 1.48, `penalty_heldout.txt`).
    - [x] The pilot: the chain to 16 steps (2 epochs), clean 04:55-14:03 11-27. `up_00` and `up_01` pass test 1
      above ff2.1 (mean TM +0.007 [+0.002, +0.012] and +0.014 [+0.004, +0.025]); their tests 2-3 run.
-   - [ ] The full 80 steps, from step 16 (user 11-27: "you should continue training instead of stopping"; findings
-     10.83): the chain submitted 23:30 11-27 (remote_jobs.md). Each epoch's tests are submitted at its end and judge
-     the checkpoints beside the training; a failing trend goes to the user, who decides whether to stop.
+   - [x] The full 80 steps, from step 16 (user 11-27: "you should continue training instead of stopping"; findings
+     10.83): COMPLETED 01:08 11-30, every step clean; each epoch's tests submitted at its end (findings 1.49).
+   - [ ] Choose the model among the checkpoints, hopefully `up_09` (user 11-29), once its tests are in;
+     prune the checkpoints it beats.
 
 ### Phase 45 - enlarge the training and test sets (STARTED 2026-11-29, user)
 
@@ -3779,16 +3780,25 @@ does not bind it. Work dir `scratchpad/trainset_20261129/` (`lists/` downloaded 
    - Filters for a soluble single-chain dynamics force field, both sources: monomeric, no ligand or cofactor, no
      membrane, no disulfide (Upside has none), standard residues; AF: pLDDT and PAE (user: "make sure you filter
      them").
-4. [x] The list, 4,561 proteins (`training/sets/expanded/`, findings 1.50; work dir and downloads in
+4. [x] The list, 4,521 proteins (`training/sets/expanded/`, findings 1.50; work dir and downloads in
    `scratchpad/trainset_20261129/`). PDB: train 1,294 (492 small, 802 large), val 188, test 187, 213 of 336 topologies
-   held out. AlphaFold: every one of the 21,157 clusters tried (12.7 h at AFDB's rate limit), 2,892 pass (1,244 small,
-   1,648 large), so the training mix is 69% AlphaFold (72% small, 67% large), short of 75% because the pool runs out.
-   The repo's scripts rebuild the list byte for byte from the downloads and the confidence cache.
+   held out. AlphaFold: every one of the 21,157 clusters tried (12.7 h at AFDB's rate limit), 2,892 pass, 2,852 after
+   item 7 (1,227 small, 1,625 large), so the training mix is 69% AlphaFold (71% small, 67% large), short of 75%
+   because the pool runs out. The repo's scripts rebuild the list byte for byte from the downloads and the confidence
+   cache (checked 11-29, before item 7's step).
 5. [ ] Checks that need coordinates, after the user allows downloads: Jumper's log Rg / log N outliers, exposed
-   hydrophobic surface (unannotated oligomers), Foldseek fold leakage for the 1,881 training proteins with
+   hydrophobic surface (unannotated oligomers), Foldseek fold leakage for the 1,852 training proteins with
    `fold_checked` false, the crop and context choice for large proteins.
 6. [ ] Open for the user: draw AlphaFold and PDB 3:1 in the minibatch deal (AF2's 75% is a sampling probability), or
    train on the pools as they are (69%).
+7. [x] Soluble proteins only (user 11-30, "check that we only have soluble proteins"; findings 1.50). The annotation
+   filter missed 40 AlphaFold membrane proteins (11 with beta strands, 9 of them barrels; 29 helical), as UniProt
+   gives many low-annotation entries no transmembrane feature. `build/af_tmbed.py` labels every kept AlphaFold region
+   with TMbed (the authors' Swiss-Prot predictions, a local run for the 99 newer entries) and `assemble.py` drops any
+   entry with a transmembrane residue. PDB chains unchanged: TMbed on every SEQRES finds no membrane-embedded chain
+   (`pdb_tmbed_check.py`). The audit of every row against UniProt, RCSB keywords, TMbed and hydropathy is
+   `scratchpad/trainset_20261129/scripts/soluble_check.py`. Open for the user: BAX (val) and two pore-forming toxins
+   (test), crystallized in their water-soluble forms, stay unless dropped.
 
 ### Phase 46 - the trainer in the repo, with two training sets (STARTED 2026-11-29, user)
 
@@ -3829,7 +3839,7 @@ the measurements and sources are findings 1.51.
 
 Decisions proposed (11-29), with reasons:
 - Large proteins train as one fixed contiguous crop of 80-100 moving residues each, the rest frozen at the native
-  by `/input/fix_rigid`, the whole protein kept. 1,343 of the 2,450 are single domains, so domain cuts do not get
+  by `/input/fix_rigid`, the whole protein kept. 1,330 of the 2,427 are single domains, so domain cuts do not get
   them under 150. A crop's neighbourhood within 15 A is 94-100% of a protein up to about 260 residues, so trimming
   saves nothing. Crop CD is maximum composite likelihood (Asuncion et al. 2010).
 - Crop visits are NSE only, MD only, with re-centering off. The engine refuses Monte Carlo moves and re-centering
@@ -3846,8 +3856,12 @@ Decisions proposed (11-29), with reasons:
    login-node test passed: frozen atoms 0.0 A over every frame of 13 systems, crop atoms up to 7.3 A, and the analysis
    ran end to end. The 18 cases are running (remote_jobs.md).
 3. [ ] Trainer code for crops (L5's list), verified as Phase 46's was, after the pilot passes.
-4. [ ] The schedule against the budget, the user's call: an epoch of the expanded set is about 46,000 core-hours, and
-   the balance was 275,130 SU on 11-29.
+4. [ ] The schedule against the budget, the user's call. Estimated 11-30 (findings 1.51): an epoch is 73 steps of 57
+   on 798 cores, about 75 h and 60,000 SU with size-sorted minibatches (215 h and 172,000 SU with random ones), and
+   the relaxation visit one more pass; the balance was 270,344 SU on 11-30. Same number of updates as ff3x_u3p (80
+   steps) with the relaxation: about 6.6 days and 126,000 SU. Ten epochs: about 660,000 SU, which does not fit. A link
+   must then end on time rather than on a step count (`STEPS_PER_LINK`), since steps run 20-200 min. To be re-fitted
+   on the pilot's crop walls for 214-394 residues.
 
 ## Known Errors / Blockers
 

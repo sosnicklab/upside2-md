@@ -1665,7 +1665,7 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
 5. [ ] **L5. Train past 150 residues, on crops in a frozen native context** (design 11-29; its measurements and
    sources in findings 1.51). This is the physical form of AlphaFold2's 256-residue crops: the ladder, the
    reweighting and the run length stay those of a small protein, whatever the chain's length.
-   * **Data.** The expanded set's 2,450 large training proteins of 151-500 residues (`training/sets/expanded/`). 1,343
+   * **Data.** The expanded set's 2,427 large training proteins of 151-500 residues (`training/sets/expanded/`). 1,330
      are single domains, so cutting at domain boundaries does not bring them under 150. Large val and test proteins
      are tested whole.
    * **The crop.** One contiguous window of M moving residues per protein (M 80 or 100, set by L5a), at a seeded
@@ -1676,7 +1676,7 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
    * **Why it is sound.** CD that resamples a block given the rest is maximum composite likelihood (Asuncion et al.
      2010). It is consistent when the model is right, and a frozen native context is an exact conditional of the
      model. A crop never sees a rearrangement of the whole chain, and pseudo-likelihood overweights local dependence.
-     So the 1,736 small proteins trained whole stay in every epoch, and compact misfolds come from L4.
+     So the 1,719 small proteins trained whole stay in every epoch, and compact misfolds come from L4.
    * **The visit.** NSE only:
      * the native-restrained replica walls the native C-alpha contacts that touch the crop;
      * the 12 free replicas run on the same ladder;
@@ -1707,9 +1707,12 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
        only, analysis over the crop.
      * In `rama_basin.py`: native sites over the crop's residues.
      * In the build: size-sorted minibatches dealt AlphaFold:PDB 3:1, and `MB_PER_EPOCH` and `--ntasks` for the set.
-   * **Cost.** An epoch of the expanded set is about 46,000 core-hours at 14 cores a protein: 7,800 for the small
-     proteins and 38,000 for the crops, each a whole-protein evaluation. On 11-29 the balance was 275,130 SU, so the
-     number of epochs, or a subset per epoch, is set by the budget, and that is the user's call.
+   * **Cost.** An epoch of the expanded set, 4,146 proteins in 73 steps of 57 on ff3x_u3p's 798 cores, takes about
+     75 h and 60,000 SU with size-sorted minibatches (findings 1.51); random minibatches would take 215 h, since
+     nearly every step would wait on a protein near 500 residues. A crop costs a whole-protein evaluation (1.15 times
+     one in the pilot's first three crops), so the crops are 84% of it. The relaxation visit is one more pass. With
+     270,344 SU on 11-30, a run of ff3x_u3p's 10 epochs (about 660,000 SU) does not fit; the number of epochs, or a
+     subset per epoch, is set by the budget, and that is the user's call.
 6. [ ] **L6. Force-field design changes D1-D4,** in the order below. Each is a spline table or the parameters of one,
    with exact parameter derivatives through the audit harness before any training (2.2).
    1. **D1. Backbone polar groups: one table of burial and pairing.**

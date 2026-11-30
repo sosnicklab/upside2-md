@@ -1903,3 +1903,17 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   Set up `checks/crop_pilot_20261129/` (training tree's engine, ff3x_u3p's relaxation-visit parameters). A 200 tu
   login test passed (frozen 0.0 A; the crossing count was degenerate with nothing melted, so it now needs a 0.1 gap
   in Q). 18 cases submitted as one array. Files: the pilot dir, remote_jobs.md, plan.md Phase 47.
+* **11-30 00:45-02:00, Mac (TMbed niced to 3 threads) and midway2 read-only: soluble check of the expanded list, and
+  the training time (user: "check that we only have soluble proteins"; "estimate time for a complete round").**
+  Audited all 4,561 rows against UniProt (TM features, keywords, location, lipidation), RCSB keywords, Kyte-Doolittle
+  hydropathy and TMbed (Swiss-Prot predictions from Zenodo, md5-checked; a local run for 99 newer entries, identical to
+  the published labels on 12 references). Found 40 AlphaFold membrane proteins that UniProt leaves unannotated (9
+  outer-membrane barrels). Added `build/af_tmbed.py`; `assemble.py` drops them and re-ranks: 4,521 proteins, the same
+  file from two runs (md5 a65d7bd3). PDB chains: TMbed on all 1,669 SEQRES finds no membrane-embedded chain. Time:
+  `scratchpad/trainset_20261129/scripts/train_time.py`, about 75 h and 60,000 SU an epoch with size-sorted minibatches
+  (crop visits 1.15 times a whole-protein visit, from the first three pilot cases). Files: training/sets/expanded/
+  (README, build/, protein_list.tsv), training/README.md, findings.md 1.50-1.51, upside3.md L5, plan.md Phases 45 and 47.
+* **11-30 01:08-01:12, midway2: ff3x_u3p finished.** The last link completed all 80 steps clean ("target 80
+  reached"); `submit_ckpt_up.sh 09` submitted the final checkpoint `up_09`'s tests (panel, test 1 read, BBA / BBL arms,
+  four TM4 replicates). up_05's tests 2-3 (23:34 11-29): BBA holds, BBL fails both windows. Files: remote_jobs.md,
+  findings.md 1.49, plan.md Phase 44 step 6.

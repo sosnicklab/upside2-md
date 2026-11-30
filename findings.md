@@ -3048,41 +3048,65 @@ criterion is not given), and "only chains with between 50 and 100 residues". `tr
 * AFDB v6 cluster representatives (Barrio-Hernandez 2023 clusters, 2,597,930): mean pLDDT 90 or above, 115,021 of
   50-100 residues, 55,292 of 101-150, 41,752 of 151-300, 9,183 of 301-500.
 
-**The list as built** (`training/sets/expanded/`, its README has every rule and count; 2026-11-29):
+**The list as built** (`training/sets/expanded/`, its README has every rule and count; 2026-11-29, membrane proteins
+removed 11-30):
 * PDB: 1,864 of the 11,928 PISCES chains pass the filters (oligomer state removes 6,779, ligand 2,658, disulfide 443).
-  Train 1,294 (492 small, 802 large), val 188, test 187; 213 of 336 CATH topologies held out.
+  Train 1,294 (492 small, 802 large), val 188, test 187; 213 of 336 CATH topologies held out. No chain is a
+  membrane-embedded structure (11-30): beside RCSB's membrane annotations, a detergent counts as a ligand, and TMbed on
+  every SEQRES puts transmembrane residues in the coordinates of 6 chains only: BAX, Hemolysin BL L1 and a Bt crystal
+  protein in their water-soluble forms (val and test), and in training a construct terminus of RetS and of NqrC
+  (5 and 7 residues) and two short segments of the fungal effector SIX8.
 * AlphaFold: 154,561 Swiss-Prot entries pass the annotation filter, in 21,157 clusters at 30%. **Every cluster was
-  tried, and 2,892 pass the pLDDT/PAE filter (13.7% of clusters): 1,244 small, 1,648 large.** The mix is 69%
-  AlphaFold (72% small, 67% large), short of AF2's 75% because the pool runs out at these thresholds, not because of a
-  cap. The filter that removes most is an internal residue below pLDDT 70 (18,543 of 32,296 members tried); mean PAE
-  removes 1,422 and the domain-pair PAE 416. AF2's 75% is a sampling probability, so the minibatch deal can still
+  tried, and 2,892 pass the pLDDT/PAE filter (13.7% of clusters).** The filter that removes most is an internal
+  residue below pLDDT 70 (18,543 of 32,296 members tried); mean PAE removes 1,422 and the domain-pair PAE 416.
+* **40 of the 2,892 were membrane proteins, removed 11-30.** UniProt gives many low-annotation Swiss-Prot entries no
+  transmembrane feature, keyword or location even when the protein is a porin or a membrane desaturase, so the
+  annotation filter (TM and intramembrane features) passed them. TMbed (Bernhofer & Rost 2022, BMC Bioinformatics
+  23:326) labels transmembrane helices and beta strands from the sequence; the authors' Swiss-Prot predictions of
+  2022-05-11 (Zenodo 14705941) cover 2,793 entries, a local run the other 99, and the local run reproduces the
+  published labels exactly on 12 entries. Dropped if any kept residue is transmembrane: 11 with beta strands (9
+  outer-membrane barrels, among them the porins YedS, OmpL and MOMP, the protease IcsP, FadL and the Tsx-like OmpK;
+  then MlaA and coleoptericin), 29 with helices only (beta-carotene hydroxylase and ketolase, a chloroplast omega-6
+  desaturase, SpoVAEB, ATP synthase subunit f, and 23 uncharacterized or putative proteins; 22 of the 29 reach a
+  Kyte-Doolittle 19-residue maximum of 1.6). Only 5 of the 40 had a UniProt membrane keyword or a single- or
+  multi-pass location. 83 lipid-anchored and 43 peripheral entries stay, as soluble folds. **2,852
+  remain: 1,227 small, 1,625 large, 69% of training (71% small, 67% large)**, short of AF2's 75% because the pool runs
+  out at these thresholds, not because of a cap. AF2's 75% is a sampling probability, so the minibatch deal can still
   draw 3:1.
-* The AlphaFold entries are new families: 190 of 2,892 lie within 30% identity of a PDB training chain.
-* Fold leakage is unchecked for 1,881 training proteins: 662 PDB chains have no CATH label; of the AlphaFold entries,
-  740 have no TED domain inside the kept region and 479 have a TED domain without a CATH label (`-`).
-* Class balance: of the fold-labelled AlphaFold entries, 70% are alpha-beta (1,207 of 1,732), against 56% of the
+* The AlphaFold entries are new families: 190 of 2,852 lie within 30% identity of a PDB training chain.
+* Fold leakage is unchecked for 1,852 training proteins: 662 PDB chains have no CATH label; of the AlphaFold entries,
+  727 have no TED domain inside the kept region and 463 have a TED domain without a CATH label (`-`).
+* Class balance: of the fold-labelled AlphaFold entries, 70% are alpha-beta (1,207 of 1,721), against 56% of the
   labelled PDB training chains and 44-48% of val and test.
 * AlphaFold DB refuses (HTTP 429) above about 2 requests a second sustained; the full pass took 12.7 h.
 
 ### 1.51 Training on large proteins: their domains, the cost, and a crop's neighbourhood (2026-11-29; upside3.md 8.3.5 L5)
 
 **Most large training proteins are single domains**, so cutting them into domains does not bring them under 150.
-* Of the 2,450 large training proteins (151-500 residues), 1,343 carry one domain (CATH for PDB, TED wholly inside the
-  kept region for AlphaFold), 385 two, 12 three or more, and 710 no label. At 300-400 residues, 250 are still single
+* Of the 2,427 large training proteins (151-500 residues), 1,330 carry one domain (CATH for PDB, TED wholly inside the
+  kept region for AlphaFold), 385 two, 12 three or more, and 700 no label. At 300-400 residues, 250 are still single
   domains against 157 with two or more.
-* 71% of them are 151-300 residues. Training residues: 178k in small proteins, 642k in large ones, against the 456's
+* 71% of them are 151-300 residues. Training residues: 176k in small proteins, 637k in large ones, against the 456's
   50k.
 
 **Cost of one visit** (14 systems, 8,000 tu), from ff3x_u3p's epoch 9 on midway2 broadwl, 229 proteins of 50-151
 residues, each engine log's "finished in" line:
 * wall = 2.65 N^1.31 s (log-log fit): 31 min at 150 residues, 78 at 300, 152 at 500 by extrapolation. The cost per
   residue rises from 0.77 to 0.96 us per system-step between the 50-79 and 110-150 bins.
-* Per epoch, in core-hours: the 456 as run, 3,937 (8 steps x 57 tasks x 14 cores x 37 min; 2,203 if each task were
-  billed only its own wall, so waiting on the step's slowest protein costs 1.8x); the expanded set's small proteins
-  whole, 7,840; its large proteins whole, 37,956 at 14 systems, and 60,388 if the free replicas scale as sqrt(N/114)
-  to hold the swap acceptance (code_audit 1a: 0.63 / 0.55 / 0.49 over 50-79 / 80-109 / 110-150, about 0.40 predicted
-  at 200).
-* pi-trsosnic's balance on 11-29 22:57: 275,130 SU, before the queued test-4 arms.
+* Per epoch, in core-hours of the visits alone: the 456 as run, 2,203 (3,937 billed: 8 steps x 57 tasks x 14 cores
+  x 37 min, so waiting on the step's slowest protein costs 1.8x); the expanded set's small proteins whole, 7,751; its
+  large proteins whole, 37,605 at 14 systems, and 59,861 if the free replicas scale as sqrt(N/114) to hold the swap
+  acceptance (code_audit 1a: 0.63 / 0.55 / 0.49 over 50-79 / 80-109 / 110-150, about 0.40 predicted at 200).
+* **A crop visit costs 1.15 whole-protein visits**: 2,323 and 2,596 s for 2LZM's 80- and 100-residue crops and 2,795 s
+  for 1XNB's 80 (13 systems, MD only, L5a, 11-30), against 2,113 and 2,474 s from the fit; three cases so far, all
+  under 190 residues.
+* **An epoch of the expanded set as the trainer would run it** (`scratchpad/trainset_20261129/scripts/train_time.py`):
+  4,146 training proteins in 73 steps of 57 on 798 cores, a step 1.14 times its slowest visit (ff3x_u3p: 35-37 min
+  against 31.6 predicted at 151 residues). Size-sorted minibatches: 75 h and 60,200 SU (the 31 steps of small
+  proteins 12 h and 9,400 SU), a mean step of 62 min and about 200 min for the largest. Random minibatches, as now:
+  215 h and 171,700 SU, since nearly every step then holds a protein near 500 residues. The relaxation visit before
+  step 0 is one more pass. The fit is extrapolated past 151 residues, and the crop factor rests on three cases.
+* pi-trsosnic's balance: 275,130 SU on 11-29 22:57, 270,344 on 11-30 01:00.
 
 **A crop's neighbourhood is most of its protein.** Over 20 natives of 151-394 residues (`scratchpad/large_protein_20261019/
 code_audit/natives/`), the median share of residues whose CA lies within R of an 80-residue contiguous crop's CAs:

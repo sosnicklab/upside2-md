@@ -38,10 +38,10 @@ Two force fields are to be published, one from each set, trained by the same cod
   - the published length rule is 50-100 residues, but the list runs 50-150 (findings 1.50).
 
   `minibatches` is the deal ff3x_u3p trained with: 8 minibatches of 57, one per line, in order.
-- **`expanded`**: PDB chains selected by the same rules on today's PDB, plus AlphaFold structures filtered by pLDDT
-  and PAE, split by CATH topology into training, validation and test (`protein_list.tsv`: 4,186 training proteins,
-  2,892 of them AlphaFold, and 188 val and 187 test chains, all experimental; its README has the rules, counts and
-  rebuild). Proteins of 151-500 residues are to be trained as crops in a frozen native context (`upside3.md` 8.3.5
+- **`expanded`**: PDB chains selected by the same rules on today's PDB, plus AlphaFold structures filtered by pLDDT,
+  PAE and TMbed's membrane prediction, split by CATH topology into training, validation and test (`protein_list.tsv`:
+  4,146 training proteins, 2,852 of them AlphaFold, and 188 val and 187 test chains, all experimental; its README has
+  the rules, counts and rebuild). Proteins of 151-500 residues are to be trained as crops in a frozen native context (`upside3.md` 8.3.5
   L5). The trainer does not do that yet, and the set's inputs and minibatches are not yet built.
 
 ## What a run needs
