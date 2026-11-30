@@ -14,10 +14,12 @@
 #
 #   sbatch $(cat <run_dir>/slurm.args) <run_dir>/relax.sbatch <run_dir>
 #
-# --ntasks and --cpus-per-task as train_chain.sbatch: one task per protein, 14 systems each.
+# The tasks as train_chain.sbatch: on the CPU one per protein, 14 systems each (the #SBATCH lines); on GPUs one a GPU,
+# from slurm.args. <run_dir>/engine names the engine.
 
 set -eo pipefail
 RUN_DIR="$(cd "${1:?usage: sbatch relax.sbatch <run_dir>}" && pwd)"
 cd "$RUN_DIR"
+export CONDIV_ENGINE=$(cat "$RUN_DIR/engine")
 source "$RUN_DIR/env.sh"
 python3 "$RUN_DIR/run_output/ConDiv.py" relax run_output/initial_checkpoint.pkl

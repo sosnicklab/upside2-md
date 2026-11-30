@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build and seed a ConDiv run directory from this folder (README.md):
 #
-#     bash build_run.sh RUN_DIR START_FF_DIR START_MAP UPSIDE_INPUT_DIR SET_DIR
+#     bash build_run.sh RUN_DIR START_FF_DIR START_MAP UPSIDE_INPUT_DIR SET_DIR ENGINE
 #
 # START_FF_DIR  the start's five files: environment.h5 bb_env.dat sidechain.h5 hbond.h5 sheet
 # START_MAP     the start's Ramachandran library; UPSIDE_INPUT_DIR/rama.dat must equal it, since initialize reads the
@@ -9,25 +9,30 @@
 # UPSIDE_INPUT_DIR  per protein <code>.fasta, <code>.initial.pkl, <code>.chi, plus rama.dat; hard-linked (cp -al), so
 #               it must be on RUN_DIR's filesystem, and no file in it is ever edited in place
 # SET_DIR       the training set: pdb_list and minibatches (sets/<name>/)
+# ENGINE        cpu or gpu, the visits' sampler (RUN_DIR/engine); either trains the same force field
 #
-# The run gets this folder's trainer and job scripts; it also needs RUN_DIR/slurm.args (the cluster's sbatch flags)
-# and, on a cluster, the engine's module loads at the top of RUN_DIR/env.sh. Runs on a login node: initialize and the
-# seed read the inputs and write the checkpoint, nothing is simulated.
+# The run gets this folder's trainer and job scripts; it also needs RUN_DIR/slurm.args (the cluster's sbatch flags,
+# with the GPU tasks for a gpu run, train_chain.sbatch) and, on a cluster, the engine's module loads at the top of
+# RUN_DIR/env.sh. Runs on a login node: initialize and the seed read the inputs and write the checkpoint, nothing is
+# simulated.
 set -euo pipefail
-[ $# -eq 5 ] || { sed -n '2,16p' "$0" >&2; exit 1; }
+[ $# -eq 6 ] || { sed -n '2,17p' "$0" >&2; exit 1; }
 R=$(realpath -m "$1")
 FF=$(realpath "$2")
 FF_MAP=$(realpath "$3")
 IN=$(realpath "$4")
 SET=$(realpath "$5")
+ENGINE=$6
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 [ ! -e "$R" ] || { echo "$R exists" >&2; exit 1; }
+[ "$ENGINE" = cpu ] || [ "$ENGINE" = gpu ] || { echo "ENGINE is $ENGINE, not cpu or gpu" >&2; exit 1; }
 cmp -s "$FF_MAP" "$IN/rama.dat" || { echo "$IN/rama.dat is not $FF_MAP" >&2; exit 1; }
 mkdir -p "$R/trainer" "$R/init_param"
 cp -p "$HERE/ConDiv.py" "$HERE/rama_basin.py" "$R/trainer/"
 cp -p "$HERE/train_chain.sbatch" "$HERE/relax.sbatch" "$HERE/env.sh" "$R/"
 cp -p "$SET/pdb_list" "$R/pdb_list"
+echo "$ENGINE" > "$R/engine"
 cp -al "$IN" "$R/upside_input"
 for f in bb_env.dat environment.h5 hbond.h5 sheet sidechain.h5; do
     cp -p "$FF/$f" "$R/init_param/$f"

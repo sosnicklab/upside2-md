@@ -56,6 +56,16 @@ namespace {
 
             auto narrow_cover = clamped_deBoor_value_and_deriv(pp, dist_coord, n_knot);
 
+            // Below the first knot the clamped spline is constant, and an angular term of constant amplitude depends
+            // on the direction of a vanishing displacement: no limit at r = 0 and a tangential force growing as 1/r
+            // (findings 3.17).  There the amplitude goes to zero as x^2 (3 - 2x), x = dist_coord, which meets the
+            // clamp's value and zero slope at x = 1.
+            auto in_core = dist_coord < one;
+            auto narrow_core = narrow_cover.x();
+            narrow_cover.x() = ternary(in_core, dist_coord*dist_coord*(S(3.f)-S(2.f)*dist_coord)*narrow_core,
+                                       narrow_core);
+            narrow_cover.y() = ternary(in_core, S(6.f)*dist_coord*(one-dist_coord)*narrow_core, narrow_cover.y());
+
             // Partition derivatives
             auto angular_weight = angular_sigmoid1.x() * angular_sigmoid2.x();
 
@@ -117,13 +127,16 @@ namespace {
             clamped_deBoor_coeff_deriv(&starting_bin, result, dist_coord, n_knot);
             for(int i: range(4)) d_param[2*n_knot_angular+starting_bin+i] += result[i];
 
-            // narrow_cover derivative
+            // narrow_cover derivative, with quadspline's envelope below the first knot
+            float core = dist_coord*dist_coord*(3.f-2.f*dist_coord);
             clamped_deBoor_coeff_deriv(&starting_bin, result, dist_coord, n_knot);
+            if(dist_coord < 1.f) for(int i: range(4)) result[i] *= core;
             for(int i: range(4))
                 d_param[2*n_knot_angular+n_knot+starting_bin+i] += angular_sigmoid1.x()*angular_sigmoid2.x()*result[i];
 
             // angular_sigmoid derivatives
             Vec<2> narrow_cover = clamped_deBoor_value_and_deriv(p+2*n_knot_angular+n_knot, dist_coord, n_knot);
+            if(dist_coord < 1.f) narrow_cover.x() *= core;
 
             deBoor_coeff_deriv(&starting_bin, result, angular_coord(cos_cov_angle1, inv_dtheta));
             for(int i: range(4)) d_param[starting_bin+i] += angular_sigmoid2.x()*narrow_cover.x()*result[i];

@@ -2948,14 +2948,15 @@ split at `ur_03`, every group), `panel_by_class.py` and `gly_tm4_maps.py` cover 
 The run from ff2.1 under priors (plan.md Phase 44 step 6), read by the checkpoint rule against ff2.1's Upside 3
 references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126/read_bba_bbl_up_EE.txt`).
 * **Test 1 rises to epoch 4, then levels**: mean TM against ff2.1 +0.007, +0.014, +0.021, +0.028, +0.032, +0.030,
-  +0.028, +0.029, +0.028 at `up_00`-`up_08` (`up_03` [+0.015, +0.043], Ca-RMSD -0.297 A; `up_08` [+0.016,
-  +0.042], -0.252 A). Every class gains, but the gain leans helical and reaches
+  +0.028, +0.029, +0.028, +0.031 at `up_00`-`up_09` (`up_03` [+0.015, +0.043], Ca-RMSD -0.297 A; the final `up_09`
+  [+0.019, +0.046], -0.274 [-0.423, -0.141] A, 36 of 44 domains higher, the largest loss -0.021). Every class gains, but the gain leans helical and reaches
   significance at `up_03` (Spearman with strand fraction -0.34, p 0.025; all-alpha +0.058, all-beta +0.013),
   the sign ff3x_u3r showed at `ur_03` (-0.39, p 0.008) with all-beta then losing (-0.004); `up_04` -0.32 (p
   0.032) with all-beta +0.018; `up_05` -0.37 (p 0.014), all-beta down to +0.009 while E_alpha strengthens (-2.007
   at step 47 against ff2.1's -1.961, gap to E_beta 0.036); `up_06` -0.29 (p 0.057), all-alpha +0.056, all-beta
   +0.019, as E_alpha eases back (-2.000 by step 59); `up_07` -0.33 (p 0.029), all-alpha +0.064, all-beta
-  +0.017; `up_08` -0.21 (p 0.17), the lean gone: all-alpha +0.047, alpha/beta +0.022, all-beta +0.023.
+  +0.017; `up_08` -0.21 (p 0.17), the lean gone: all-alpha +0.047, alpha/beta +0.022, all-beta +0.023; `up_09`
+  -0.12 (p 0.42), all-alpha +0.056, alpha/beta +0.024, all-beta +0.023.
 * **Per domain the gain is large on a minority, small or none on the rest, with no clear loss** (11-29, read-only
   `scratchpad/u3p/panel_spread.py`: four-seed means, Welch's t per domain). At `up_05` 23 of 44 domains gain more
   than 0.02, 18 move within 0.02, 3 lose more than 0.02 (largest 1r3fA02 -0.034); called at p < 0.05, 6 up and 0
@@ -3097,16 +3098,35 @@ residues, each engine log's "finished in" line:
   x 37 min, so waiting on the step's slowest protein costs 1.8x); the expanded set's small proteins whole, 7,751; its
   large proteins whole, 37,605 at 14 systems, and 59,861 if the free replicas scale as sqrt(N/114) to hold the swap
   acceptance (code_audit 1a: 0.63 / 0.55 / 0.49 over 50-79 / 80-109 / 110-150, about 0.40 predicted at 200).
-* **A crop visit costs 1.15 whole-protein visits**: 2,323 and 2,596 s for 2LZM's 80- and 100-residue crops and 2,795 s
-  for 1XNB's 80 (13 systems, MD only, L5a, 11-30), against 2,113 and 2,474 s from the fit; three cases so far, all
-  under 190 residues.
+* **A crop visit costs 1.07 whole-protein visits** (L5a, 11-30): 12 crops of 80 and 100 moving residues in six
+  proteins of 164-394 residues (13 systems, MD only) took 0.92-1.23 times the fit at their length, 39-112 min. The fit
+  holds past its range: 1AKE and 1GCA whole (214, 309 residues) took 0.94 and 1.10 times it.
 * **An epoch of the expanded set as the trainer would run it** (`scratchpad/trainset_20261129/scripts/train_time.py`):
   4,146 training proteins in 73 steps of 57 on 798 cores, a step 1.14 times its slowest visit (ff3x_u3p: 35-37 min
-  against 31.6 predicted at 151 residues). Size-sorted minibatches: 75 h and 60,200 SU (the 31 steps of small
-  proteins 12 h and 9,400 SU), a mean step of 62 min and about 200 min for the largest. Random minibatches, as now:
-  215 h and 171,700 SU, since nearly every step then holds a protein near 500 residues. The relaxation visit before
-  step 0 is one more pass. The fit is extrapolated past 151 residues, and the crop factor rests on three cases.
+  against 31.6 predicted at 151 residues). Size-sorted minibatches: 71 h and 56,500 SU (the 31 steps of small
+  proteins 12 h and 9,400 SU), a mean step of 58 min. Random minibatches, as now: 200 h and 159,500 SU, since nearly
+  every step then holds a protein near 500 residues. The relaxation visit before step 0 is one more pass. The fit is
+  checked to 394 residues (L5a); 395-500 is extrapolated.
 * pi-trsosnic's balance: 275,130 SU on 11-29 22:57, 270,344 on 11-30 01:00.
+* **GPUs (11-30):** midway3 `gpu` jobs bill the same allocation at GPUs + 1.5 max(CPUs, memory GB / 4) SU an hour
+  (RCC's formula, checked on four job shapes: 13 for 1 GPU, 4 CPUs, 32 G; 16 and 19 for the earlier 8-core and 48 G
+  jobs; `accounts usage -byjob`), so the CPUs and memory a GPU task asks for set most of its price. Slurm bills beagle3
+  the same (`billing=4` for the same shape). A batched V100 does 1.4-1.5 times a 28-core
+  broadwl node's work and an A100 2.0 times (findings 11g, g9b, batches of about 90 systems), so batched GPU sampling
+  costs about 2.5 times fewer SU; one ladder alone runs about 3 times less efficiently (1ubq at 14 copies against
+  112). The QOS's 16 GPUs give about the 798-core job's throughput. The device refuses ConDiv's visit today:
+  `WallSpring` has no device version, and one process must hold one potential graph with shared parameter tables,
+  which the restrained replica's extra node and the SARW's zeroed tables break. Device memory grows as systems x
+  (longest length)^2 (about 20 GB for 88 systems of 169-242 residues), so a V100's 16 GB holds about one ladder of a
+  500-residue protein.
+* **Training wall on GPUs (11-30, measured in D3, modelled for a step).** In D3's visits (4 proteins, 52 systems a GPU)
+  an A100 did 1.5 broadwl nodes' work (groups 45-46 min) and a V100 1.24 (54-56 min), against 2.0 and 1.4-1.5 at 90
+  systems. Packed by `gpu_groups` at that rate (1.53 s per unit of n^1.31 on an A100, 1.85 on a V100), a 57-protein
+  step of the 456 set takes about 3 h on beagle3's 4 A100s, the most one job gets, 57 min on midway3's 16 V100s, and
+  24 min on 32 A100s; ff3x_u3p's CPU steps took a median 36 min on 798 cores (80 steps in 68 h with queue gaps). So with
+  one job a step, GPU training spends about a third of the CPU's SU (about 13,000 against 42,000 for relaxation plus
+  80 steps, if beagle3 bills as midway3 `gpu`) but takes 3 to 5 times as long on beagle3. D4's 4-A100 step measures
+  the rate at 14 proteins a GPU.
 
 **A crop's neighbourhood is most of its protein.** Over 20 natives of 151-394 residues (`scratchpad/large_protein_20261019/
 code_audit/natives/`), the median share of residues whose CA lies within R of an 80-residue contiguous crop's CAs:
@@ -3152,6 +3172,27 @@ in cost.
   "replicas at high temperatures unfold and replicas at low temperatures stay permanently folded", and the hairpin
   was not sampled "efficiently, even though the exchange acceptance ratios are high". A crop's ladder is judged by
   crossings, not acceptance.
+
+**The L5a pilot (11-30, midway2 broadwl, array 50325058; `scratchpad/crop_pilot_20261129/`, summaries in
+`results/`).** 12 crops (2LZM, 1XNB, 1AKE, 1BTL, 1GCA, 1PHP, 164-394 residues, 80 and 100 moving residues) and six
+whole visits (1AKE, 1GCA; 3f5r and 3ffy of the 456, with and without pivots), 8,000 tu at ff3x_u3p's relaxation-visit
+parameters, the second half analysed:
+* The frozen context stays exactly in place in every crop (0.0 A over every frame of 13 systems); KE/1.5kT 0.998-1.017.
+* Swap acceptance: mean 0.44-0.61 in the crops, 0.42-0.44 in the small whole proteins, 0.23-0.27 in the large whole
+  ones; the lowest pair is the restrained replica's Hamiltonian swap in 10 of 12 crops (0.04-0.42), the hottest
+  pair in 1GCA's two.
+* Walker round trips between the coldest and hottest free rungs: 2-45 in 10 crops (0 and 1 in 2LZM's two), none in
+  any whole visit. Refolding crossings: none in any case, the 456 proteins included, which melt fully at the hot end
+  (Q 0.01-0.02) and do not refold within a visit. So the crossing criterion does not separate crops from the proteins
+  training already works on; training relies on persistence across visits for both. Crops melt only partly at T 1.1
+  (Q 0.15-0.70 at the hot end; 1PHP's 80-residue crop not at all, 0.80), which matters little since crops take the
+  NSE only, read from the cold rungs.
+* The NSE contrast: median SNR over fields 4.2 (80-residue crops) and 3.7 (100) against 3.0 for the small whole
+  proteins and 4.3 for the large whole ones; median contrast norm per moving residue 18 and 14 x 10^-3 against 12 and
+  15. Per visit, 80 x 18 and 100 x 14 give about the same total signal, so a 100-residue crop trains more of each
+  protein at the same cost and signal-to-noise.
+* Verdict: crops pass the signal-to-noise criterion; the crossing criterion fails for every case, the reference
+  proteins included, so it decides nothing.
 
 ## 2. The hybrid model: what each side supplies
 
@@ -4130,6 +4171,7 @@ Effects on ff2.1 are not measured (upside3.md 1.1).
 | A239 | `martini_brownian.cpp` `apply_langevin_step`; `device_engine.cu` `DeviceDynamics::langevin_cycle` | no | the g-JF position update was written x + (b dt/m) p + (b dt^2/2m) f + (b dt/2m) beta, and a compiler that keeps that order (nvcc; clang on the Mac for z) adds the force term to x + (b dt/m) p, a value on the coordinate's grid, alone: below half an ulp of a coordinate tens of A from the origin (47% of 1rkl 7.0's lipid coordinates, which reach 176 A) it rounds away, against the force, so the bath heats; gcc on broadwl had reassociated it to (x + A) + (B + C), where the noise dithers it (findings 11g) | the GPUs' lipid bath 0.35% hot (KE 4.5 SE, potential +24 E_up) in the hybrid's V2; the Mac's CPU build heats z the same way | written x + (b dt/m)(p + dt/2 f + beta/2), one rounding at the coordinate under any compiler; reproducer `scratchpad/gpu_work/deadzone_repro.py` on 1rkl 7.0's 10-tu frame: energy gained per lipid atom and inner step 5.7e-7 E_up in source order (5.3e-7 makes 0.35%), 8.8e-9 +- 1e-8 in gcc's, 4.2e-9 +- 8.7e-9 in the new form; the K80 with the step summed first (build g7a, 16 seeds x 4 systems at T 0.80, no exchange): lipid KE/1.5kT 1.00523 against the CPU's 1.00513 (+0.1 SE), was 1.00932; regress moves only the hybrid fixtures' dynamics (12 of 4260 arrays: kinetic, pos, potential of 1rkl 7.0 and 7.1, frame 0 equal); V2 of the hybrid on the fixed build g7b (REMD, 16 CPU, 16 K80, 8 V100 seeds): Bonferroni 1 on both GPUs |
 | A240 | `hbond_interaction.h` `ProteinHBondInteraction::compute_edge`; `hbond.cpp` `ProteinHBond::compute_value`; `device_hbond.cu`; `Float4.h` (`log1pf`) | yes | a donor's or acceptor's H-bond occupancy, 1 - prod(1-hb) over its pairs, was formed as -logf(1-hb) per pair and 1-expf(-s) over the pairs; both subtractions round to the float grid below 1, so an occupancy kept only whole steps of 2^-24 (6e-8): a weak bond (hb ~ 1e-6) had a few to a few hundred levels, and one below half a step read 0 (found by the device port's V1 at scale, findings 11g) | an occupancy error up to about 3e-8, about 1e-7 E_up of H-bond energy; between backends one ulp of `expf` moved a weak bond a whole step (1.7% of BBA's hbond_energy at its hottest native frame), and a weak-bond energy was flat under coordinate moves, so V1 had no rounding scale there | -log1pf(-hb) and -expm1f(-s) on the CPU and the device (user 11-02: "fix the bug you find"); reproducer `scratchpad/gpu_work/a240_repro.py` on BBA's and NTL9's frame 3 (`configs/v1x/`): before, every occupancy below 1e-3 on the 2^-24 grid (BBA 56 and 1 steps) and hbond_energy unchanged by 4-ulp moves; after, none on the grid, the moves change it by 1e-9 to 3e-8, every occupancy within 0.49 step of before; node_fd on 1dfn and chig_hbond passes hbond_energy; regress (`dev13_record.npz` to `dev14_record.npz`, MacBook Pro; dev13 equal to `dev12_record.npz`) moves 835 of 4260 arrays, every static one reachable from protein_hbond (`a240_regress_check.py`), protein_hbond by at most 7.6e-8, the largest static change 2.3e-5 E_up (1ubq's rotamer energy, of 68), every trajectory's frame 0 equal; V1 on the host backend passes BBA and NTL9 at both tolerances and the 14 standard configs; V1 on the V100 with build g8a passes every quantity of the 32 Peng configs at both tolerances (62096441) and of the 14 standard configs (62096444), 11-02 (plan.md Phase 35 item 11); g8a installed in the GPU tree 17:22 11-02 |
 | A241 | `src/CMakeLists_Other.txt` (cluster builds) | no | `-ffast-math` sat in `CMAKE_CXX_FLAGS`, which CMake also puts on the link line, where GCC before 13 adds `crtfastmath.o`: every process that loaded `libupside.so` (the trainer's numpy included) and every `upside` run had flush-to-zero and denormals-are-zero set (upside3.md 4.5, U1) | `nm` found `set_fast_math` in the binary and the library of every cluster build (10-22, again 11-22) | `-ffast-math -fno-finite-math-only` moved to `add_compile_options` for C++ only (user 11-22: the compile-only fix); midway2 GCC 10.1 builds of the A240 source with the old and the new flags (`checks/u1_20261122/`): `set_fast_math` gone from both objects, the compile lines unchanged, `tests/regress.py compare` over the 28 audit fixtures 0 of 4064 arrays differ (nodes, forces, parameter derivatives, seeded dynamics) |
+| A242 | `bead_interaction.h` `quadspline`, `quadspline_param_deriv` (the side-chain pair and both coverage terms, CPU and device) | yes | below the first radial knot both splines are clamped constant, so the angular term kept its amplitude and depended on the direction of a vanishing displacement: no limit at r = 0, tangential force `ang1' ang2 narrow/r` (3.17) | chain tears: 25,406 E_up/A on 3F5R's ASP66 CA at beads 0.0006 A apart, KE x140 a round later; ff2.1 tears 3F5R in 2 of 12 native-start visits, `up_09` 2 of 24 | inside the first knot the narrow amplitude takes x^2 (3 - 2x), meeting the clamp's value and zero slope at x = 1; selected by `ternary`, so every edge beyond the knot is bitwise as before. Tear state: force 30.1, `node_fd.py` on the rotamer term at rounds 12829 and 12828, 0 bad force directions (18 before); one flagged placement slot is float32 noise (analytic 2.2e-3, equal on both builds). Mac regress against `dev17_record.npz` 329 of 4260 arrays, cluster against `rec_u1.npz` 255 of 4064: every moved static frame (19 Mac, 16 cluster) holds an edge inside its knot and none that does is unmoved (`check_core.py`); the moved seeded runs diverge within a round of a core visit or at their first exchange with a partner that did (`fine_runs.py`). `device_v1.py` host backend 0 failed (3F5R tear frames, 1ubq). Restart from round 12829: old tree tears in 4 rounds (39,847 E_up), the fixed one holds 2000 rounds (-361 to -187). `checks/sc_core_20261130/`, `scratchpad/sc_core_20261130/` |
 
 Deliberately not changed: the H-bond radial cutoff of 3.5 A truncates the factor at 3.4e-4, which is below the
 1e-4-scale energy noise BP already carries. Moving it to 4.0 A would cut the jump to 6e-6, at about 1.5x the
@@ -4325,7 +4367,57 @@ Read-only, `/project/trsosnic/yinhan/checks/tm4_seed_20261125/` (`tm4_seed.py`; 
       undercharge does not explain it. Whether experiment shows 148-151 frayed is the HDX question (5.x).
     82-91's C-end, also at the midplane, holds (0.05 / 0.08), so the undercharge is not sufficient alone.
 
+### 3.17 Chain tears: the side-chain pair term is singular where two beads meet, in ff2.1 too (2026-11-30; FIXED, A242)
+
+The GPU trainer's validation found 3F5R's chain torn in visits at `up_09` and localised it to one integration round
+(plan.md Phase 48 item 8): ASP66's and ASP80's side-chain beads 0.0006 A apart, 25,655 E_up/A on ASP66's CA at an
+ordinary energy (-330.6), KE x140 a round later, on the CPU engine as on the GPU. Checks in
+`/project/trsosnic/yinhan/checks/sc_core_20261130/`.
+
+* **The force is the energy's gradient; the energy is singular.** Phase 48's first reading ("central differences give
+  about 50-400, so the force is not the energy's gradient") used steps of 1e-3 to 1e-2 A, larger than the 0.0006 A
+  between the beads, so each step crossed the singular point. At 1e-5 A the central difference on atom 199 is (794,
+  -17,673, -17,112) against the analytic (1,675, -17,807, -18,393); at 3e-6 A float32 rounding takes over.
+* **Mechanism.** `quadspline` (`bead_interaction.h`) is `wide(r) + ang1(n1.u) ang2(-n2.u) narrow(r)`, u the unit
+  displacement, and both radial splines are clamped constant below the first knot, r < 0.7 A (`spline.h`
+  `clamped_deBoor_value_and_deriv`). Inside it the angular term keeps the amplitude narrow(0.7 A) and depends on the
+  direction of a vanishing displacement: the energy has no limit at r = 0 and its tangential gradient is
+  `ang1' ang2 narrow(0.7)/r`. A numpy copy of the term with `up_09`'s ASP-ASP table gives 9,155 E_up/A on the bead
+  pair at the tear state (the engine's placement sensitivity, BP-weighted, 8,674); over random orientations at most
+  860 at 0.01 A, 8,250 at 1e-3 A and 90,000 at 1e-4 A, against at most 13 at r >= 0.69 A. The side-chain/backbone
+  coverage (`HBondCoverageInteraction`) calls the same `quadspline`, its core below 0.625 A. Master's Upside 2 has the
+  same form and clamp. The left clamp itself is C1: the trainer builds the knots as [m1, m0, m1, ...]
+  (`rotamer_parameter_estimation._clamp_spline`), so every table has zero slope at 0.7 A.
+* **Nothing keeps the beads out of the core.** Inside 0.7 A the clamp exerts no radial force, and the trained tables
+  have no repulsive core: ASP-ASP's energy below 0.7 A is -0.16 to 1.57 E_up by orientation in ff2.1 (-0.50 to 1.38
+  in `up_09`), against about 0.4 at 1.5 A. Orientation-averaged at kT 0.85, 46 of 210 pairs in ff2.1 have the core
+  within 3 kT of their minimum (42 in `up_09`) and 97 within 5 kT (89); for GLY-LEU, LYS-PRO and ARG-PRO the core is
+  the minimum. The trainer's core prior (`d_obj`, 5 E_up below 2 A) is a Student-t of scale 200 divided by the
+  protein count, about 4e-7 per E_up per grid point: Jumper's original, so ff2.1 was trained under it too. In the
+  tear the beads sat inside 0.7 A for four rounds (0.51, 0.69, 0.47, then 0.0006 A). 3F5R starts there: at the native
+  ASP66 and ASP80 (CA-CA 4.13 A) have a rotamer pair 0.60 A apart.
+* **ff2.1 has it.** ff3x_u3p's relaxation visit, at ff2.1's exact files (md5-equal), tore 2QSW (7,384 E_up). A 3F5R
+  visit at released ff2.1 (`common/rama.dat`) tore the same way: -165 to 2,869 E_up between t 340 and 350, the window
+  of D3's GPU tear. It is rare elsewhere: no status line over 1,000 E_up in the 32 ff2.1 Peng arms on Upside 3
+  (`upside3_validation/peng`, lines every 100 tu, which can miss a 30 tu spike) or in the 44-domain test 1 panels of
+  ff2.1, `up_08` and `up_09` (176 runs each, lines every 10 tu). Matched 3F5R arms (job 50326043, `core_test.py`,
+  12 native-start visits each, CPU engine 17d672a0, `core_<arm>_<k>.txt`): ff2.1 tears 2 of 12 (peaks 2,869 and
+  1,302 E_up), `up_09` 0 of 12, 2 of 24 with the GPU session's rate test, so `up_09` does not tear 3F5R more often
+  than ff2.1. Some cross-residue pair of placed points (any rotamer, not weighted by BP) is inside 0.7 A in 54-60%
+  of frames at ff2.1 and 71-78% at `up_09` (within 1.0 A: 82-87% and 93-97%), closest 0.011-0.053 A; the largest
+  placement sensitivity per visit is 58-72 at ff2.1 and 63-242 at `up_09`. The core is visited constantly; a tear
+  needs one step to land within about 0.01 A of coincidence.
+* **The fix (A242, user 11-30: "implement it and re-train it").** Inside the first knot only, the angular
+  amplitude goes to zero as smoothstep(x) = x^2 (3 - 2x), x = r / 0.7 A (0.625 A for coverage), which meets the clamp's
+  value and zero slope at x = 1. Every edge beyond the first knot is evaluated bitwise as before and the table format is
+  unchanged, so ff2.1 keeps working. At the tear state the force on ASP66's CA falls from 25,406 to 30.1 E_up/A, and a
+  restart from it no longer tears; the verification is A242's row. It removes the blow-up, not the overlap: side
+  chains can still pass through each other at about kT, which a binding core prior or Phase 36's all-atom tables would
+  address. `up_09` was trained on the singular engine, so the release candidate is the retrain `ff3x_u3c` (plan.md
+  Phase 49).
+
 ## 4. What the hybrid gets wrong, and what is still open
+
 
 Every glpG hybrid result in 4.1-4.16 ran with the misplaced side-chain beads of 4.17 (fixed 10-17) and on the
 pre-audit engine and side-chain/lipid table (3.14 A76, A83, A192); before 10-10 also on the unconverged table of 4.10.

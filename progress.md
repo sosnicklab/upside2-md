@@ -1917,3 +1917,58 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   reached"); `submit_ckpt_up.sh 09` submitted the final checkpoint `up_09`'s tests (panel, test 1 read, BBA / BBL arms,
   four TM4 replicates). up_05's tests 2-3 (23:34 11-29): BBA holds, BBL fails both windows. Files: remote_jobs.md,
   findings.md 1.49, plan.md Phase 44 step 6.
+* **11-30 02:00-02:35, Mac and both clusters: the GPU trainer, implemented and in validation (plan.md Phase 48; user:
+  "start implement, debug and validate a GPU version trainer", one force field for both engines).** Engine:
+  `WallSpring` on the device; replica exchange checks atom counts per swap pair. Trainer: the native-basin wall on all
+  13 exchanging replicas (0 on the free ones), `build_visit` / `run_visit_cpu` / `run_visits_gpu` / `analyse_visit`,
+  GPU groups packed by cost under a memory model, `Resources` from the environment, links that end on time,
+  `build_run.sh ... ENGINE`. D1 on the Mac passed (regress 0 of 4,260; old and new CPU visit bitwise equal; V1 on visit
+  configs 0 failed; the GPU worker end to end on the host backend). New tree `upside3-train-gpu` (CUDA build
+  b9354cd2, own venv, env for both clusters); V1 on a K80 0 failed of 85 configs. D2-D4 jobs and the D5 run directory
+  (seeded start equal to ff3x_u3p's) are in remote_jobs.md. beagle3 QOS read: 32 GPUs a user, 2-day wall, charged to
+  pi-trsosnic. Files: src/{spring.cpp,device_spring.cu,device_nodes.h,main.cpp}, training/{ConDiv.py,train_chain.sbatch,
+  relax.sbatch,build_run.sh,README.md}, plan.md Phase 48, remote_jobs.md.
+* **11-30 03:30, midway2 read-only: the L5a crop pilot read (array 50325058, 18 cases COMPLETED).** Frozen context
+  exact in all 12 crops; crop contrast SNR and per-residue norm at or above the 456 proteins'; no visit refolds within
+  8,000 tu, the 456 controls included, so the crossing criterion separates nothing; crop ladders make more round trips
+  than whole ones. Crop cost 1.07 times the whole-protein fit (holds to 394 residues); epoch re-estimated 71 h, 56,500
+  SU. M set to 100. Files: findings.md 1.51, upside3.md L5, plan.md Phase 47, remote_jobs.md (row removed),
+  scratchpad/crop_pilot_20261129/results/, scratchpad/trainset_20261129/scripts/train_time.py.
+* **11-30 10:15, the up_09 tear diagnosed (user: where it comes from, whether ff2.1 has it, how to avoid it).** Read
+  the GPU session's localisation, then: central differences at 1e-5 A show the 25,655 E_up/A force is the gradient of
+  an energy singular where two side-chain beads meet (Phase 48's "not the gradient" corrected in plan.md); the
+  pair term's angular amplitude stays nonzero inside the 0.7 A clamp, so its force goes as 1/r; the tables have no
+  repulsive core in ff2.1 or up_09 (46 of 210 ff2.1 pairs within 3 kT of their minimum); the trainer's core prior is
+  effectively off. ff2.1 has it: 2QSW's relaxation tear at ff2.1's exact files, and a 3F5R visit at released ff2.1
+  tore in the same anneal window. No tear in the 32 ff2.1 Peng arms or the up_08 / up_09 / ff2.1 test 1 panels.
+  Proposed (not applied): a smoothstep envelope on the angular amplitude inside the first knot, then a retrain.
+  Matched 3F5R arms (job 50326043, 12 + 12 visits, COMPLETED 10:28): ff2.1 tears 2 of 12, up_09 0 of 12 (2 of 24
+  with the rate test); some placed-point pair inside 0.7 A in 54-60% of frames at ff2.1, 71-78% at up_09. Files:
+  findings.md 3.17, plan.md Phase 48 item 8, `checks/sc_core_20261130/` (32 M, configs removed).
+* **11-30 10:00-10:50, GPU trainer (plan.md Phase 48; user: "proceed with your job").** D3 passes: a midway3 V100
+  replicate added (3 CPU against 4 GPU runs, 31 quantities, p 0.16-0.96), and the 3F5R tear rate is the same on both
+  engines (GPU 1 of 12, CPU 2 of 12, Fisher p 1.0), so the tear is the force field's (Phase 49, another session). D5
+  revised and submitted: epoch 0's 8 steps on 4 beagle3 A100s from ff3x_u3p's relaxed start (`d4_sandbox.py make` now
+  links every relaxation visit). Measured and modelled throughput (findings 1.51): one 4-GPU job a step is about 3 h
+  against the CPU's 36 min, so item 12 adds a step spread over a heterogeneous job's components (`gpu_slots`; plain
+  jobs unchanged), its test on 2 x 3 A100s queued; beagle3 accepts it past the 4-GPU cap. Debug dirs D, E deleted
+  (9.8 G); the tear reproducer kept. Files: training/{ConDiv.py,train_chain.sbatch,README.md}, findings.md 1.51,
+  plan.md Phase 48 items 8, 10, 12, remote_jobs.md.
+* **11-30 11:05, the side-chain core fix applied and the CPU retrain queued (user: "implement it and re-train it. Use
+  CPU").** `bead_interaction.h` (A242): the narrow amplitude takes x^2 (3 - 2x) inside the first knot. Mac: regress
+  against dev17 329 of 4260 arrays, every moved frame with a core edge, `node_fd.py` clean at the tear states, host
+  device V1 0 failed. midway2: new tree `upside3-train-core` (the GPU validation keeps `upside3-train` as its CPU
+  reference; the GPU session told and agreed), build `20850f77` / `fd876609`, regress against `rec_u1` 255 of 4064 with
+  the same rule, the 3F5R restart from round 12829 holds 2000 rounds where the old engine tears in 4. `ff3x_u3c` built
+  and seeded (equal to ff3x_u3p's but for paths and prior widths); relaxation 50326805 and its gate 50326808 (tears,
+  set_priors, the 80-step chain) queued, start estimated 02:16 12-01. Open: a fixed-engine test environment for its
+  epochs. Files: src/bead_interaction.h, findings.md 3.14 A242 and 3.17, plan.md Phase 49, remote_jobs.md,
+  `checks/sc_core_20261130/`, `upside3-train-core/`.
+* **11-30 11:20, ff3x_u3c's tests on the fixed engine, and its watch (user: "1. connect to midway2 and monitor job
+  2. do the test").** Test tree `upside3-core`: the Upside 3 tree with only `bead_interaction.h` replaced, parameters,
+  pyrt and venv linked; its regress record equals the training engine's (0 of 4064). The ff3x_u3p test scripts copied
+  with only paths, environment and job names changed (`panel_u3c`, `read_t1_uc`, `peng_core`, `read_bba_bbl_uc`,
+  `submit_tm4_uc.sh`, `submit_ckpt_uc.sh`). Since cores are visited in most frames, ff2.1's references rerun on it:
+  panel `uc_ff21` 50326829, BBA / BBL arms 50326830-31. Watch: cron `c63c3aa6` and the poller `u3c_event_watch.sh`;
+  the ff3x_u3p watch excludes these jobs. One epoch's tests take about 48 G of /project (464 G free, 89% of inodes).
+  Files: plan.md Phase 49 item 5, remote_jobs.md, `checks/ff3x_u3c_20261130/`, `scratchpad/sc_core_20261130/`.

@@ -78,6 +78,10 @@ DeviceNode* device_cat_pos(DeviceCoord& out, DeviceCoord& pos1, DeviceCoord& pos
 DeviceNode* device_spring(AccumView potential, DeviceCoord& pos, int dim1, bool pbc, float box_len,
         const std::vector<int>& id, const std::vector<float>& equil_dist, const std::vector<float>& spring_const,
         const std::vector<int>& system);
+// wall_type 0 is a lower wall (acts below equil_dist), 1 an upper wall (acts above it)
+DeviceNode* device_wall_spring(AccumView potential, DeviceCoord& pos, int dim1,
+        const std::vector<int>& id, const std::vector<float>& equil_dist, const std::vector<float>& spring_const,
+        const std::vector<int>& wall_type, const std::vector<int>& system);
 
 // device_hbond.cu
 // sites are the donors then the acceptors of each system; atom holds 3 per site

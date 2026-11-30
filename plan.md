@@ -3752,7 +3752,10 @@ at `ur_07`-`ur_09`.
    - [x] The full 80 steps, from step 16 (user 11-27: "you should continue training instead of stopping"; findings
      10.83): COMPLETED 01:08 11-30, every step clean; each epoch's tests submitted at its end (findings 1.49).
    - [ ] Choose the model among the checkpoints, hopefully `up_09` (user 11-29), once its tests are in;
-     prune the checkpoints it beats.
+     prune the checkpoints it beats. **`up_09` is adopted directly as the force field** if BBA, BBL and TM4
+     all pass (tests 2-4) and its TM-score and Ca-RMSD on test 1's panel are better than ff2.1's, Peng's
+     (both 95% intervals wholly on the better side) (user 01:20 11-30). Its tests lead our queue (user:
+     "put last checkpoint at the beginning of the queue").
 
 ### Phase 45 - enlarge the training and test sets (STARTED 2026-11-29, user)
 
@@ -3849,19 +3852,174 @@ Decisions proposed (11-29), with reasons:
 
 1. [x] Investigation (findings 1.51): the large proteins' domains, the visit cost against N from ff3x_u3p's epoch 9
    (wall = 2.65 N^1.31 s), the crop neighbourhood on 20 natives, the engine's fixed-atom support, the literature.
-2. [ ] L5a pilot, on midway2 broadwl, since the Mac Studio is busy (user 11-29: "if your pilot is cpu heavy, run it
-   remotely"). `scratchpad/crop_pilot_20261129/pilot_crop.py` builds each case with the trainer's own functions,
-   on the training tree's engine and ff3x_u3p's relaxation-visit parameters. Cases: crops of 80 and 100 in 2LZM,
-   1XNB, 1AKE, 1BTL, 1GCA and 1PHP; 1AKE and 1GCA whole; 3f5r and 3ffy whole, with and without Monte Carlo. A 200 tu
-   login-node test passed: frozen atoms 0.0 A over every frame of 13 systems, crop atoms up to 7.3 A, and the analysis
-   ran end to end. The 18 cases are running (remote_jobs.md).
+2. [x] L5a pilot (11-30, midway2 broadwl, array 50325058, 18 cases COMPLETED; findings 1.51). Frozen context exact;
+   crop contrast SNR (median 4.2 / 3.7 at 80 / 100 residues) and per-residue norm at or above the small proteins'
+   (3.0); no visit refolds within 8,000 tu, the 456 proteins' included, so the crossing test separates nothing; crop
+   ladders make 2-45 round trips where whole ones make none. A crop visit costs 1.07 times the whole-protein fit,
+   which holds to 394 residues. M = 100 (same signal and cost per visit as 80, over more of each protein).
 3. [ ] Trainer code for crops (L5's list), verified as Phase 46's was, after the pilot passes.
 4. [ ] The schedule against the budget, the user's call. Estimated 11-30 (findings 1.51): an epoch is 73 steps of 57
-   on 798 cores, about 75 h and 60,000 SU with size-sorted minibatches (215 h and 172,000 SU with random ones), and
-   the relaxation visit one more pass; the balance was 270,344 SU on 11-30. Same number of updates as ff3x_u3p (80
-   steps) with the relaxation: about 6.6 days and 126,000 SU. Ten epochs: about 660,000 SU, which does not fit. A link
-   must then end on time rather than on a step count (`STEPS_PER_LINK`), since steps run 20-200 min. To be re-fitted
-   on the pilot's crop walls for 214-394 residues.
+   on 798 cores, about 71 h and 56,500 SU with size-sorted minibatches (200 h and 160,000 SU with random ones), and
+   the relaxation visit one more pass; the balance was 260,115 SU on 11-30. Same number of updates as ff3x_u3p (80
+   steps) with the relaxation: about 6.2 days and 118,000 SU. Ten epochs: about 620,000 SU, which does not fit on the
+   CPU; GPU visits (Phase 48) would cost about a third. A link
+   ends on time (Phase 48 item 4), since steps run 20-200 min.
+
+### Phase 48 - the ConDiv trainer on the GPU (STARTED 2026-11-30, user)
+
+User 11-30: "start implement, debug and validate a GPU version trainer"; "the trained ff should work on both GPU and
+CPU, without a separate version for CPU and GPU". GPUs: midway3 `gpu` and midway2 `gpu2` for development and
+validation, beagle3 allowed for production once its billing is read (user 11-30). Approved plan:
+`~/.claude/plans/cozy-sparking-sundae.md`.
+
+**Revised decision** (upside3.md 10.2 said "training stays on the CPU"): a visit's sampling may run on the GPU; the
+parameter derivatives stay on the CPU. One `ConDiv.py`, one config layout, the same parameter files, minibatch and
+hyperparameters on either engine, so every checkpoint is one force field for both. Reason: an expanded-set epoch is
+about 60,000 SU on CPU, and batched GPU sampling costs about a third of that (findings 1.51).
+
+Why the device refuses today's visit (11-30): `WallSpring` has no device port; the restrained replica's two extra
+nodes break the one-graph rule; the SARW's zeroed tables break the shared-table rule; replica exchange requires one
+atom count across the whole process.
+
+1. [x] Engine: `WallSpring` on the device (`device_spring.cu`, `device_nodes.h`, `spring.cpp`); replica exchange
+   checks atom counts per swap pair (`main.cpp`). The CPU's results unchanged (D1).
+2. [x] Configs: the native-basin nodes on all 13 exchanging systems (spring constant 0 on the free ones); the SARW in
+   its own process on the GPU. One layout for both engines.
+3. [x] `ConDiv.py`: `build_visit`, `run_visit_cpu` / `run_visits_gpu`, `analyse_visit`; one `worker <engine>` entry
+   for a protein (CPU) or a group (GPU); `run_workers` packs groups (`gpu_groups`, by n_res^1.31 under a device-memory
+   model; minibatch 0 on 16 GPUs within 10% of balance); `Resources` reads `CONDIV_ENGINE`, `CONDIV_DEADLINE`.
+4. [x] Scripts: GPU tasks from `slurm.args`, `RUN_DIR/engine`, links that end on time (`CONDIV_DEADLINE`, the step
+   reached read back from the newest checkpoint), `build_run.sh ... ENGINE`; README.
+5. [x] Tree `/project/trsosnic/yinhan/upside3-train-gpu` (11-30): the Mac's `src py parameters cmake tests` (186 files
+   md5-equal), CUDA 11.5 build `obj_g10` (upside `b9354cd2`, libupside.so `499f655c`, no `set_fast_math`), its own
+   `pyrt`/`.venv` with the training venv's packages, a `training/env.sh` for midway2, midway3 and beagle3 nodes
+   (midway3 inherits Lmod's `module`; sourcing midway2's init file there would replace it).
+6. [x] D1 Mac, all pass (11-30): host-backend build `dev17_home`; regress 0 of 4,260 arrays differ from
+   `dev16_record.npz`; a 100 tu CPU visit of 2XF6, old trainer against new, same seed: free frames and every
+   divergence array bitwise equal, DSE included; `device_v1.py` on the visit configs (restrained, free, SARW, and a
+   26-system batch of two proteins, frames up to every contact past its wall): 0 failed; the GPU worker end to end on
+   the host backend (2XF6 and 3A02 ladders in one exchanging process, no pair across ladders, the SARWs apart).
+7. [ ] D2 cluster: the CUDA build's CPU path bitwise against 17d672a0's record, no `set_fast_math`, `device_v1.py` on
+   V100, K80, A100, A40, device memory against the model. Done 11-30: regress 0 of 4,064 arrays differ from the
+   training engine's `rec_u1.npz`; no `set_fast_math`; V1 on the visit configs (2XF6, 3A02, 1RLW: each config, each
+   ladder, all 39 as one batch) 0 failed of 85 configs on the K80, V100, RTX6000, and beagle3's A40 and A100. Device
+   memory against the model: from D3's groups.
+8. [x] D3 visits: 12 proteins of the 456 set, 2 seeds per engine, contrasts and observables within the seed spread
+   (Bonferroni 0.05). 11-30, 3 CPU runs against 3 beagle3 A100 runs and midway3 V100 run 1: all 31 quantities agree
+   (p 0.16-0.96, `d3_compare_3cpu_3a100_1v100.txt`), KE/1.5kT 1.0059-1.0070 against 1.0060-1.0064; V100 runs 2-3 R/PD. **But two GPU runs hold a clash no CPU run does**: 3F5R's ladder in group
+   gpu01 reached a CPU-evaluated potential of 13,063 E_up (run 4, rung 4, t 350, in the anneal) and 11,525 (run 5,
+   rung 6, t 5285), each hot replica then climbing the ladder by exchange and relaxing within about 30 tu; the CPU
+   runs peak at 719-748, and 82 logged CPU training steps (about 4,700 visits) never passed KE/1.5kT 1.036. Not a stale
+   pair list (the device rebuilds on displacement from its cached positions) nor the pivot's half kick (it computes
+   its own forces). Reproduced bit for bit (64256203: run 4's group rebuilt and rerun to 400 tu on an A100, all 2,132
+   status lines equal). The replica is walker 13 (3F5R's restrained replica, exchanged into the free rungs); between t
+   340 (system 3, -343.8 E_up) and 350 (system 4) its chain tore: bond springs 8,592 E_up (104 before), angle springs
+   3,659, omega 748, bonds 0.83-6.83 A, residues 74-78 collapsed (1.11 A). **Localised (11-30): not a GPU defect.**
+   Exact restarts (`--restart-using-momentum`, step-count runs, the original frame grid) bisect the tear to one round,
+   12829 to 12830 (KE x140). From the round-12829 state the CPU engine tears as the GPU does (potential 3,675 / 14,549
+   / 28,596 against 3,616 / 14,320 / 28,154), and V1 at that state passes (0 failed). The force there is 25,655 on
+   residue 66's CA at an ordinary energy (-330.6). It is the energy's gradient (central differences at 1e-5 A agree;
+   the earlier 1e-3 A steps crossed the 0.0006 A gap), of an energy singular where two beads meet (findings 3.17). Its
+   source: ASP80's placed point 304 and ASP66's point 251, 0.0006 A apart (0.47 A a round before), the bead pair's
+   direction-dependent term having a 1/r derivative; BP converged.
+   CPU training shows it too: ff3x_u3p's relaxation visits 1 tear in 456 (2QSW, 7,384 E_up), epochs 3-9 1 in about
+   3,200 (4JF8, 2,038). The two engines' rates: D3 tore 2 of 48 GPU visits, both 3F5R on A100s, against 0 of 36 CPU,
+   so 12 visits of 3F5R were run on each engine (50325821 CPU, 64256576 GPU). **The CPU tears in 2 of 12**
+   (maxima 18,522 and 2,561 E_up; the other ten 556-884), so at up_09 3F5R tears on the CPU engine too, and the GPU
+   half (10:35) tears in 1 of 12 (peak 1,256 E_up): the same rate, Fisher p 1.0 (pooled with D3, 3 of 16 GPU against 2
+   of 15 CPU, p 1.0). **D3 passes; the tear is a force-field defect of both engines**, handed to a separate session
+   (user 11-30; Phase 49, whose fix holds the round-12829 state for 2,000 rounds). The state is kept in
+   `checks/gpu_trainer_20261130/localise_r4_gpu01/inspect/` (236 M; the restart sources deleted 11-30 once that session
+   had its own copies in `checks/sc_core_20261130/`).
+9. [ ] D4 one step: GPU-CPU update cosine within the CPU-CPU and GPU-GPU cosines.
+10. [ ] D5 epoch 0 (8 steps) on the GPU from ff3x_u3p's relaxed start (its `initial_checkpoint.pkl` and relaxation
+    visits, sandboxed by `d4_sandbox.py make`), against ff3x_u3p's epoch-0 log; its averaged force field run on both
+    engines (node parity, REMD Q/Rg). Revised 11-30 (user approved): the relaxation is not rerun, since D3 ran visits
+    through the same `run_workers` path and the shared start makes the 8 steps comparable with ff3x_u3p's own; one
+    beagle3 job, 4 A100s, 44 h wall (`d5_gpu.sbatch`), modelled about 24 h.
+11. [ ] D6 beagle3 billing and QOS read and reported before any beagle3 training. Read 11-30: QOS `beagle3` 32 GPUs,
+    256 CPUs, 8 nodes a user, 2-day wall; charged to pi-trsosnic; Slurm bills a job there as on midway3 `gpu`
+    (`billing=4` for 1 GPU, 4 CPUs, 32 G on both). The posted SU rate is pending. D3 and D4 GPU arms added on
+    beagle3's A100s (the production card) since midway3's queue put them at 16:30 and 03:24 12-01. The beagle3 QOS
+    caps a job at 4 GPUs (`MaxTRES gres/gpu=4`), so a training step there, one job, gets at most 4 A100s; midway3 `gpu`
+    allows 16 a job. beagle3's posted charges still pending at 09:50 (`accounts usage -bypartition` lists no beagle3).
+12. [ ] A step on several beagle3 jobs' GPUs (user 11-30: "proceed"). Why: with one 4-GPU job a step, a 57-protein step
+    takes about 3 h on beagle3 against 36 min on the CPU (findings 1.51), while 8 such jobs (the QOS's 32 GPUs, 8 nodes,
+    256 CPUs a user) would take about 24 min. Design: a Slurm heterogeneous job, whose every component counts as a job
+    for limits (Slurm's heterogeneous-jobs page), so `slurm.args` lists up to 8 components of 1 node and 4 A100s joined
+    by ` : `, one GPU type for all (the memory model reads the batch node's GPUs). Only the dispatch changes:
+    - `ConDiv.py` `gpu_slots`: the GPU tasks of every component (`SLURM_HET_SIZE`, `SLURM_NTASKS_HET_GROUP_k`,
+      `SLURM_CPUS_PER_TASK_HET_GROUP_k`), each group's srun given its component's `--het-group=k`; a plain job keeps
+      today's flags exactly. Groups, workers, configs and analysis unchanged.
+    - `train_chain.sbatch`: the deadline from the earliest component's end (`squeue` lists one line a component), and
+      the successor's `--parsable --dependency` placed before `slurm.args` so they belong to the first component.
+    - README: the beagle3 example.
+    Rejected: a job array a step (each step would queue), and long-lived worker jobs pulling tasks from files (a task
+    queue to build and keep correct). The cost: all components start together, so a link waits for 8 free nodes.
+    Test, pass rule fixed first: the D3 visits (12 proteins at up_09) from a copy of the new trainer (the GPU training
+    tree stays as it is under D3's V100 runs) in one heterogeneous job of 2 components x 3 A100s: the QOS starts it
+    (6 GPUs, above the 4-GPU cap); 6 groups; `sacct`'s steps show each worker on its component's node with 1 GPU and 8
+    CPUs; every visit returns 0; as a seventh GPU replicate `d3_compare` still passes and KE/1.5kT is in D3's range;
+    the deadline and an `sbatch --test-only` of the successor's command parse. `train_chain.sbatch` (314e8f61) against stub `squeue`/`sbatch`/`scancel`/`python3`
+    on a login node (`chain_stub_test.sh`, 11-30): first link, a heterogeneous job's earlier end, target reached
+    (successor cancelled, `after_training` submitted), target already met, three stuck links: all as intended.
+    After the test only `training/` is synced into the GPU training tree: its engine stays b9354cd2 (= 17d672a0's
+    source), the reference D3-D5 validate. Phase 49's `bead_interaction.h` changes results, so a GPU tree for the fixed
+    engine is a deliberate rebuild with its own regress record and V1 (another session's note, 11-30).
+
+### Phase 49 - the side-chain core singularity: fix the engine, retrain on the CPU (STARTED 2026-11-30, user)
+
+The chain tears (findings 3.17) come from `quadspline`'s angular term keeping its amplitude inside the first radial
+knot, where it depends on the direction of a vanishing displacement (force ~ 1/r); ff2.1 has it too. User 11-30:
+"yes. implement it and re-train it. Use CPU as the GPU training is still debuging."
+
+Decisions:
+* The fix is the smoothstep envelope (findings 3.17): inside the first knot the angular amplitude is multiplied by
+  x^2 (3 - 2x), x the spline coordinate, which meets the clamp's value and zero slope at x = 1. One edit in
+  `bead_interaction.h` serves the side-chain pair and the coverage terms, CPU and device. Every pair beyond the first
+  knot is evaluated as before, so ff2.1 files keep working (an Upside 3 departure, verified as one).
+* No core prior in this retrain: it would change FF2's training (memory `ff3x-map-only`); a separate decision.
+* The retrain runs in a new tree, `/project/trsosnic/yinhan/upside3-train-core` (the Mac working tree with the fix,
+  CPU build on midway2, the training tree's venv copied), because `upside3-train`'s engine 17d672a0 is the GPU
+  validation's CPU reference (Phase 48) and must not change under it.
+* The run is `ff3x_u3c`: ff3x_u3p's recipe exactly (ff2.1 start, `common/rama.dat`, FF2's inputs, `upside456` and its
+  minibatches, `build_run.sh` + `seed.py` + `set_priors.py`, 80 steps), the engine the only change. Checkpoints `uc_EE`.
+
+1. [x] Engine edit (`quadspline`, `quadspline_param_deriv`; `bead_interaction.h` md5 `376df060`). Ledger A242.
+2. [x] Mac (11-30, `scratchpad/sc_core_20261130/`): regress against `dev17_record.npz` (the same source before the
+   edit) 329 of 4260 arrays; all 19 moved static frames hold a core edge, none that does is unmoved; the moved runs
+   diverge within a round of a core visit or at the first exchange with a partner that did. `node_fd.py` on the
+   rotamer term at rounds 12829 and 12828: 0 bad force directions (18 before). `device_v1.py` host backend 0 failed.
+3. [x] midway2 (11-30): tree `upside3-train-core` (Mac `src py parameters cmake tests`, the trainer `dcc50594` and
+   `train_chain.sbatch` `314e8f61`, `upside3-train`'s `env.sh` and `.venv` copied, paths rewritten), CPU build upside
+   `20850f77`, libupside.so `fd876609`, compile flags identical to U1's, no `set_fast_math`. Regress against
+   `rec_u1.npz` 255 of 4064 arrays, 16 moved static frames all with a core edge (50326800, 50326802). Reproducer:
+   from round 12829 the old tree tears in 4 rounds (39,847 E_up), the fixed one holds 2000 rounds (-361 to -187).
+4. [ ] `ff3x_u3c` (`upside3-train-core/training/ff3x_u3c`): built and seeded 10:53, equal to ff3x_u3p's seeded
+   checkpoint but for paths and the prior widths `set_priors.py` sets after the visit. Relaxation 50326805 PD
+   (`--test-only` start 02:16 12-01, about 5 h); gate 50326808 afterok: tears over the 456 visits (`relax_tears.txt`),
+   `set_priors.py` (`set_priors.log`), then `train_chain.sbatch ... 80`.
+5. [ ] Each epoch's tests beside the training (memory `keep-training-while-testing`), on the fixed engine (user 11-30:
+   "1. connect to midway2 and monitor job 2. do the test"). ff3x_u3p's (`checks/ff3x_u3p_20261126/submit_ckpt_up.sh`)
+   run on the Upside 3 tree `/beagle3/.../upside3` (engine 4aaa2a5a / 51fabcb2), which `up_09`'s running arms and TM4
+   blocks read, so it cannot change under them. Since bead pairs sit inside the core in 54-78% of 3F5R's frames, the fix
+   moves dynamics broadly, so tests 1-3 compare against ff2.1 rerun on the fixed engine (test 4 is absolute, 0.645).
+   Check dir `/project/trsosnic/yinhan/checks/ff3x_u3c_20261130/`.
+   - [x] a. Test tree `/project/trsosnic/yinhan/upside3-core` (11-30): the Upside 3 tree's `src` (equal to the training
+     tree's but for the GPU session's CPU-neutral files) with only `bead_interaction.h` replaced (`diff -r`: that file
+     alone), its `py cmake tests example` copied, `parameters`, `pyrt`, `.venv` linked to it, `env_upside3_core.sh`;
+     upside `057f8add`, libupside.so `0fc95edc`, flags equal to the training build's. Regress against `rec_core.npz`
+     (the training engine): 0 of 4064 arrays differ, so the tests run the engine ff3x_u3c trains on.
+   - [x] b. Copies of the test scripts, only paths, environment and job names changed (each diff read):
+     `ff3_selection/panel_u3c.sbatch`, `read_t1_uc.sbatch` (reference `uc_ff21`), `upside3_validation/peng_core/` (arms;
+     ff_2.1 from the tree's `parameters/`), `read_bba_bbl_uc.{sbatch,py}` (reference ff2.1's core arms),
+     `submit_tm4_uc.sh` (five `run.py` lines, checked on the template), `submit_ckpt_uc.sh EE`.
+   - [x] c. The ff2.1 references on it, submitted 11:11 11-30 (files md5-equal to the training start): panel `uc_ff21`
+     50326829, arms 50326830 / 50326831.
+   - [x] d. The watch (11-30): cron `c63c3aa6` (hourly at :41) with the probe `u3c_watch.sh`, and the poller
+     `u3c_event_watch.sh`; at each epoch end `submit_ckpt_uc.sh EE` once, after a disk check (48 G an epoch; ask the user
+     below 150 G). The ff3x_u3p watch (session `rama-map-jctc-paper`) was asked to leave `ff3sel_uc_*`, `uc_*` out.
+   - [ ] e. Each `uc_EE`'s four tests read, against `uc_ff21` and ff2.1's core arms; the adoption rule as `up_09`'s.
 
 ## Known Errors / Blockers
 

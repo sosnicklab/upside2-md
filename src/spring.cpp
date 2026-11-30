@@ -148,5 +148,18 @@ struct WallSpring : public PotentialNode
 	    }
         }
     }
+
+    virtual DeviceNode* make_device(DeviceGraph& g, const vector<DerivComputation*>& systems) {
+        auto node = [&](int ns) -> const WallSpring& {return static_cast<WallSpring&>(*systems[ns]);};
+        for(int ns=1; ns<int(systems.size()); ++ns)
+            if(node(ns).dim1 != dim1) throw string("WallSpring dim1 differs between systems");
+        auto field = [&](float Params::* f) {return g.concat<float>([&](int ns) {
+            vector<float> r; for(auto& p: node(ns).params) r.push_back(p.*f); return r;});};
+        return device_wall_spring(g.potential_of(*this), g.coord(pos), dim1,
+                g.offset_index(pos, [&](int ns) {vector<int> r; for(auto& p: node(ns).params) r.push_back(p.id); return r;}),
+                field(&Params::equil_dist), field(&Params::spring_const),
+                g.concat<int>([&](int ns) {vector<int> r; for(auto& p: node(ns).params) r.push_back(p.wall_type); return r;}),
+                g.concat<int>([&](int ns) {return vector<int>(node(ns).params.size(), ns);}));
+    }
 };
 static RegisterNodeType<WallSpring,1> wall1_node("WallSpring");

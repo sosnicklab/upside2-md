@@ -1196,13 +1196,16 @@ try {
 
 
         if(replica_interval) {
-            int n_atom = systems[0].n_atom;
-            for(System& sys: systems) {
+            for(System& sys: systems)
                 if(simulation_box::npt::is_enabled(sys.engine))
                     throw string("Replica exchange does not exchange the barostat box; run it at constant volume");
-                if(sys.n_atom != n_atom)
-                    throw string("Replica exchange requires all systems have the same number of atoms");
-            }
+            // An exchange swaps the coordinates and momenta of a pair's two systems, so they must have the same
+            // atoms; systems that are never paired, such as the ladders of different proteins, need not.
+            for(auto& set: replex->swap_sets)
+                for(auto& sw: set)
+                    if(systems[sw.sys1].n_atom != systems[sw.sys2].n_atom)
+                        throw string("Replica exchange requires the two systems of each swap pair to have the same "
+                                     "number of atoms");
         }
 
         unique_ptr<CurvatureChange> curvature_changer;

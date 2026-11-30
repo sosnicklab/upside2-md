@@ -20,11 +20,16 @@ depths of every coil Ramachandran map (rama_basin.py). What the engine returns n
 in ff2.1's training: the backbone burial term's centre, sharpness and H-bond weight, hbond.h5 entries 4-11, and the
 Ramachandran basin boundaries and sharpnesses. The residue-class H-bond offsets field (hbg) exists and is empty.
 
-ONE STEP, per protein (main_worker):
-  - 14 systems in one replica-exchange run: a native-restrained replica, 12 free replicas from T 0.8 to 1.1, and one
+ONE STEP, per protein (build_visit, run_visit_cpu or run_visits_gpu, analyse_visit):
+  - 14 systems: a native-restrained replica and 12 free replicas from T 0.8 to 1.1, which exchange, and one
     self-avoiding-random-walk (SARW) replica at the protein's Tm estimate from its previous visit. The restrained and
     SARW replicas start from the native structure, the free ones from their own final frames of the previous visit.
     8000 time units at dt 0.009, the second half analysed.
+  - The engine samples the visit and nothing else (CONDIV_ENGINE, the run directory's `engine` file). On the CPU a
+    protein's 14 systems are one process. On a GPU a group of proteins shares the device: one process holds every
+    ladder of restrained and free replicas side by side, and a CPU process their SARW replicas, whose zeroed tables
+    cannot share a device batch with the full force field's. Either way the configs, the parameter files and the
+    CPU's parameter derivatives are the same, so a run trained on either engine is one force field for both.
   - NSE target: <dV/da>_native - <dV/da>_free, the free ensemble being the three coldest free replicas reweighted to
     T0 and mixed 0.6/0.3/0.1.
   - DSE target: <dV/da>_SARW - <dV/da>_unfolded, the unfolded ensemble being the frames of the two replicas
@@ -120,6 +125,7 @@ import socket
 import subprocess as sp
 import time
 from base64 import b64decode, b64encode
+from dataclasses import dataclass
 from multiprocessing import Pool
 
 import numpy as np
@@ -159,9 +165,43 @@ rot_alpha_schedule = (0.,) + (0.0125,) * 9               # side-chain rate by ep
 sarw_scale      = 0.0                                    # SARW: H-bond, burial, rotamer off
 nse_mix         = (0.60, 0.30, 0.10)                     # the port's mix of the 3 coldest replicas
 alpha_scale     = 0.5                                    # the port's global learning-rate factor
-# Workers run at once on a machine without Slurm. One worker keeps ~10 cores busy (measured on an
-# M1 Ultra, 1ga3: 345 s wall, 3411 s CPU), so a 20-core machine runs two.
-local_workers   = int(os.environ.get('CONDIV_LOCAL_WORKERS', '1'))
+# GPU groups (gpu_groups): a protein's cost is its systems' n_res^1.31 (findings 1.51), and a group's device memory
+# is about gpu_bytes_per_site x systems x (longest chain's residues)^2 plus gpu_bytes_fixed, since every interaction
+# graph is held at the largest system's full pair count (findings 11g: 88 systems of up to 242 residues took 19,755 MiB
+# on an A100, 3.8 KiB a site; with a 25% margin)
+visit_cost_exponent = 1.31
+gpu_bytes_per_site  = 1.25 * 3.84 * 2 ** 10
+gpu_bytes_fixed     = 0.5 * 2 ** 30
+
+
+@dataclass(frozen=True)
+class Resources:
+    """How this process's visits are run, from its environment (the job scripts set them).
+
+    engine         CONDIV_ENGINE: 'cpu', one protein a task of n_threads cores, or 'gpu', a group a task of one GPU
+    local_workers  CONDIV_LOCAL_WORKERS: tasks at once on a machine without Slurm. One CPU worker keeps ~10 cores busy
+                   (measured on an M1 Ultra, 1ga3: 345 s wall, 3411 s CPU), so a 20-core machine runs two.
+    deadline       CONDIV_DEADLINE: the Unix time the driver must finish by, 0 for none (main_loop)
+    gpu_memory_gb  CONDIV_GPU_MEMORY_GB: the device memory groups are packed for, where nvidia-smi cannot report it
+                   (the host backend); nvidia-smi's smallest GPU otherwise
+    """
+    engine: str
+    local_workers: int
+    deadline: float
+    gpu_memory_gb: float
+
+    @staticmethod
+    def from_environment():
+        r = Resources(engine=os.environ.get('CONDIV_ENGINE', 'cpu'),
+                      local_workers=int(os.environ.get('CONDIV_LOCAL_WORKERS', '1')),
+                      deadline=float(os.environ.get('CONDIV_DEADLINE', '0')),
+                      gpu_memory_gb=float(os.environ.get('CONDIV_GPU_MEMORY_GB', '0')))
+        if r.engine not in ('cpu', 'gpu'):
+            raise ValueError("CONDIV_ENGINE is %r, not 'cpu' or 'gpu'" % r.engine)
+        return r
+
+
+resources = Resources.from_environment()
 heldout_fraction = 0.1                                   # proteins kept out of the depth update
 heldout_seed    = 20260928
 
@@ -360,53 +400,108 @@ def step_files(param, init_files, direc, rama):
     return files
 
 
-def run_workers(worker_path, files, direc, minibatch):
-    """One worker per protein of the minibatch in direc; returns the launched jobs and their return
-    codes."""
-    has_slurm = shutil.which('srun') is not None
-    files_arg = b64encode(cp.dumps(dict(files=files))).decode('ascii')
-    targets = dict(minibatch)
+def gpu_memory_bytes():
+    """The device memory groups are packed for: the smallest GPU nvidia-smi reports on the batch node, so a
+    heterogeneous job's components must share one GPU type; else CONDIV_GPU_MEMORY_GB."""
+    if shutil.which('nvidia-smi'):
+        out = sp.run(['nvidia-smi', '--query-gpu=memory.total', '--format=csv,noheader,nounits'],
+                     check=True, capture_output=True, text=True).stdout.split()
+        return min(float(x) for x in out) * 2 ** 20
+    if not resources.gpu_memory_gb > 0:
+        raise RuntimeError('no nvidia-smi to report the device memory; set CONDIV_GPU_MEMORY_GB')
+    return resources.gpu_memory_gb * 2 ** 30
 
-    def launch(nm):
-        t = targets[nm]
-        args = [sys.executable, worker_path, 'worker', nm, direc, t.fasta, t.init_path,
-                str(t.n_res), t.chi, files_arg]
+
+def group_bytes(group):
+    """The device memory of one group's ladders (gpu_bytes_per_site)."""
+    n_res = max(t.n_res for _, t in group)
+    return gpu_bytes_fixed + gpu_bytes_per_site * (n_free + 1) * len(group) * n_res ** 2
+
+
+def gpu_groups(minibatch, n_gpu, memory):
+    """The minibatch in at most n_gpu groups, one a GPU: proteins from the most costly, each to the least loaded group
+    it fits in, so the step's wall, its slowest group, is about the minibatch's cost over n_gpu."""
+    groups, load = [[] for _ in range(n_gpu)], np.zeros(n_gpu)
+    for nm, t in sorted(minibatch, key=lambda x: (-x[1].n_res, x[0])):
+        fits = [g for g in range(n_gpu) if group_bytes(groups[g] + [(nm, t)]) <= memory]
+        if not fits:
+            raise RuntimeError('%s (%i residues) fits no GPU of %.1f GB beside its group' % (nm, t.n_res, memory / 2 ** 30))
+        g = min(fits, key=lambda g: load[g])
+        groups[g].append((nm, t))
+        load[g] += t.n_res ** visit_cost_exponent
+    return [g for g in groups if g]
+
+
+def gpu_slots():
+    """The srun flags that place a worker on each of this job's GPU tasks, one entry a task. A heterogeneous job (sbatch
+    components joined by ' : ') gives every component's tasks, each worker launched into its own component: beagle3
+    caps a job at 4 GPUs but counts each component as a job, so one step can use several nodes' GPUs (README.md)."""
+    def flags(suffix):
+        return ['--gres=gpu:1', '--cpus-per-task=%s' % os.environ['SLURM_CPUS_PER_TASK' + suffix], '--exact']
+    if 'SLURM_HET_SIZE' not in os.environ:
+        return [flags('')] * int(os.environ['SLURM_NTASKS'])
+    return [['--het-group=%i' % k] + flags('_HET_GROUP_%i' % k) for k in range(int(os.environ['SLURM_HET_SIZE']))
+            for _ in range(int(os.environ['SLURM_NTASKS_HET_GROUP_%i' % k]))]
+
+
+def run_workers(worker_path, files, direc, minibatch):
+    """The minibatch's visits in direc: on the CPU one worker a protein; on GPUs one worker a group (gpu_groups) and a
+    GPU each (gpu_slots). Returns every protein's worker return code, in minibatch order."""
+    has_slurm = shutil.which('srun') is not None
+    if resources.engine == 'cpu':
+        tasks = [('%s' % nm, [(nm, t)]) for nm, t in minibatch]
+        place = dict((name, ['--cpus-per-task=%i' % n_threads]) for name, _ in tasks)
+    else:
+        slots = gpu_slots() if has_slurm else [None] * resources.local_workers
+        groups = gpu_groups(minibatch, len(slots), gpu_memory_bytes())
+        tasks = [('gpu%02i' % i, g) for i, g in enumerate(groups)]
+        place = dict(zip((name for name, _ in tasks), slots))
+        with open('%s/gpu_groups.txt' % direc, 'w') as f:
+            for name, g in tasks:
+                f.write('%s %.1f GB %s\n' % (name, group_bytes(g) / 2 ** 30, ' '.join(nm for nm, _ in g)))
+    task_of = dict(tasks)
+
+    def launch(name):
+        payload = b64encode(cp.dumps(dict(files=files, proteins=[(nm, t.fasta, t.init_path) for nm, t in task_of[name]]))
+                            ).decode('ascii')
+        args = [sys.executable, worker_path, 'worker', resources.engine, direc, payload]
         if has_slurm:
-            # srun's own messages go to <code>.srun, the worker's output to <code>.output_worker
-            args = ['srun', '--nodes=1', '--ntasks=1', '--cpus-per-task=%i' % n_threads,
-                    '--output=%s/%s.output_worker' % (direc, nm)] + args
-            return sp.Popen(args, close_fds=True, stderr=open('%s/%s.srun' % (direc, nm), 'w'))
-        return sp.Popen(args, close_fds=True, stdout=open('%s/%s.output_worker' % (direc, nm), 'w'),
+            # srun's own messages go to <task>.srun, the worker's output to <task>.output_worker
+            args = (['srun', '--nodes=1', '--ntasks=1'] + place[name] +
+                    ['--output=%s/%s.output_worker' % (direc, name)] + args)
+            return sp.Popen(args, close_fds=True, stderr=open('%s/%s.srun' % (direc, name), 'w'))
+        return sp.Popen(args, close_fds=True, stdout=open('%s/%s.output_worker' % (direc, name), 'w'),
                         stderr=sp.STDOUT)
 
-    def never_launched(nm):
-        path = '%s/%s.srun' % (direc, nm)
+    def never_launched(name):
+        path = '%s/%s.srun' % (direc, name)
         return has_slurm and os.path.exists(path) and 'Task launch' in open(path).read()
 
-    # Under Slurm every worker of the minibatch starts at once, srun placing each on its own cores.
+    # Under Slurm every worker of the minibatch starts at once, srun placing each on its own cores (and GPU).
     # Without it the workers share one machine, so at most `local_workers` run at a time.
     # A worker whose srun never started it ('Task launch ... failed', e.g. an expired job
     # credential when 24 steps start at once) has not run, so it is launched again as soon as that
     # is seen, up to twice; a worker that ran and failed is never relaunched.
-    queue = [nm for nm, _ in minibatch[::-1]]
-    limit = len(queue) if has_slurm else local_workers
+    queue = [name for name, _ in tasks[::-1]]
+    limit = len(queue) if has_slurm else resources.local_workers
     jobs, tries, rc = collections.OrderedDict(), dict(), dict()
-    while len(rc) < len(minibatch):
+    while len(rc) < len(tasks):
         while queue and len(jobs) - len(rc) < limit:
-            nm = queue.pop(0)
-            jobs[nm], tries[nm] = launch(nm), 1
-        for nm, j in list(jobs.items()):
-            if nm in rc or j.poll() is None:
+            name = queue.pop(0)
+            jobs[name], tries[name] = launch(name), 1
+        for name, j in list(jobs.items()):
+            if name in rc or j.poll() is None:
                 continue
-            if j.returncode != 0 and never_launched(nm) and tries[nm] < 3:
-                print('%s never started (srun launch failed), relaunching' % nm)
+            if j.returncode != 0 and never_launched(name) and tries[name] < 3:
+                print('%s never started (srun launch failed), relaunching' % name)
                 sys.stdout.flush()
-                tries[nm] += 1
-                jobs[nm] = launch(nm)
+                tries[name] += 1
+                jobs[name] = launch(name)
             else:
-                rc[nm] = j.returncode
+                rc[name] = j.returncode
         time.sleep(5.)
-    return jobs, rc
+    task_rc = dict((nm, rc[name]) for name, g in tasks for nm, _ in g)
+    return collections.OrderedDict((nm, task_rc[nm]) for nm, _ in minibatch)
 
 
 def relax_minibatch(worker_path, param, init_files, direc, minibatch, rama):
@@ -414,21 +509,21 @@ def relax_minibatch(worker_path, param, init_files, direc, minibatch, rama):
     updated; a failed worker fails the visit."""
     os.makedirs(direc, exist_ok=True)
     print(direc)
-    jobs, rc = run_workers(worker_path, step_files(param, init_files, direc, rama), direc, minibatch)
-    failed = [nm for nm in jobs if rc[nm] != 0]
+    rc = run_workers(worker_path, step_files(param, init_files, direc, rama), direc, minibatch)
+    failed = [nm for nm in rc if rc[nm] != 0]
     if failed:
-        raise RuntimeError('%i of %i workers failed: %s' % (len(failed), len(jobs), ' '.join(failed)))
+        raise RuntimeError('%i of %i workers failed: %s' % (len(failed), len(rc), ' '.join(failed)))
 
 
 def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_scale, rama, prior):
     os.makedirs(direc, exist_ok=True)
     print(direc)
     targets = dict(minibatch)
-    jobs, rc = run_workers(worker_path, step_files(param, init_files, direc, rama), direc, minibatch)
+    rc = run_workers(worker_path, step_files(param, init_files, direc, rama), direc, minibatch)
 
     rmsd, change, no_dse, failed = dict(), [], [], []
     step_train, step_held = rb.empty_accumulator(rama), rb.empty_accumulator(rama)
-    for nm in jobs:
+    for nm in rc:
         if rc[nm] != 0:
             print(nm, 'WORKER_FAIL')
             failed.append(nm)
@@ -447,7 +542,7 @@ def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_
     # A step from part of the minibatch is a different objective, so it is never taken: the step
     # fails and the chain's successor repeats it from the last checkpoint.
     if failed:
-        raise RuntimeError('%i of %i workers failed: %s' % (len(failed), len(jobs), ' '.join(failed)))
+        raise RuntimeError('%i of %i workers failed: %s' % (len(failed), len(rc), ' '.join(failed)))
 
     # The depths move once per round; each step adds to the round's accumulators and keeps its own
     # gradient for the record.
@@ -495,12 +590,13 @@ def zero_for_sarw(config, scale):
         p.rotamer.pair_interaction.interaction_param[:] *= scale
 
 
-def add_native_basin_restraint(config, native):
-    """Hold the native-restrained replica in the native basin as the 44-domain panel defines it: a
-    one-sided wall at basin_formed_ratio * d0 on every native C-alpha contact (sequence separation at
-    least basin_min_separation, native length d0 under basin_contact_cutoff), zero inside and
-    native_restraint_strength outside, the engine's WallSpring on a Distance3D node. Inside the
-    basin the replica samples the free Hamiltonian."""
+def add_native_basin_restraint(config, native, strength):
+    """The native-basin wall as the 44-domain panel defines a formed contact: a one-sided wall at basin_formed_ratio *
+    d0 on every native C-alpha contact (sequence separation at least basin_min_separation, native length d0 under
+    basin_contact_cutoff), zero inside and `strength` outside, the engine's WallSpring on a Distance3D node. The
+    restrained replica has native_restraint_strength, so inside the basin it samples the free Hamiltonian; the free
+    replicas carry the same nodes at strength 0, an energy and force of exactly zero, so that every replica of the
+    exchanging ladder has one potential graph, which the device engine needs."""
     ca = native[1::3]
     d = np.linalg.norm(ca[:, None] - ca[None], axis=-1)
     i, j = np.triu_indices(len(ca), basin_min_separation)
@@ -512,7 +608,7 @@ def add_native_basin_restraint(config, native):
                                 np.column_stack([3 * i + 1, 3 * j + 1]).astype('i4'))
         un.WallSpringPotential(t, 'native_basin', dist, 0, np.arange(n, dtype='i4'),
                                (basin_formed_ratio * d0).astype('f4'),
-                               np.full(n, native_restraint_strength, dtype='f4'), np.ones(n, dtype='i4'))
+                               np.full(n, strength, dtype='f4'), np.ones(n, dtype='i4'))
 
 
 def read_output(config, start):
@@ -659,15 +755,10 @@ def compute_divergence(args):
     return Update(*[np.array(x) for x in c]), np.array(rama_coord)
 
 
-def main_worker():
-    tstart = time.time()
-    code, direc, fasta, init_path, n_res, chi = sys.argv[2:8]
-    dse_weight = dse_weight_at(direc)
-    n_res = int(float(n_res))
-    files = cp.loads(b64decode(sys.argv[8].encode('ascii')))['files']
-    n_frame = int(sim_time / frame_interval)
-    start = int(equil_fraction * n_frame)
-
+def build_visit(code, direc, fasta, init_path, files):
+    """A protein's 14 configs in direc: restrained native at T0, 12 free replicas, the SARW at the previous visit's Tm
+    estimate; every system the step's own force field, the SARW's with the SI's terms zeroed, and the free replicas
+    continuing from their final frames of the previous visit."""
     init = cp.load(open(init_path, 'rb'), encoding='latin1') if init_path.endswith('.pkl') \
         else np.load(init_path)
     init = init[:, :, 0] if init.ndim == 3 else init
@@ -686,8 +777,6 @@ def main_worker():
                                           'rama_reference.pkl'),
         initial_structure=init_npy,
     )
-    # restrained native at T0, 12 free replicas, SARW at the previous visit's Tm estimate: every system
-    # the step's own force field, the SARW's with the SI's terms zeroed
     prev = previous_visit(direc)
     T = np.concatenate([T_free[:1], T_free, [sarw_temperature(prev, code)]])
     config_base = os.path.abspath('%s/%s.base.up' % (direc, code))
@@ -695,7 +784,8 @@ def main_worker():
     ru.upside_config(fasta, config_base, **kwargs)
     for c_ in configs:
         shutil.copyfile(config_base, c_)
-    add_native_basin_restraint(configs[0], init)
+    for i, c_ in enumerate(configs[:n_free + 1]):
+        add_native_basin_restraint(c_, init, native_restraint_strength if i == 0 else 0.)
     zero_for_sarw(configs[-1], sarw_scale)
     if prev is not None:
         last = np.load(os.path.join(prev, code + '.free_final.npy'))
@@ -704,16 +794,61 @@ def main_worker():
                              % (code, prev, last.shape, n_free, init.shape))
         for c_, x in zip(configs[1:n_free + 1], last):
             set_initial_pos(c_, x)
+    return dict(code=code, direc=direc, fasta=fasta, files=files, init=init, init_npy=init_npy,
+                config_base=config_base, configs=configs, T=T)
 
-    # The port's schedule (start at 5% of T, relax, anneal up to T between t = 96 and 400, then
-    # sample at T) at Upside's time step 0.009. Swaps run among the restrained and free replicas;
-    # the SARW replica is apart.
-    j = ru.run_upside('', configs, sim_time, frame_interval, n_threads=n_threads,
-                      temperature=T * 0.05, swap_sets=ru.swap_table2d(n_system - 1, 1),
-                      mc_interval=5., replica_interval=5., time_step=0.009,
-                      anneal_factor=20., anneal_start=96., anneal_end=400.)
+
+def ladder_swap_sets(n_ladder):
+    """The two alternating swap sets of one ladder of the restrained and free replicas (swap_table2d), for n_ladder
+    ladders side by side in one process: ladder k holds systems k (n_free + 1) to (k + 1) (n_free + 1) - 1, and no
+    pair crosses ladders."""
+    size = n_free + 1
+    sets = []
+    for s in ru.swap_table2d(size, 1):
+        pairs = [tuple(int(x) for x in p.split('-')) for p in s.split(',')]
+        sets.append(','.join('%i-%i' % (a + k * size, b + k * size) for k in range(n_ladder) for a, b in pairs))
+    return sets
+
+
+# The port's schedule (start at 5% of T, relax, anneal up to T between t = 96 and 400, then sample at T) at Upside's
+# time step 0.009, with pivot moves.
+visit_schedule = dict(mc_interval=5., time_step=0.009, anneal_factor=20., anneal_start=96., anneal_end=400.)
+
+
+def run_visit_cpu(visit):
+    """One protein's 14 systems in one CPU process: swaps among the restrained and free replicas, the SARW apart."""
+    j = ru.run_upside('', visit['configs'], sim_time, frame_interval, n_threads=n_threads,
+                      temperature=visit['T'] * 0.05, swap_sets=ladder_swap_sets(1), replica_interval=5.,
+                      **visit_schedule)
     if j.job.wait() != 0:
         raise RuntimeError('RUN_FAIL')
+
+
+def run_visits_gpu(visits, cores):
+    """A group's visits on this task's GPU: one device process for every protein's ladder of restrained and free
+    replicas, side by side (ladder_swap_sets), and beside it one CPU process for their SARW replicas, which are in no
+    swap set and whose zeroed tables cannot share a device batch with the full force field's. Both run the CPU
+    process's schedule; the engine logs are the group's first protein's .run.0.up.output and .run.13.up.output."""
+    ladders = [c_ for v in visits for c_ in v['configs'][:n_free + 1]]
+    T = np.concatenate([v['T'][:n_free + 1] for v in visits])
+    device = ru.run_upside('', ladders, sim_time, frame_interval, n_threads=max(1, cores - len(visits)),
+                           temperature=T * 0.05, swap_sets=ladder_swap_sets(len(visits)), replica_interval=5.,
+                           extra_args=['--gpu'], **visit_schedule)
+    sarw = ru.run_upside('', [v['configs'][-1] for v in visits], sim_time, frame_interval, n_threads=len(visits),
+                         temperature=np.array([v['T'][-1] for v in visits]) * 0.05, **visit_schedule)
+    rc = device.job.wait(), sarw.job.wait()
+    if rc != (0, 0):
+        raise RuntimeError('RUN_FAIL: device process %i, SARW process %i' % rc)
+
+
+def analyse_visit(visit, tstart):
+    """A visit's targets from its trajectories: the free replicas' final frames for the next visit, then the NSE and
+    DSE contrasts and the depth moments in direc/<code>.divergence.pkl; the configs are deleted."""
+    code, direc, fasta, files = visit['code'], visit['direc'], visit['fasta'], visit['files']
+    init, config_base, configs, T = visit['init'], visit['config_base'], visit['configs'], visit['T']
+    dse_weight = dse_weight_at(direc)
+    n_frame = int(sim_time / frame_interval)
+    start = int(equil_fraction * n_frame)
 
     trajs = [read_output(c_, start) for c_ in configs]
     np.save(os.path.join(direc, code + '.free_final.npy'), np.array([x[-1] for x in trajs[1:n_free + 1]]))
@@ -763,7 +898,7 @@ def main_worker():
         engine_sarw = ue.Upside(configs[-1])
         E_s = np.array([engine_sarw.energy(x) for x in trajs[-1]])
         # the zeroed terms' energy on the SARW frames: the free Hamiltonian's minus the SARW's, the two
-        # configs differing only in those terms
+        # configs differing only in those terms and the free config's zero-strength wall
         V_o = np.array([engine.energy(x) for x in trajs[-1]]) - E_s
         n_sel = np.array([len(s) for s in sel], dtype=float)
         w_sarw = sarw_weights(E_s, T[-1], (T[rid_left], T[rid_right]), n_sel)
@@ -806,10 +941,27 @@ def main_worker():
             unfolded_T=(float(T[rid_left]), float(T[rid_right])), unfolded_n=tuple(n_sel),
             sarw_ess=float(1. / (w_sarw ** 2).sum()))
 
-    for fn in [config_base] + configs + [init_npy]:
+    for fn in [config_base] + configs + [visit['init_npy']]:
         os.remove(fn)
     with open('%s/%s.divergence.pkl' % (direc, code), 'wb') as f:
         cp.dump(divergence, f, -1)
+
+def main_worker():
+    """One task's visits: worker <engine> <direc> <payload>, the payload the step's files and the task's proteins as
+    (code, fasta, init_path); one protein on the CPU, a group on a GPU."""
+    tstart = time.time()
+    engine, direc = sys.argv[2:4]
+    payload = cp.loads(b64decode(sys.argv[4].encode('ascii')))
+    visits = [build_visit(code, direc, fasta, init_path, payload['files'])
+              for code, fasta, init_path in payload['proteins']]
+    if engine == 'cpu':
+        if len(visits) != 1:
+            raise ValueError('a CPU worker runs one protein, not %i' % len(visits))
+        run_visit_cpu(visits[0])
+    else:
+        run_visits_gpu(visits, int(os.environ.get('SLURM_CPUS_PER_TASK', os.cpu_count())))
+    for v in visits:
+        analyse_visit(v, tstart)
 
 
 # ---------------------------------------------------------------------------
@@ -817,7 +969,14 @@ def main_worker():
 # ---------------------------------------------------------------------------
 
 def main_loop(state_bytes, max_iter):
+    """Up to max_iter steps from the checkpoint, each written as it ends. With a deadline (CONDIV_DEADLINE) no step
+    starts unless 1.5 times this run's longest step still fits before it, so a link ends on time, not on a count."""
+    longest = 0.
     for _ in range(max_iter):
+        if resources.deadline and time.time() + 1.5 * longest > resources.deadline:
+            print('stopping on time: %.0f s to the deadline, the longest step %.0f s' %
+                  (resources.deadline - time.time(), longest))
+            break
         state = cp.loads(state_bytes)
         print('#########################################')
         print('####      EPOCH %2i MINIBATCH %2i      ####' % (state['epoch'], state['i_mb']))
@@ -834,6 +993,7 @@ def main_loop(state_bytes, max_iter):
                                        state['init_param_files'], state['mb_direc'],
                                        state['minibatches'][state['i_mb']], state['solver'],
                                        float(state['n_prot']), state['rama'], state['prior'])
+        longest = max(longest, time.time() - tstart)
         print('\n%.0f seconds elapsed this minibatch' % (time.time() - tstart))
         sys.stdout.flush()
         avg = state['avg']

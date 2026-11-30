@@ -1668,7 +1668,7 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
    * **Data.** The expanded set's 2,427 large training proteins of 151-500 residues (`training/sets/expanded/`). 1,330
      are single domains, so cutting at domain boundaries does not bring them under 150. Large val and test proteins
      are tested whole.
-   * **The crop.** One contiguous window of M moving residues per protein (M 80 or 100, set by L5a), at a seeded
+   * **The crop.** One contiguous window of M moving residues per protein (M 100, from L5a), at a seeded
      random position, so that across the set every kind of residue environment is cropped. It stays fixed for the
      run, so the persistent free replicas continue the same crop. Every other residue's N, CA and C are frozen at the
      native through `/input/fix_rigid/atom_indices`; their side chains are still solved by BP. The whole protein is
@@ -1687,8 +1687,8 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
 
      The contrast is summed as for a whole protein, each moving residue counting once (the composite likelihood's
      weighting). The crop bounds an example's weight, so no per-residue normalisation is added.
-   * **L5a, the pilot,** on the Mac, on the large natives already on disk (`code_audit/natives/`, 151-394 residues),
-     before any trainer code:
+   * **L5a, the pilot,** run 11-30 on midway2 broadwl (the Mac was busy), on the large natives already on disk
+     (`code_audit/natives/`, 151-394 residues), before any trainer code:
      1. a writer for `/input/fix_rigid/atom_indices`; frozen atoms bitwise unchanged over a run;
      2. crops of 80 and 100 residues in about six proteins of 160-400, as the 13-system crop visit of 8,000 tu:
         - the crop's CA-RMSD drift;
@@ -1699,8 +1699,12 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
      3. the crop contrast's size and noise per moving residue, against the small proteins' in ff3x_u3p's divergence
         files.
 
-     It passes if replicas cross between the crop's folded and melted states within 8,000 tu and the contrast per
-     residue carries a signal-to-noise like the small proteins'.
+     It was to pass if replicas cross between the crop's folded and melted states within 8,000 tu and the contrast
+     per residue carries a signal-to-noise like the small proteins'. Result (findings 1.51): the frozen context held
+     exactly; the contrast's SNR (median 4.2 and 3.7 at 80 and 100 residues) and its norm per residue match or exceed
+     the small proteins' (3.0); no visit refolds within 8,000 tu, the 456 proteins' included, so the crossing test
+     separates nothing, and crop ladders make more round trips than whole ones. M is 100: the same total signal and
+     cost per visit as 80, over more of each protein.
    * **Trainer code, after L5a.**
      * In the set: a crop (start, end) per large protein.
      * In `ConDiv.py`: the frozen indices in every config, the wall over the crop's contacts, no SARW for crops, MD
@@ -1708,11 +1712,12 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
      * In `rama_basin.py`: native sites over the crop's residues.
      * In the build: size-sorted minibatches dealt AlphaFold:PDB 3:1, and `MB_PER_EPOCH` and `--ntasks` for the set.
    * **Cost.** An epoch of the expanded set, 4,146 proteins in 73 steps of 57 on ff3x_u3p's 798 cores, takes about
-     75 h and 60,000 SU with size-sorted minibatches (findings 1.51); random minibatches would take 215 h, since
-     nearly every step would wait on a protein near 500 residues. A crop costs a whole-protein evaluation (1.15 times
-     one in the pilot's first three crops), so the crops are 84% of it. The relaxation visit is one more pass. With
-     270,344 SU on 11-30, a run of ff3x_u3p's 10 epochs (about 660,000 SU) does not fit; the number of epochs, or a
-     subset per epoch, is set by the budget, and that is the user's call.
+     71 h and 56,500 SU with size-sorted minibatches (findings 1.51); random minibatches would take 200 h, since
+     nearly every step would wait on a protein near 500 residues. A crop costs a whole-protein evaluation (1.07 times
+     one over the pilot's 12 crops), so the crops are 83% of it. The relaxation visit is one more pass. With 260,115
+     SU on 11-30, a run of ff3x_u3p's 10 epochs (about 620,000 SU) does not fit on the CPU; GPU visits (plan.md Phase
+     48) would cost about a third. The number of epochs, or a subset per epoch, is set by the budget, and that is the
+     user's call.
 6. [ ] **L6. Force-field design changes D1-D4,** in the order below. Each is a spline table or the parameters of one,
    with exact parameter derivatives through the audit harness before any training (2.2).
    1. **D1. Backbone polar groups: one table of burial and pairing.**
@@ -2113,8 +2118,9 @@ version of ff". So:
   field is trained for it, retrained on it, or adjusted to it.
 * Its reference is the audited CPU engine. The pre-audit engine's results differ from it by the audit's fixes, which
   the GPU does not reproduce.
-* It computes energies and forces. Training stays on the CPU, so the trainer's parameter derivatives (about 1/1000
-  of the simulation's cost) are not ported.
+* It computes energies and forces. The trainer may sample its visits on it (plan.md Phase 48, user 11-30), but the
+  parameter derivatives (about 1/1000 of the simulation's cost) stay on the CPU and are not ported, so a force field
+  trained with either engine is one force field for both.
 
 "The same results" means what it means between today's CPU builds, which already run the force field on numerically
 different backends without retraining:
@@ -2237,9 +2243,12 @@ Measured 10-29 (findings 11g); the user's GPUs are midway2 `gpu2` and midway3 `g
   midway3 that is the GPU tree: `source /beagle3/trsosnic/yinhan/upside3_gpu/env_upside3_gpu.sh` sets `UPSIDE_HOME`,
   `PATH` and the Upside 3 venv, on either cluster. The device is the first of `CUDA_VISIBLE_DEVICES`.
 * **What runs.** Dynamics of one protein or a batch of different proteins per process, REMD ladders included, on
-  ff2.1 and ff3.1 (10.2). A config holding an unported node is refused by name (`Const3D`, `MovingConst3D`,
-  `WallSpring`, the membrane and restraint terms, `SigmoidEnergy` and the other trans-cis nodes), as are rigid groups,
-  the barostat and `--curvature-changer-interval`; run those on the CPU.
+  ff2.1 and ff3.1 (10.2), and ConDiv's visits. Several proteins' ladders may share one exchanging process, since
+  replica exchange needs equal atom counts only within each swap pair (11-30). `WallSpring` runs on the device
+  (11-30). A config holding an unported node is refused by name (`Const3D`, `MovingConst3D`, the membrane and other
+  restraint terms, `SigmoidEnergy` and the other trans-cis nodes), as are rigid groups, the barostat and
+  `--curvature-changer-interval`; run those on the CPU. The training tree for GPUs is
+  `/project/trsosnic/yinhan/upside3-train-gpu` (its own `training/env.sh`, both clusters).
 * **The examples.** Each example that the device runs has `engine = "cpu"` or `"gpu"` among its settings (01, 02,
   03, 04, 05, 10, 11, 12, 13, 15; 06-09 use refused nodes). With `"gpu"` the scripts that submit their own job
   take one task, 4 cores and one GPU from `gpu_partition`, which is also the QOS: `gpu` on midway3 (V100, RTX6000,

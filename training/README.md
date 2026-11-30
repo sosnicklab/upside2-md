@@ -2,10 +2,11 @@
 
 The FF2 dual-target contrastive-divergence trainer (`ConDiv.py`; the method is ff2.1's, Peng et al., JCTC 2022, SI
 "Parameterization by Contrastive Divergence"), on the Upside 3 engine. The module docstring lists every departure from
-the SI with its reason. The code is the trainer of the ff3x_u3p run (ConDiv.py md5 `6d146241`, rama_basin.py
-`c3515c54` on midway2), with only docstrings and comments rewritten. The build and seed reproduce that run's seeded
-checkpoint, and `set_priors.py` its prior widths bitwise (checked 2026-11-29; plan.md Phase 46). The one exception is
-the depths' native-site counts, equal to 8e-15 relative: that run summed them in an unseeded order.
+the SI with its reason. The code began as the trainer of the ff3x_u3p run (ConDiv.py md5 `6d146241`, rama_basin.py
+`c3515c54` on midway2). The build and seed reproduce that run's seeded checkpoint, and `set_priors.py` its prior widths
+bitwise (checked 2026-11-29; plan.md Phase 46). The one exception is the depths' native-site counts, equal to 8e-15
+relative: that run summed them in an unseeded order. The GPU engine (2026-11-30, plan.md Phase 48) left the CPU's
+visits unchanged: a visit before and after that edit, same engine and seed, gives bitwise equal outputs.
 
 The repo holds code and protein lists only. Structures, prepared inputs, run directories and trained files stay out;
 `.gitignore` keeps everything in `training/` out except the files below.
@@ -14,7 +15,7 @@ The repo holds code and protein lists only. Structures, prepared inputs, run dir
 
 | file | what it is |
 |---|---|
-| `ConDiv.py` | the trainer: `initialize`, `relax` (the relaxation visit), `restart` (training steps), and the worker every step runs per protein |
+| `ConDiv.py` | the trainer: `initialize`, `relax` (the relaxation visit), `restart` (training steps), and the worker every step runs, per protein on the CPU or per group of proteins on a GPU |
 | `rama_basin.py` | the Ramachandran basin depths: their parameters, exact derivative, priors and the once-per-epoch update |
 | `build_run.sh` | builds a run directory from a start force field, prepared inputs and a training set, runs `initialize`, then `seed.py` |
 | `seed.py` | sets the depths to mode 'graded', centres every prior on the start, and deals the minibatches from the set's file |
@@ -57,7 +58,7 @@ The start force field is a directory of the five trained files (`environment.h5`
 ## Running
 
 ```bash
-bash training/build_run.sh RUN_DIR START_FF_DIR START_MAP UPSIDE_INPUT_DIR training/sets/upside456
+bash training/build_run.sh RUN_DIR START_FF_DIR START_MAP UPSIDE_INPUT_DIR training/sets/upside456 cpu
 # then in RUN_DIR: slurm.args (--account=... --partition=... [--exclude=...]); the cluster's module loads in env.sh
 sbatch $(cat RUN_DIR/slurm.args) RUN_DIR/relax.sbatch RUN_DIR           # the relaxation visit
 python3 -I training/set_priors.py RUN_DIR                               # login node, after the visit
@@ -67,13 +68,41 @@ sbatch $(cat RUN_DIR/slurm.args) RUN_DIR/train_chain.sbatch RUN_DIR 80  # 10 epo
 `RUN_DIR` must lie inside an Upside tree, since `env.sh` finds `py/` and `.venv` above itself. The inputs must be on
 `RUN_DIR`'s filesystem, since the build hard-links them.
 
+**On GPUs** (plan.md Phase 48), build with `gpu`, from a tree whose engine is a CUDA build (`-DUPSIDE_CUDA=ON`), and
+give the tasks in `slurm.args`, one a GPU, e.g. `--partition=gpu --qos=gpu --ntasks=16 --gpus-per-task=1
+--cpus-per-task=8 --mem-per-cpu=4000M --constraint=v100`. The minibatch stays 57: the driver packs each step's proteins
+into one group a GPU (`gpu_groups`, by cost under a device-memory model; the groups are in `<step>/gpu_groups.txt`).
+A group's worker runs every protein's 13 restrained and free replicas in one `upside --gpu` process, ladders side by
+side, and their SARW replicas in one CPU process beside it; the analysis is the CPU's. The engine is only the visits'
+sampler: the configs, parameter files and parameter derivatives are the CPU run's, so a checkpoint from either engine
+is one force field for both.
+
+**Where a job may hold only a few GPUs**, a step spans several components of one heterogeneous job, each of which
+Slurm counts as a job for its limits. beagle3 caps a job at 4 GPUs and lets a user hold 32 GPUs, 8 nodes and 256 CPUs,
+so `slurm.args` there repeats one node's flags up to eight times, joined by ` : `:
+
+```
+--account=<account> --partition=beagle3 --qos=beagle3 --constraint=a100 --nodes=1 --ntasks=4 --gpus-per-task=1
+--cpus-per-task=8 --mem-per-cpu=4000M --time=48:00:00 : <the same flags> : ...
+```
+
+(one line in the file). The driver gives a group to every component's tasks (`gpu_slots`), so a 57-protein step takes
+about 24 min on 32 A100s against about 3 h on one job's 4 (findings.md 1.51). The components must share one GPU type,
+because the groups are packed for the batch node's GPUs, and they start together, so a link waits for that many free
+nodes.
+
 **Each epoch's force field** is `run_output/epoch_EE_minibatch_07/averaged/`. It holds the five files and `rama.dat`,
 the mean of the parameters after each of the epoch's steps, with the epoch's depth round applied.
 
 ## Traps
 
-- **`--ntasks` must equal the minibatch size (57) and `--cpus-per-task` the 14 systems.** `train_chain.sbatch`
-  counts 8 steps an epoch and runs 38 steps a link; a set of another size changes both.
+- **On the CPU `--ntasks` must equal the minibatch size (57) and `--cpus-per-task` the 14 systems.**
+  `train_chain.sbatch` counts 8 steps an epoch (`MB_PER_EPOCH`); a set of another size changes it. A link runs until
+  1.5 times its longest step no longer fits before the job's end, so steps of any length fit the wall.
+- **`RUN_DIR/engine` is `cpu` or `gpu`**, read by both job scripts (`CONDIV_ENGINE`). A GPU worker that finds no
+  `nvidia-smi` needs `CONDIV_GPU_MEMORY_GB` to pack groups (the host backend on a Mac).
+- **`after_training.sbatch` is submitted with the run's `slurm.args`**, so a GPU run's would take GPUs. Give a GPU run
+  none, and submit its CPU tests by hand on a CPU partition.
 - **A run is continued only by its own code.** Every command runs `run_output/ConDiv.py`, the copy `initialize` wrote.
   The side-chain latent's layout is imported from the tree's `py/rotamer_parameter_estimation.py`. It has 31,334
   coordinates since 2026-10-22, so a checkpoint written before then (31,420) does not load in a newer tree.
