@@ -4072,6 +4072,33 @@ swaps (`up_03` with one ff2.1 file), not run yet.
    reads 50327370-80 (even, afterok); `--test-only` start 21:32. Jobs in remote_jobs.md.
 2. [ ] Read the six test 1 files; report.
 
+### Phase 52 - ff3.4: ff2.1 retrained on the tear-fixed engine with a weaker Rama prior (STARTED 2026-11-30, user)
+
+User 11-30, shown that ff3.3 left the Rama library at ff2.1 (median 0.15% of a map's probability moved) and that its
+44-domain gain is its side-chain file (Phase 51: sidechain.h5 alone +0.027 TM, rama.dat alone +0.008, unresolved): "the
+spring pulling the rama map is too strong ... re-train from ff2.1, but do not pull this hard ... allow the points on rama
+map we knew is defective (GLY alpha L and R) ... very few data points like PRO beta, PRO alpha L ... held tighter";
+"do not train from here. check it and write it as a md file. I want to merge this train with tear debug"; "you can send
+the trainer here, just make sure it has the tear repair"; "make this run ff3.4". The design, its check and the
+implementation steps are in `ff34.md` (repo root).
+
+1. [x] ff3x_u3c's gate 50326808 held 15:56 11-30 (its relaxation ran on and finished 15:59), so no chain starts on the
+   old prior; the tear-fix session acknowledged.
+2. [x] Check (read-only, on ff3x_u3c's relaxation visit; the script reproduces penalty_heldout.txt's ff3.3 row on
+   ff3x_u3p's visit): `ff34.md` "The check". The first proposal gave glycine shared offsets of its own; withdrawn (user,
+   after 16:38: "you treat GLY alpha R and L differently with others ... use it as a measurement"; findings 10.85). The
+   uniform check (`ff34_uniform_check.py`): under one law glycine makes 51% of its free move at 0.50 / 100, held-out
+   native gap left 1.118 (ff3.3 1.000).
+3. [x] Decisions (user 11-30): 16:30 the thin cap under 5 sites at 0.01, ff3x_u3c's gate cancelled, "Build, check,
+   launch" from this session (its 0.50 / 400 and glycine's shared offsets withdrawn); about 17:00 the law 0.50 / 100
+   for every residue.
+4. [x] The implementation (`ff34.md` "Implementation"), 16:10-17:04 11-30: trainer edit checked (bitwise for old
+   states; ff3.4's step reproduced; one round's update and library), run `upside3-train-core/training/ff34` built and
+   seeded (equal to ff3x_u3c's but for paths and the design), relaxation visit hard-linked, gate 50328005 (tears 0),
+   test watcher 50328011; ff3x_u3c's gate cancelled. After the correction the chain 50328009 was held before its first
+   step, the run re-seeded with 0.50 / 100 and set_priors.py rerun (Adam widths identical), the chain released 17:04.
+5. [ ] Each epoch's four tests read (`ff34.md` "Resume here"); the checkpoint and adoption rules as ff3.3's.
+
 ## Known Errors / Blockers
 
 * **Pending job, not started (user 11-25):** a JCTC article on the Rama map story, released with Upside 3 once

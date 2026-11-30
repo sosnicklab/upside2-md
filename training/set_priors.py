@@ -22,7 +22,8 @@ pair leaving the least is taken. From ff2.1 that is the grid's tightest pair, si
 pull on the depths has no curvature, so this score alone cannot rank looser pairs, and the pair was kept as the loosest
 whose step costs the held-out proteins no more NSE gap than the NSE fit removes (findings 1.48). Printed beside: the
 training proteins' gap left, the step's rms and max, its rms by native support, and the hard 20-site cut of mode
-'data' as a baseline.
+'data' as a baseline. A run whose seed set the depths' widths by design (state['rama']['support_full'] not None; ff3.4,
+repo ff34.md) keeps them, and the scan, each row under that design's cap, is printed for the record.
 """
 import hashlib
 import os
@@ -134,10 +135,14 @@ def main():
     assert (state['epoch'], state['i_mb']) == (0, 0)
     assert all(getattr(state['prior']['sigma'], f) is None for f in C.FIELDS), 'widths already set'
     rama = state['rama']
-    assert rama['mode'] == 'graded' and rama['trainable'].all() and rama['support_full'] is None, 'depths not graded'
+    assert rama['mode'] == 'graded' and rama['trainable'].all(), 'depths not graded'
     sums, acc_train, acc_held = read_visit(state)
     sigma = adam_widths(state, sums)
-    rama['sigma_full'], rama['support_full'] = depth_penalty(rama, acc_train, acc_held)
+    chosen = depth_penalty(rama, acc_train, acc_held)
+    if rama['support_full'] is None:
+        rama['sigma_full'], rama['support_full'] = chosen
+    else:
+        print('   kept: the seed\'s design, %s' % rb.describe(rama).split(': ')[0])
 
     state['prior']['sigma'] = state['prior']['sigma']._replace(**sigma)
     shutil.copyfile(ck, ck + '.no_prior_widths')

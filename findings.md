@@ -3253,6 +3253,25 @@ slots, summed by central type, equals the trainer's own scatter to 9e-16. Contex
 
 ## 2. The hybrid model: what each side supplies
 
+### 1.53 ff3.3's Rama prior held the map at ff2.1; a looser one moves it on the DSE (2026-11-30; plan.md Phase 52, ff34.md)
+
+* **ff3.3 did not change the map.** At `up_03` the share of a coil map's probability that moved is median 0.15%, largest
+  6.3% (ff3.1: 4.2%, 20%); glycine's alpha_L region 0.401 -> 0.393; epoch 3's offsets correlate 0.95 with epoch 9's. The
+  graded width `0.20 sqrt(min(n + 1, 400) / 400)` never exceeds 0.15 (no cell has 400 native sites), and glycine's
+  data, ample as a residue (alpha_L 1,070 sites, alpha_R 566), is split over 40 maps, so each glycine depth sat at
+  0.05-0.08. ff3.3's 44-domain gain is its side-chain file (Phase 51: sidechain.h5 alone +0.027 TM, rama.dat +0.008).
+* **The settled step on ff3x_u3c's relaxation visit** (`checks/ff34_20261130/check_u3c_visit.txt`, table in ff34.md):
+  every looser law moves the map more and leaves the held-out proteins' native map-level gap worse (0.50 / 400 with the
+  thin cap 1.023, 0.30 / 100 1.029, 1.00 / 100 1.38; ff3.3 1.000) while their DSE term improves; the depths' DSE rows
+  have no curvature, so the width sets how far they go.
+* **Glycine, the measurement** (user: it should be able to move under the spring; 10.85). With no spring on its
+  alpha_R and alpha_L cells glycine's E(aL) - E(aR) rises +0.63, but its maps scatter (spread 1.42, single maps to
+  +4.2), so its per-map data need a spring. Under one law for every residue it moves as residues of its support (26-56
+  sites a map) do: 4% of that free move at ff3.3's 0.20 / 400, 22% at 0.50 / 400, 51% at 0.50 / 100 (the cheapest law
+  reaching half: held-out gap left 1.118), 75% at 0.70 / 50 (1.306); `check_uniform_u3c_visit.txt`. A cap of 0.01
+  below 5 native sites keeps every such cell, proline's alpha_L and beta among them, at 0.000 in every law. ff3.4 runs
+  0.50 / 100 with the cap (user, 11-30).
+
 ### 2.1 Replaced by design
 
 The `rotamer` node's 1-body input is deliberately swapped from Upside's implicit-solvent coupling to the
@@ -7504,6 +7523,18 @@ jobs sat on 71 nodes (28 carried two 14-CPU jobs) beside the link's 29. A self-r
 because its next chunk starts 0-4 s after it is submitted, faster than any poll; the holds work by keeping the
 queued jobs from refilling the job count. At 07:54 I had predicted 11-30 afternoon by counting one node per job.
 **Read how a QOS limit counts (`squeue -o %N` against the limit) before estimating when a held-back job starts.**
+
+### 10.85 A case the user names is a test of the rule, not an exception to it (2026-11-30)
+
+User correction. Asked for a weaker Rama spring that lets "the points on rama map we knew is defective (GLY alpha L
+and R)" move while the cells with few data stay tight, I gave glycine's alpha_R and alpha_L their own shared offsets
+and kept the spring as it was for the rest, and launched ff3.4 that way (chain held before its first step). The user:
+"What I don't like is that you treat GLY alpha R and L differently with others. I mentioned them is to let you use it
+as a measurement that this pair should be able to move under the spring, instead of completely remove the spring."
+**When the user names cases while asking for a rule, they are the rule's acceptance test: choose one rule for every
+case and show that the named cases behave as asked under it. Give a case its own treatment only when the user asks
+for that in those words**, and when a design treats some parameters differently, say so in the question that asks for
+approval rather than in an option's fine print.
 
 ### Wild type against G46A/G48A under ff_2.1 (2026-10-01/02)
 

@@ -33,7 +33,9 @@ FOUR MODES, one file (MODE below):
             more has the plain width sigma_full, and one pseudo-site keeps a cell with no native
             site trainable but held (findings 1.48: a hard cut froze the thin cells, and shared
             offsets moved them most). The run sets state['sigma_full'] and state['support_full']
-            (N_full).
+            (N_full). A run may also cap the width at state['thin_sigma'] below state['thin_sites']
+            native sites, the same cap for every residue (ff3.4, repo ff34.md: a looser law, with
+            the cells under 5 sites held at ff3.3's empty-cell width, 0.01).
 Modes 'all', 'data' and 'graded' have no shared offsets (q = 0), so each map has only its own prior.
 
 NO OUTSIDE DATA IN THE TRAINING. The base is ff2.1's own library and the offsets move only by the
@@ -344,7 +346,10 @@ def sigma(state):
     """The deviations' prior width: one for all, or in mode 'graded' each deviation's (see the top)."""
     if state['mode'] == 'graded':
         n = np.minimum(state['native_sites'] + 1., state['support_full'])
-        return state['sigma_full'] * np.sqrt(n / state['support_full'])
+        s = state['sigma_full'] * np.sqrt(n / state['support_full'])
+        if state.get('thin_sites') is not None:
+            s = np.where(state['native_sites'] < state['thin_sites'], np.minimum(s, state['thin_sigma']), s)
+        return s
     return SIGMA_ALL if state['mode'] == 'all' else SIGMA_DATA
 
 
@@ -650,6 +655,8 @@ def describe(state):
     if state['mode'] == 'graded':
         widths = ('widths unset' if state['support_full'] is None else 'sigma %.2f at %g+ native sites, %.3f at none'
                   % (state['sigma_full'], state['support_full'], state['sigma_full'] / np.sqrt(state['support_full'])))
+        if state.get('thin_sites') is not None:
+            widths += ', at most %.3f under %g sites' % (state['thin_sigma'], state['thin_sites'])
     elif state['mode'] == 'pooled':
         widths = 'sigma %.2f, shared %.2f' % (sigma(state), SIGMA_POOL)
     else:

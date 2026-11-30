@@ -1993,3 +1993,25 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   prior-held groups about 0.01 apart). Files: findings.md 1.49, 1.52; plan.md Phase 50;
   `checks/rama_context_20261130/`, `checks/ff3x_u3p_20261126/tm4_interim_20261130/`,
   `scratchpad/rama_context_20261130/`, `scratchpad/ff33_up_0{3,8,9}/`.
+* **11-30 15:50-16:35, MacBook and midway2: ff3.4's design (plan.md Phase 52; user: a weaker Rama prior, glycine's
+  alpha_R / alpha_L free, thin cells tight, merged with the tear fix, named ff3.4; "do not train from here").** Held
+  ff3x_u3c's gate 50326808 (its relaxation finished 15:59) and told the tear-fix session, which acknowledged. Measured:
+  ff3.3's map moved median 0.15% a map; Phase 51's swaps read (side-chain file +0.027 TM, map +0.008). Read-only check of
+  27 candidate priors on ff3x_u3c's relaxation visit (`checks/ff34_20261130/`, 458 s on the login node; validated on
+  ff3x_u3p's visit against penalty_heldout.txt). Files: `ff34.md` (new), plan.md Phase 52, remote_jobs.md.
+* **11-30 16:10-16:40, MacBook and midway2: ff3.4 built and launched (plan.md Phase 52; user 16:30: 0.50 / 400, glycine
+  shared offsets, thin cap, cancel ff3x_u3c's gate, "Build, check, launch").** Trainer edit (`training/rama_basin.py`
+  thin cap and describe line, `set_priors.py` keeps a seed's design) checked on the cluster (`check_trainer.txt`, all
+  pass, bitwise for old states); run `upside3-train-core/training/ff34` built, seeded (equal to ff3x_u3c's), design set
+  (`seed_ff34.py`), ff3x_u3c's relaxation hard-linked; gate 50328005 (tears 0 of 456, design kept), chain 50328009 PD,
+  test watcher 50328011 R (tested end to end with fake sbatch/df first); ff3x_u3c's gate cancelled. Test scripts copied
+  from ff3x_u3c's (names and paths only). Files: ff34.md, training/{rama_basin.py,set_priors.py}, findings.md 1.53,
+  plan.md Phase 52, remote_jobs.md, `checks/ff34_20261130/`.
+* **11-30 after 16:38-17:06: ff3.4's design corrected before any step (user: "you treat GLY alpha R and L differently
+  with others ... use it as a measurement"; findings 10.85).** Chain 50328009 held about 16:45 (no step run). Uniform
+  check (`checks/ff34_20261130/ff34_uniform_check.py`, 307 s): with no spring on glycine its pair moves +0.63 (spread
+  1.42); under one law it makes 51% of that at 0.50 / 100 (held-out gap left 1.118). User chose 0.50 / 100. rama_basin.py
+  (6bd8fa2f) and set_priors.py (732395cd) without the shared-offset wording, rechecked (`check_trainer_uniform.txt`, all
+  pass); ff34 re-seeded (`seed_ff34.py`), set_priors.py rerun, chain released 17:04. Files: ff34.md (rewritten),
+  training/{rama_basin.py,set_priors.py}, findings.md 1.53 and 10.85, plan.md Phase 52, remote_jobs.md.
+
