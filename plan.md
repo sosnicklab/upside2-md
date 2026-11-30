@@ -3677,7 +3677,11 @@ at `ur_07`-`ur_09`.
      (H-bond, burial, side chains) push those terms to vanish from unfolded states, with no zero above 0.
    - (c) Glycine's depths start at a balanced alpha_L = alpha_R, with the push probed first (memory
      `probe-balanced-start`).
-   - (d) Test 4 over 4 release seeds per checkpoint; tests 2-3 also read the arm's last half.
+   - (d) Test 4 over 4 release seeds per checkpoint, for every checkpoint (user 11-28: "run the TM4 validations as
+     well", "All, and each new epoch"; until then gated on tests 1-3); tests 2-3 also read the arm's last half.
+     One checkpoint is taken at the end as the model, hopefully the last (user 11-29); a checkpoint whose
+     validation is worse than a later one's is pruned: its validation runs and training steps deleted, its
+     numbers kept (`checks/ff3x_u3p_20261126/pruned/README.md`; `up_00`-`up_02` pruned 23:01 11-29).
    - (e) Probes before any run: one step's gradients by group at the start under (a)-(c), then a 2-epoch pilot with
      the tests, then the full 80 steps.
 6. [ ] The run, `ff3x_u3p` (`/project/trsosnic/yinhan/checks/ff3x_u3p_20261126/`, its README; run dir
@@ -3748,6 +3752,102 @@ at `ur_07`-`ur_09`.
    - [ ] The full 80 steps, from step 16 (user 11-27: "you should continue training instead of stopping"; findings
      10.83): the chain submitted 23:30 11-27 (remote_jobs.md). Each epoch's tests are submitted at its end and judge
      the checkpoints beside the training; a failing trend goes to the user, who decides whether to stop.
+
+### Phase 45 - enlarge the training and test sets (STARTED 2026-11-29, user)
+
+User 11-29, after Jumper's visit: the most important thing is to enlarge both the training and the test set
+drastically. Points: (1) use AlphaFold2's training/validation ratio (the user recalled about 75%); (2) AlphaFold
+structures may enter, filtered by pLDDT and PAE; (3) the PI: Upside works only for small proteins, so larger ones
+cannot enter blindly. User 11-29: "do not download them yet. prepare a list of proteins we plan to use only."
+This line adds training data on purpose; the ff3.0 rule of keeping ff2.1's data (memory `same-data-same-workflow`)
+does not bind it. Work dir `scratchpad/trainset_20261129/` (`lists/` downloaded tables, `scripts/` our code).
+
+1. [x] AF2's ratio, read in the SI (findings 1.50): AF2 states no train/validation ratio and splits by date; 75% is
+   the share of training examples drawn from its self-distillation set (25% PDB).
+2. [x] Candidate pools counted from metadata only (findings 1.50): PISCES on Jumper 2018's rules today, and the
+   AFDB v6 cluster representatives.
+3. [x] Decisions (user 11-29 "ok. build it", on the proposal; findings 1.50):
+   - AlphaFold structures are distillation from AlphaFold into Upside: training natives only (NSE targets); val and
+     test are experimental. Self-distillation does not carry over to ConDiv (its step is zero on its own samples).
+   - Training mix 75% AF / 25% PDB per size class, AF2's own number.
+   - Split: whole CATH topologies held out, about 80/10/10 of PDB chains (ESM-IF1's rule). The 456's own folds could
+     not all stay in training (they leave no folds to hold out), so a chain within 30% of one of the 456 is never held
+     out instead; every ff3.x run starts from ff2.1, so its test proteins are new by sequence, as Jumper 2018's were.
+   - Sizes: small 50-150 residues trained whole; large 151-500 trained as crops in a frozen context (`upside3.md`
+     8.3.5 L5, needs its pilot), tested whole.
+   - A ranked list: a budget takes ranks 1 to N in each (split, size, source).
+   - Filters for a soluble single-chain dynamics force field, both sources: monomeric, no ligand or cofactor, no
+     membrane, no disulfide (Upside has none), standard residues; AF: pLDDT and PAE (user: "make sure you filter
+     them").
+4. [x] The list, 4,561 proteins (`training/sets/expanded/`, findings 1.50; work dir and downloads in
+   `scratchpad/trainset_20261129/`). PDB: train 1,294 (492 small, 802 large), val 188, test 187, 213 of 336 topologies
+   held out. AlphaFold: every one of the 21,157 clusters tried (12.7 h at AFDB's rate limit), 2,892 pass (1,244 small,
+   1,648 large), so the training mix is 69% AlphaFold (72% small, 67% large), short of 75% because the pool runs out.
+   The repo's scripts rebuild the list byte for byte from the downloads and the confidence cache.
+5. [ ] Checks that need coordinates, after the user allows downloads: Jumper's log Rg / log N outliers, exposed
+   hydrophobic surface (unannotated oligomers), Foldseek fold leakage for the 1,881 training proteins with
+   `fold_checked` false, the crop and context choice for large proteins.
+6. [ ] Open for the user: draw AlphaFold and PDB 3:1 in the minibatch deal (AF2's 75% is a sampling probability), or
+   train on the pools as they are (69%).
+
+### Phase 46 - the trainer in the repo, with two training sets (STARTED 2026-11-29, user)
+
+User 11-29: "Let's put the training code on the repo. Go to midway2, find newest version of training, put it in a
+training folder in the repo. For the training dataset do not download all pdb structures, just keep a pdb list in the
+repo. We will publish 2 models with 2 training sets, one with original upside training set (settled by Jumper), and
+another is our expanded one (with AF structures)." This reverses 11-22's "Keep the training code out of upside 3 git".
+Chosen 11-29: a publishable cleanup (trainer logic unchanged, docstrings describing the method as it is, scripts
+site-neutral with paths as arguments), the trainer only (the checkpoint tests stay with the campaign).
+
+1. [x] The newest trainer: ff3x_u3p's (`ConDiv.py` 6d146241, `rama_basin.py` c3515c54, md5-equal in the run's
+   `trainer/` and the build directory `checks/ff3x_u3p_20261126/`); staged read-only in
+   `scratchpad/training_pull_20261129/`.
+2. [x] `training/` rewritten: `ConDiv.py` and `rama_basin.py` with docstrings and three comments rewritten, the code
+   unchanged (syntax trees without docstrings compared equal); `build_run.sh`, `seed.py` (start, map and deal as
+   arguments), `set_priors.py` (docstring only), `relax.sbatch`, `train_chain.sbatch` (job name, account and comments),
+   `README.md`; the old port's ConDiv.py, train_chain.sbatch and `training/ff31/` (the ff3.1 trainer, superseded by
+   rama_basin.py's modes) removed. `initialize` deals its minibatches unseeded, so the deal is a file and the seed
+   recounts the native sites in its order.
+3. [x] The two sets: `training/sets/upside456/` (`pdb_list`, Jumper's 456, and `minibatches`, ff3x_u3p's deal of 8 x
+   57); `training/sets/expanded/` (`protein_list.tsv`, `heldout_topologies.txt`, `test_ids/`, the builder scripts in
+   `build/`, README with rules, counts and the rebuild). The rebuild check found `af_annotation_filter.py` reading a
+   renamed threshold (`whole_min`, now `size_min`, the same 50); fixed, and `af_confidence.py` now keeps each record's
+   cluster in `af_train.tsv`.
+4. [x] Verified 11-29 on the midway2 login node (`checks/repo_trainer_20261129/`, scratch runs deleted after): two
+   builds give the same checkpoint (0 differences); against ff3x_u3p's seeded state only the depths' native-site counts
+   differ, by summation order (max relative 8e-15; ff3x_u3p's came from an unseeded deal); `set_priors.py` on its
+   relaxation visit reproduces every Adam width bitwise and the depth pair (0.20, 400). The live run untouched.
+5. [x] `.gitignore` re-includes `training/sets/` and drops `pdb_list` and `ff31/`; `upside3.md`'s held-out row points at
+   `training/ConDiv.py`. Edits unstaged.
+6. [ ] Training the expanded set: the large proteins as crops (Phase 47), inputs built from the listed structures,
+   and a minibatch size and `MB_PER_EPOCH` for the set. Waits for the user.
+
+### Phase 47 - training on large proteins, as crops in a frozen native context (STARTED 2026-11-29, user)
+
+User 11-29: "Investigate how we can train on large proteins." The design is `upside3.md` 8.3.5 L5 (rewritten 11-29);
+the measurements and sources are findings 1.51.
+
+Decisions proposed (11-29), with reasons:
+- Large proteins train as one fixed contiguous crop of 80-100 moving residues each, the rest frozen at the native
+  by `/input/fix_rigid`, the whole protein kept. 1,343 of the 2,450 are single domains, so domain cuts do not get
+  them under 150. A crop's neighbourhood within 15 A is 94-100% of a protein up to about 260 residues, so trimming
+  saves nothing. Crop CD is maximum composite likelihood (Asuncion et al. 2010).
+- Crop visits are NSE only, MD only, with re-centering off. The engine refuses Monte Carlo moves and re-centering
+  with fixed atoms, and pivots are accepted under 0.6% in the replicas the NSE reads. The small proteins stay whole,
+  with their DSE, in every epoch.
+- Contrasts are summed as now, with no per-residue normalisation: the crop bounds an example's weight.
+
+1. [x] Investigation (findings 1.51): the large proteins' domains, the visit cost against N from ff3x_u3p's epoch 9
+   (wall = 2.65 N^1.31 s), the crop neighbourhood on 20 natives, the engine's fixed-atom support, the literature.
+2. [ ] L5a pilot, on midway2 broadwl, since the Mac Studio is busy (user 11-29: "if your pilot is cpu heavy, run it
+   remotely"). `scratchpad/crop_pilot_20261129/pilot_crop.py` builds each case with the trainer's own functions,
+   on the training tree's engine and ff3x_u3p's relaxation-visit parameters. Cases: crops of 80 and 100 in 2LZM,
+   1XNB, 1AKE, 1BTL, 1GCA and 1PHP; 1AKE and 1GCA whole; 3f5r and 3ffy whole, with and without Monte Carlo. A 200 tu
+   login-node test passed: frozen atoms 0.0 A over every frame of 13 systems, crop atoms up to 7.3 A, and the analysis
+   ran end to end. The 18 cases are running (remote_jobs.md).
+3. [ ] Trainer code for crops (L5's list), verified as Phase 46's was, after the pilot passes.
+4. [ ] The schedule against the budget, the user's call: an epoch of the expanded set is about 46,000 core-hours, and
+   the balance was 275,130 SU on 11-29.
 
 ## Known Errors / Blockers
 

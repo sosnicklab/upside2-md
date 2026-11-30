@@ -2947,11 +2947,25 @@ split at `ur_03`, every group), `panel_by_class.py` and `gly_tm4_maps.py` cover 
 
 The run from ff2.1 under priors (plan.md Phase 44 step 6), read by the checkpoint rule against ff2.1's Upside 3
 references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126/read_bba_bbl_up_EE.txt`).
-* **Test 1 rises every epoch**: mean TM against ff2.1 +0.007, +0.014, +0.021, +0.028, +0.032 at `up_00`-`up_04`
-  (`up_03` [+0.015, +0.043], Ca-RMSD -0.297 A). Every class gains, but the gain leans helical and reaches
+* **Test 1 rises to epoch 4, then levels**: mean TM against ff2.1 +0.007, +0.014, +0.021, +0.028, +0.032, +0.030,
+  +0.028, +0.029, +0.028 at `up_00`-`up_08` (`up_03` [+0.015, +0.043], Ca-RMSD -0.297 A; `up_08` [+0.016,
+  +0.042], -0.252 A). Every class gains, but the gain leans helical and reaches
   significance at `up_03` (Spearman with strand fraction -0.34, p 0.025; all-alpha +0.058, all-beta +0.013),
   the sign ff3x_u3r showed at `ur_03` (-0.39, p 0.008) with all-beta then losing (-0.004); `up_04` -0.32 (p
-  0.032) with all-beta still gaining (+0.018).
+  0.032) with all-beta +0.018; `up_05` -0.37 (p 0.014), all-beta down to +0.009 while E_alpha strengthens (-2.007
+  at step 47 against ff2.1's -1.961, gap to E_beta 0.036); `up_06` -0.29 (p 0.057), all-alpha +0.056, all-beta
+  +0.019, as E_alpha eases back (-2.000 by step 59); `up_07` -0.33 (p 0.029), all-alpha +0.064, all-beta
+  +0.017; `up_08` -0.21 (p 0.17), the lean gone: all-alpha +0.047, alpha/beta +0.022, all-beta +0.023.
+* **Per domain the gain is large on a minority, small or none on the rest, with no clear loss** (11-29, read-only
+  `scratchpad/u3p/panel_spread.py`: four-seed means, Welch's t per domain). At `up_05` 23 of 44 domains gain more
+  than 0.02, 18 move within 0.02, 3 lose more than 0.02 (largest 1r3fA02 -0.034); called at p < 0.05, 6 up and 0
+  down (`up_00`-`up_05`: 2-9 up, 0-1 down). The ten largest gains are 76% of the total (+0.07 to +0.15, mostly
+  helical), on domains ff2.1 holds poorly: ff2.1 TM below 0.65, mean +0.059 (n 16); 0.75 and above, +0.005 (n 15);
+  Spearman with ff2.1's TM -0.53. Regression to the mean cannot make these gains, which grow over the epochs
+  (2e8oA01 +0.04, +0.14, +0.16, +0.20, +0.22, +0.15), against one fixed reference. Two alpha/beta domains read
+  lower at every checkpoint, 1r3fA02 (-0.008 to -0.034) and 4kdiD00 (-0.008 to -0.023), each within its noise
+  (difference SE about 0.018); all six checkpoints share ff2.1's four seeds, so a consistent sign alone is not a
+  loss.
 * **The parameters stay near ff2.1** (1.48's failures do not recur by `up_03`): the H-bond energies move
   together, about 0.03 stronger (helix-sheet gap 0.02, ff2.1 0.015, ff3x_u3r 0.17 by `ur_01`); the backbone
   burial scale -0.28 to -0.30 (ff2.1 -0.301); the sheet energies 8% from ff2.1 at `up_01`, their prior level
@@ -2960,11 +2974,160 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
   (last half 0.794 / 0.798). BBL TM > 0.5 0.205 against 0.257 holds on the full window (SE 0.045), but its
   blocks fall 0.306, 0.202, 0.204, 0.107 and the last half reads 0.155 against 0.279 (+0.124, SE 0.024); mean
   TM 0.455 against 0.460, so the fold is not lost, fewer frames clear 0.5.
-* **Interim BBL reads** (13:26, every second frame, read-only; not the tests): `up_01` over frames 2000-13322 0.163
-  against ff2.1's 0.251 over the same frames (+0.088, SE 0.052), its blocks 0.112, 0.117, 0.250, 0.172, last half
-  0.211 / 0.238; `up_02` over 2000-5200 0.316 against 0.250. ff2.1's own blocks span 0.095-0.362 within one
-  arm. BBL is a marginal fold at T 0.70 read from one trajectory per arm, so a block trend within an arm is not
-  yet a trend over checkpoints; the full reads of `up_01` (about 11-28 night) and `up_02` decide it.
+* **`up_01`: test 2 fails on its last half, test 3 holds** (01:54 11-29). BBA folded 0.682 against 0.755 on the full
+  window (holds, SE 0.062), last half 0.697 against 0.798 (+0.100, SE 0.032), blocks 0.778, 0.555, 0.692, 0.703; BBL
+  0.179 against 0.257, last half 0.215 against 0.279 (holds).
+* **`up_02`: test 2 holds, test 3 fails on its last half** (09:51 11-29). BBA folded 0.784 against 0.755 (last half
+  0.747 / 0.798, holds). BBL TM > 0.5 0.177 against 0.257 on the full window (holds, SE 0.049), blocks 0.329, 0.077,
+  0.139, 0.162, last half 0.150 against 0.279 (+0.129, SE 0.021); mean TM 0.420 against 0.460.
+* **`up_03`: tests 2 and 3 hold on both windows, the first checkpoint through tests 1-3** (14:38 11-29). BBA folded
+  0.741 against 0.755 (last half 0.782 / 0.798). BBL TM > 0.5 0.365 against 0.257, blocks 0.384, 0.292, 0.422, 0.364,
+  last half 0.393 against 0.279; mean TM 0.479 against 0.460. Test 4 reads its four TM4 replicates about 15:00 11-30.
+* **`up_04`: tests 2 and 3 hold, on thin margins** (19:50 11-29). BBA folded 0.681 against 0.755, +0.074 at a block
+  SE of 0.037, on the 2-SE line (last half 0.712 / 0.798, SE 0.088). BBL TM > 0.5 0.249 against 0.257, but its
+  blocks read 0.052, 0.408, 0.454, 0.080 (SE 0.106) and the last half's 0.524, 0.384, 0.142, 0.017; the test holds
+  because the arm swings, not because it holds BBL; mean TM 0.449 against 0.460.
+* **`up_05`: test 2 holds, test 3 fails on both windows** (23:34 11-29). BBA folded 0.646 against 0.755 (SE 0.059;
+  last half 0.649 / 0.798, SE 0.089, holds). BBL TM > 0.5 0.146 against 0.257 (+0.111, SE 0.028), last half 0.145
+  against 0.279 (+0.134, SE 0.037); mean TM 0.404 against 0.460.
+* **Tests 2-3 over `up_00`-`up_05`**: BBA folded 0.758, 0.682, 0.784, 0.741, 0.681, 0.646 (ff2.1 0.755); BBL TM > 0.5
+  0.205, 0.179, 0.177, 0.365, 0.249, 0.146 (ff2.1 0.257). Only `up_03` holds both cleanly, `up_04` on thin margins;
+  `up_00`, `up_02`, `up_05` fail BBL, `up_01` BBA; none unfolds as ff3x_u3r's did. BBA has fallen at each of the
+  last four checkpoints (0.784 to 0.646) while test 1 held at +0.028 to +0.032; each step is within one arm's
+  noise (blocks within an arm swing 0.1-0.3, 10.79; BBL moved 0.19 between adjacent checkpoints while test 1 moved
+  0.007), so one arm per checkpoint ranks them only roughly, and every checkpoint is read against the same single
+  ff2.1 trajectory, whose last half (0.279 BBL) holds its two highest blocks (0.290, 0.269).
+* **Test 4 interim for `up_00`-`up_02`, read when they were pruned** (22:58 11-29, user: drop a checkpoint whose
+  validation is worse than a later one's; `checks/ff3x_u3p_20261126/pruned/README.md`). run.0 (T 0.70), 100 frames,
+  t 0-990 of block 1; TM4 135-151 DSSP alpha, mean of four seeds / their last quarters: 0.816 / 0.715, 0.774 /
+  0.737, 0.758 / 0.756 (ff2.1 0.880 over its full block). All three clear the 0.645 bar on both measures, so TM4
+  holds in the run's first epochs; the seeds spread 0.61-0.90 within one checkpoint (`up_01`), the one-draw limit
+  of 10.79 that four seeds were chosen to average out. No checkpoint loses BBA as ff3x_u3r did (0.000-0.010 from
+  `ur_03`).
+
+### 1.50 Enlarging the training and test sets: what the sources say, and the pools (2026-11-29; plan.md Phase 45)
+
+**AlphaFold2 states no training/validation ratio** (main text, Methods and SI searched for every held-out fraction).
+* It splits by date: training PDB released by 2018-04-30, chains sampled inverse to their 40%-identity cluster size;
+  validation, used only to choose checkpoints, CAMEO targets of 2018-12-14 to 2019-03-09, length 700 at most (SI
+  1.11.7, no count given); test, 87 CASP14 domains and 10,795 recent-PDB chains (Methods). AlphaFold3 splits by date
+  too (SI 5.7). AF-Multimer was not readable (bioRxiv rate limit).
+* **75% is the training mix**: "With 75% probability a training example comes from the self-distillation set ... and
+  with 25% probability ... from the Protein Data Bank" (SI 1.2.4). AF3's weights are about half PDB, half distillation
+  (SI Table 3).
+* **Self-distillation** (SI 1.3): a model trained on the PDB alone predicted 355,993 Uniclust30 sequences (200-1,024
+  residues, MSA of 200 or more), residues of confidence below 0.5 masked, and a new model trained on the mix from
+  scratch. The authors expect a pLDDT filter to work "equally well or better". One ablation measures the gain
+  (Fig. 4a, about +2 GDT on CASP14 read off the plot).
+* Crops: 256 residues in initial training, 384 in fine-tuning (SI Table 4).
+* **Self-distillation does not carry over to ConDiv** (11-29, reasoning, not measured). A ConDiv step is the native
+  average minus the free average of dV/da; with Upside's own free samples as the native target both are one ensemble,
+  so the step is zero in expectation. AlphaFold structures are distillation from another model, and they enter only
+  the NSE's native targets. Upside's own samples help only as negatives (`upside3.md` 8.3.5 L4).
+* Explicit splits elsewhere: ESM-IF1 80/10/10 by CATH topology, pLDDT below 90 masked, experimental:predicted 1:80 per
+  epoch, predicted alone trains worse (Hsu 2022, 2.1, 2.3); the AlphaFold-trained CG force field of Navarro, Majewski
+  and De Fabritiis 2023 (JCTC 19:7518), 14,871 AFDB proteins of 50-150 residues at global pLDDT above 90, 50%-identity
+  clusters, under 20% identity to the test folders, random 90/10 (2.4, 3.2); ProteinMPNN about 92/6/6 by 30% cluster.
+* AFDB confidence: pLDDT 90 and above very high, 70-90 confident, 50-70 low, below 50 a prediction of disorder
+  (Varadi 2022); PAE, not pLDDT, judges relative domain placement (AFDB README), with no official cutoff. Per-entry PAE
+  is a separate JSON (API v6); the FTP tars carry coordinates only.
+
+**How the 456 were chosen** (Jumper 2018 S1 Text pp. 3-4; Peng 2022 SI p. 4 reuses the set): PISCES, X-ray below
+2.2 A, under 30% identity, one chain per structure, RANSAC outliers of log Rg against log N removed (non-globular or
+strongly bound to other subunits), no backbone gaps or non-standard residues, homologs of the benchmark removed (the
+criterion is not given), and "only chains with between 50 and 100 residues". `training/pdb_list` runs 50-150 (median
+113, p75 132), so the published length rule does not describe our list; not resolved.
+
+**The pools, from metadata only** (`scratchpad/trainset_20261129/lists/`):
+* PISCES 2026-11-11 on Jumper's rules (30%, 2.2 A, R 0.25, no breaks): 11,928 chains; 1,282 of 50-100 residues, 2,388
+  of 101-150, 4,669 of 151-300, 3,242 of 301-500. 253 of the 456 are in it (the rest have a cluster representative).
+  Monomeric in assembly 1, one protein entity, no nucleic acid and no ligand beyond additives: 262, 601, 1,062 and 462
+  in those bins. So the PDB alone takes 50-150 from 456 to about 863.
+* The 456 themselves, by RCSB's assembly 1: 277 monomers without a ligand, 78 monomers with one (ZN 18, CA 16, MG 12),
+  101 annotated oligomers (homo 2-mer 76).
+* AFDB v6 cluster representatives (Barrio-Hernandez 2023 clusters, 2,597,930): mean pLDDT 90 or above, 115,021 of
+  50-100 residues, 55,292 of 101-150, 41,752 of 151-300, 9,183 of 301-500.
+
+**The list as built** (`training/sets/expanded/`, its README has every rule and count; 2026-11-29):
+* PDB: 1,864 of the 11,928 PISCES chains pass the filters (oligomer state removes 6,779, ligand 2,658, disulfide 443).
+  Train 1,294 (492 small, 802 large), val 188, test 187; 213 of 336 CATH topologies held out.
+* AlphaFold: 154,561 Swiss-Prot entries pass the annotation filter, in 21,157 clusters at 30%. **Every cluster was
+  tried, and 2,892 pass the pLDDT/PAE filter (13.7% of clusters): 1,244 small, 1,648 large.** The mix is 69%
+  AlphaFold (72% small, 67% large), short of AF2's 75% because the pool runs out at these thresholds, not because of a
+  cap. The filter that removes most is an internal residue below pLDDT 70 (18,543 of 32,296 members tried); mean PAE
+  removes 1,422 and the domain-pair PAE 416. AF2's 75% is a sampling probability, so the minibatch deal can still
+  draw 3:1.
+* The AlphaFold entries are new families: 190 of 2,892 lie within 30% identity of a PDB training chain.
+* Fold leakage is unchecked for 1,881 training proteins: 662 PDB chains have no CATH label; of the AlphaFold entries,
+  740 have no TED domain inside the kept region and 479 have a TED domain without a CATH label (`-`).
+* Class balance: of the fold-labelled AlphaFold entries, 70% are alpha-beta (1,207 of 1,732), against 56% of the
+  labelled PDB training chains and 44-48% of val and test.
+* AlphaFold DB refuses (HTTP 429) above about 2 requests a second sustained; the full pass took 12.7 h.
+
+### 1.51 Training on large proteins: their domains, the cost, and a crop's neighbourhood (2026-11-29; upside3.md 8.3.5 L5)
+
+**Most large training proteins are single domains**, so cutting them into domains does not bring them under 150.
+* Of the 2,450 large training proteins (151-500 residues), 1,343 carry one domain (CATH for PDB, TED wholly inside the
+  kept region for AlphaFold), 385 two, 12 three or more, and 710 no label. At 300-400 residues, 250 are still single
+  domains against 157 with two or more.
+* 71% of them are 151-300 residues. Training residues: 178k in small proteins, 642k in large ones, against the 456's
+  50k.
+
+**Cost of one visit** (14 systems, 8,000 tu), from ff3x_u3p's epoch 9 on midway2 broadwl, 229 proteins of 50-151
+residues, each engine log's "finished in" line:
+* wall = 2.65 N^1.31 s (log-log fit): 31 min at 150 residues, 78 at 300, 152 at 500 by extrapolation. The cost per
+  residue rises from 0.77 to 0.96 us per system-step between the 50-79 and 110-150 bins.
+* Per epoch, in core-hours: the 456 as run, 3,937 (8 steps x 57 tasks x 14 cores x 37 min; 2,203 if each task were
+  billed only its own wall, so waiting on the step's slowest protein costs 1.8x); the expanded set's small proteins
+  whole, 7,840; its large proteins whole, 37,956 at 14 systems, and 60,388 if the free replicas scale as sqrt(N/114)
+  to hold the swap acceptance (code_audit 1a: 0.63 / 0.55 / 0.49 over 50-79 / 80-109 / 110-150, about 0.40 predicted
+  at 200).
+* pi-trsosnic's balance on 11-29 22:57: 275,130 SU, before the queued test-4 arms.
+
+**A crop's neighbourhood is most of its protein.** Over 20 natives of 151-394 residues (`scratchpad/large_protein_20261019/
+code_audit/natives/`), the median share of residues whose CA lies within R of an 80-residue contiguous crop's CAs:
+94-100% at 15 A and 97-100% at 20 A for every protein up to 263 residues; at 271, 309 and 394 residues, 79%, 72% and
+53% at 15 A. So simulating only a crop plus a buffer shell saves little below about 300 residues: a crop costs a
+whole-protein evaluation, and its gain is in sampling (the ladder and reweighting follow the moving residues), not
+in cost.
+
+**The engine already freezes atoms; two refusals stand in the way** (read 11-29; nothing writes the field yet).
+* `/input/fix_rigid/atom_indices` fixes atoms in place in any run, protein-only included (`martini_fix_rigid.cpp`
+  `register_fix_rigid_for_engine`, called for every system in `main.cpp`): the integrator zeroes their momenta and
+  skips their drift (`deriv_engine.cpp` `leapfrog_step`), the thermostat skips them, and the logged kinetic energy
+  gives them no degrees of freedom. Forces on them are still computed, so freezing saves no compute.
+* The engine refuses Monte Carlo moves and re-centering when any atom is fixed (`main.cpp:1153, 1180`). Pivots rotate
+  everything downstream of the pivot, so they cannot be made safe without crop-internal moves. ConDiv passes
+  `mc_interval=5`; `run_upside` already takes `disable_recentering`.
+* Pivots matter little where the NSE reads: the median pivot acceptance over 228 epoch-9 proteins is 0.44-0.56% in
+  the three coldest free replicas (T 0.80-0.85) and 24-33% only at T 1.0-1.1.
+* A position restraint to reference coordinates exists (`restraint_position`, `martini_potential.cpp`) if a loose
+  context is wanted; it adds a term outside the model.
+* Interaction ranges: side-chain pairs 7.0 A, side-chain coverage for burial 9 A, backbone desolvation coverage 7 A,
+  H-bond 3.5 A. A context residue's burial depends on its own 9 A shell, so an exact trimmed buffer would need about
+  two shells (18 A plus bead offsets), and the side-chain BP solve is global; with the measured neighbourhood, there
+  is nothing to trim anyway.
+
+**The literature** (an agent's survey, sources by DOI; marked where only an abstract was read):
+* Contrastive divergence whose negative step resamples a block from p(x_A | x_rest) "is indeed a stochastic version
+  of MCLE", maximum composite likelihood (Asuncion, Liu, Ihler & Smyth 2010, AISTATS, PMLR 9:33). It is consistent
+  when the model is right, and its variance falls as blocks grow (Liang & Jordan 2008, ICML). For a misspecified model
+  it converges to the composite Kullback-Leibler minimiser, a different target from whole-protein training (Varin,
+  Reid & Firth 2011, Statistica Sinica 21:5). "Since pseudolikelihood overestimates local dependencies, problems may
+  arise when the dependence among variables is very strong" (Asuncion 2010); folding cooperativity is such a case.
+* No sampling-based coarse-grained protein force field was found trained on crops of large proteins: Charron et al.
+  2025 (Nat Chem 17:1284) on 50 small domains, tested to 73 residues; Greener & Jones 2021 (PLoS ONE e0256990) to 100;
+  Ding & Zhang 2022 (JCTC 18:6334) on 12 fast folders, one equally weighted term per protein; none normalises per
+  residue.
+* Stochastic boundary MD (Brooks, Brunger & Karplus 1985, Biopolymers 24:843): the reaction region's rms shifts were
+  1.04-1.41 A against 2.02 A in the full simulation, and backbone fluctuations near the restrained buffer "too small";
+  they advise a larger reaction zone. Upside's frozen context is backbone only, with its side chains still solved by
+  BP, and frozen at the native it adds no term to the model.
+* Solute tempering (Liu, Kim, Friesner & Berne 2005, PNAS 102:13749): when part of the system does not fluctuate,
+  swap acceptance follows the heated part. Huang et al. 2007 (J Phys Chem B 111:5405): replicas then segregate,
+  "replicas at high temperatures unfold and replicas at low temperatures stay permanently folded", and the hairpin
+  was not sampled "efficiently, even though the exchange acceptance ratios are high". A crop's ladder is judged by
+  crossings, not acceptance.
 
 ## 2. The hybrid model: what each side supplies
 
@@ -7153,6 +7316,22 @@ that checkpoint and need no stopped training: run the training on and test each 
 tests choose among checkpoints, and a failing trend goes to the user, who decides whether to stop.** A pilot's own job
 is to show the run works (steps clean, no error line, the priors behaving), which its first steps show; queue the
 next link so it starts at once, and hold the run only when the user asks or a check finds a defect in the run itself.
+### 10.84 Count the per-user limits before filling the queue beside a training (2026-11-29)
+
+Self-caught. At 21:26 11-28 I submitted 24 single-node test 4 runs while ff3x_u3p's training was between links.
+midway2's QOS broadwl caps a user at 100 nodes, 100 running jobs and 2800 CPUs (`sacctmgr show qos broadwl`); the
+side-chain campaign already held 68 nodes, the runs took 24 more, and the training's next link, which needs 29
+nodes at once, sat at `QOSMaxNodePerUserLimit`. A limit-held job gets no reservation, so one-node jobs that free
+and refill slots keep it waiting. **Before submitting a batch beside a multi-node training, count our running
+nodes and jobs against the QOS limits, say what the batch will hold back and for how long, and let the user
+choose the order.** What cleared it (user-approved 11-29, `scratchpad/hold_for_link.sh`): holding each queued
+one-node job of ours until the link starts, then releasing them all. Held 07:10, the link started 08:06:55 when ten
+of our jobs ended within a minute. The node limit counts distinct nodes, not one per job: at the start 99 one-node
+jobs sat on 71 nodes (28 carried two 14-CPU jobs) beside the link's 29. A self-resubmitting chain keeps its slot,
+because its next chunk starts 0-4 s after it is submitted, faster than any poll; the holds work by keeping the
+queued jobs from refilling the job count. At 07:54 I had predicted 11-30 afternoon by counting one node per job.
+**Read how a QOS limit counts (`squeue -o %N` against the limit) before estimating when a held-back job starts.**
+
 ### Wild type against G46A/G48A under ff_2.1 (2026-10-01/02)
 
 `ff3_benchmark/pdb/lambda.pdb` is byte-identical (md5 c85500a3) to Peng's

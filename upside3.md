@@ -198,7 +198,7 @@ A training change is a new energy form, a parameter set released from freezing, 
 | HDX test set | EHEE_rd2_0005, HEEH_rd4_0097, Ub psWT (H3) | censored Spearman of dG_HX; Upside FF2 0.61, 0.43 and 0.32 | HDX | 8.2 |
 | IDR panel | 16 SAXS entries, 14 sequences (B0) | Rg against experiment, sequence dependence, pairs | IDRs | 8.4 |
 | glpG hybrid | glpG-RKRK-79HIS in POPE/POPG, 48-replica REMD on T 0.70-0.90 | KE/1.5kT, C-N bonds, DSSP per TM helix, TM4 protection | the hybrid | plan.md Phase 24 item 2b |
-| ConDiv held-out | 46 of the 456 training proteins (seed 20260928), held out of the depth update only; at its sample-size floor | gradient pull | training diagnostics | `training/ff31/ConDiv.py` |
+| ConDiv held-out | 46 of the 456 training proteins (seed 20260928), held out of the depth update only; at its sample-size floor | gradient pull | training diagnostics | `training/ConDiv.py` (`heldout_seed`) |
 
 * **Training sets stay apart from every test set,** checked by family (H4, I1).
 * **Convergence follows findings 10.37:** the seeds of one entry must agree, and an entry whose seed spread exceeds its
@@ -1662,25 +1662,54 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
    * **Hypothesis, not tested.** findings 1.37's loss (training buys nothing on its own proteins while held-out folding
      falls) may come from the same bias, since a native-started 8,000 tu run carries little folding information. So
      L4 is also the leading candidate for the trainer's loss (7.3).
-5. [ ] **L5. Train past 150 residues, on crops in a frozen context.** This is the physical version of AlphaFold2's
-   256-residue crops fine-tuned at 384 (AlphaFold3 adds spatial crops), so an example's cost does not grow with the
-   chain.
-   * **Data.** mdCATH domains of 150-400 residues, kept apart from the panel's held-out domains.
-   * **Crops.** In each domain, a crop of 60-90 residues moves, contiguous or a compact subdomain (a foldon). The rest
-     is frozen at the native through `/input/fix_rigid/atom_indices` (`martini_fix_rigid.cpp`
-     `register_fix_rigid_for_engine`), which any config can carry. The native-restrained replica restrains the crop
-     as now.
-   * **What the crop sees.** Large-protein cores and subdomain interfaces: the share of residues above the burial
-     window rises from 5.3% to 10% with size (`code_audit/audit.md` 1a). On the hotter rungs it can partly unfold and
-     repack, so the trainer also sees local misfolds in a native context.
-   * **L5a, the pilot,** before the training:
-     * how far a crop moves in 8,000 tu (the 54-residue control does not refold in 60,000 tu);
-     * whether replica acceptance follows the crop's size;
-     * the SARW replica's crop form, or the decision to skip it for crops.
+5. [ ] **L5. Train past 150 residues, on crops in a frozen native context** (design 11-29; its measurements and
+   sources in findings 1.51). This is the physical form of AlphaFold2's 256-residue crops: the ladder, the
+   reweighting and the run length stay those of a small protein, whatever the chain's length.
+   * **Data.** The expanded set's 2,450 large training proteins of 151-500 residues (`training/sets/expanded/`). 1,343
+     are single domains, so cutting at domain boundaries does not bring them under 150. Large val and test proteins
+     are tested whole.
+   * **The crop.** One contiguous window of M moving residues per protein (M 80 or 100, set by L5a), at a seeded
+     random position, so that across the set every kind of residue environment is cropped. It stays fixed for the
+     run, so the persistent free replicas continue the same crop. Every other residue's N, CA and C are frozen at the
+     native through `/input/fix_rigid/atom_indices`; their side chains are still solved by BP. The whole protein is
+     kept: up to about 260 residues, 94-100% of it lies within 15 A of the crop, so trimming to a shell saves nothing.
+   * **Why it is sound.** CD that resamples a block given the rest is maximum composite likelihood (Asuncion et al.
+     2010). It is consistent when the model is right, and a frozen native context is an exact conditional of the
+     model. A crop never sees a rearrangement of the whole chain, and pseudo-likelihood overweights local dependence.
+     So the 1,736 small proteins trained whole stay in every epoch, and compact misfolds come from L4.
+   * **The visit.** NSE only:
+     * the native-restrained replica walls the native C-alpha contacts that touch the crop;
+     * the 12 free replicas run on the same ladder;
+     * there is no SARW and no DSE (13 systems), so the depths take their DSE from the small proteins;
+     * MD only, with re-centering off. The engine refuses both with fixed atoms (`main.cpp:1153, 1180`), and pivots
+       are accepted under 0.6% in the replicas the NSE reads;
+     * RMSD, Rg, basin populations and the depths' native-site counts are taken over the crop's residues.
 
-     Each step still costs a whole-protein evaluation, but runs need not get longer.
-   * **Weighting.** Each protein's contrast is normalised per residue (`ConDiv.py` `run_minibatch`), and each ladder
-     is spaced by 1/sqrt(N) of its moving residues.
+     The contrast is summed as for a whole protein, each moving residue counting once (the composite likelihood's
+     weighting). The crop bounds an example's weight, so no per-residue normalisation is added.
+   * **L5a, the pilot,** on the Mac, on the large natives already on disk (`code_audit/natives/`, 151-394 residues),
+     before any trainer code:
+     1. a writer for `/input/fix_rigid/atom_indices`; frozen atoms bitwise unchanged over a run;
+     2. crops of 80 and 100 residues in about six proteins of 160-400, as the 13-system crop visit of 8,000 tu:
+        - the crop's CA-RMSD drift;
+        - swap acceptance;
+        - replica round trips between the coldest and hottest rungs (Huang et al. 2007: acceptance can be high while
+          replicas stay segregated);
+        - whether the hot rungs melt the crop without pivots;
+     3. the crop contrast's size and noise per moving residue, against the small proteins' in ff3x_u3p's divergence
+        files.
+
+     It passes if replicas cross between the crop's folded and melted states within 8,000 tu and the contrast per
+     residue carries a signal-to-noise like the small proteins'.
+   * **Trainer code, after L5a.**
+     * In the set: a crop (start, end) per large protein.
+     * In `ConDiv.py`: the frozen indices in every config, the wall over the crop's contacts, no SARW for crops, MD
+       only, analysis over the crop.
+     * In `rama_basin.py`: native sites over the crop's residues.
+     * In the build: size-sorted minibatches dealt AlphaFold:PDB 3:1, and `MB_PER_EPOCH` and `--ntasks` for the set.
+   * **Cost.** An epoch of the expanded set is about 46,000 core-hours at 14 cores a protein: 7,800 for the small
+     proteins and 38,000 for the crops, each a whole-protein evaluation. On 11-29 the balance was 275,130 SU, so the
+     number of epochs, or a subset per epoch, is set by the budget, and that is the user's call.
 6. [ ] **L6. Force-field design changes D1-D4,** in the order below. Each is a spline table or the parameters of one,
    with exact parameter derivatives through the audit harness before any training (2.2).
    1. **D1. Backbone polar groups: one table of burial and pairing.**

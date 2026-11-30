@@ -1,86 +1,119 @@
 #!/usr/bin/env python3
-"""FF2 dual-target contrastive-divergence training for the Upside core force field.
+"""FF2 dual-target contrastive-divergence training of the Upside core force field, on the Upside 3 engine.
 
-This is ff2.1's own training workflow: Peng et al., JCTC 2022, SI "Parameterization by Contrastive
-Divergence". The code is O. Kleinmann's Python 3 port of Peng's trainer
-(condiv2.py, 2025-12-16, github nnamnielk/condiv4upside2),
-modernised and restored to the published protocol. Differences from that file, each for a reason:
+The method is ff2.1's (Peng et al., JCTC 2022, SI "Parameterization by Contrastive Divergence"). The code began as
+O. Kleinmann's Python 3 port of Peng's trainer (github nnamnielk/condiv4upside2). Every departure from the SI or the
+port is listed below with its reason; the measurements behind them are in the repo's findings.md and plan.md.
 
-  * modernised: the Theano regulariser is the same objective in numpy, with its gradient in closed
-    form, so a process holds one OpenMP runtime (the engine's); mdtraj is replaced by the
-    equivalent numpy (C-alpha RMSD and unweighted Rg) on Upside's own output; site paths (conda,
-    srun, LD_LIBRARY_PATH, rama files under /home/okleinmann) come from UPSIDE_HOME and env.sh.
-  * protocol restored to the SI where the port had drifted: DSE weight lambda = 0.3 (port 0.0, so
-    the port never used its second objective), 12 free replicas from T = 0.8 to 1.1 (port 6, up
-    to ~0.97, where many proteins never unfold), 8000 time units (port 1000), minibatch 24 (port
-    21), 4 epochs.
-  * what ff2.1's training did not train stays at ff2.1, at learning rate 0: the backbone term's
-    center, sharpness and hbond weight (`bbenvc`, `bbenvs`, `bbenvw`) and hbond.h5 entries 4-11,
-    the rama boundaries and sharpnesses (`hbr`). The engine returns exact derivatives for all of
-    them since 2026-10-19, so freezing them is this trainer's choice. bb_env.dat trains through
-    its scale. Inside `rot`, the 534 placement coordinates (hydrophobe placement 18, rotamer
-    centres 516) also stay fixed: d_obj gives them no gradient.
-  * the backbone term reads the side-chain burial's weights, so its weight derivative is added
-    to `envw`'s (findings 3.14; missing before 2026-10-19, ff2.1's training included).
-  * two numerical defects fixed: the replica reweighting exponent was E*(T0-Ti)/Ti, which is
-    T0 times the correct E*(1/Ti - 1/T0); and a dE < -200 clamp stood in for a normalisation,
-    now an exact max-subtracted one. The port's guard that silently dropped the DSE term when a
-    replica's final energy exceeded 1000 is removed: a blown-up replica must fail, not vanish.
-    For the same reason a failed worker fails the step; the port summed whatever returned.
-  * time step 0.009, Upside's standard (master, the FF1 trainer, the Peng benchmark), where the
-    port ran 0.015: at 0.015 about one worker protein-step in 700 destroys a free replica, which
-    stays finite and sits in the top replica at up to 177 times kT (findings 1.21).
-  * the Ramachandran library is a fixed input, `upside_input/rama.dat`, never trained here: the PDB
-    row is part local energy and part evolutionary placement, and a map trained against native
-    structures relearns the placement (findings 1.15). The released ff3.0 read parameters/common/
-    rama.dat, its glycine depth pair trained by the run's own trainer/rama_basin.py (findings 1.27);
-    parameters/common/rama31.dat, the central-glycine row fitted in Upside to BioEmu's plain-MD
-    octapeptides (up.md 2.8, findings 1.19), was the fixed library of the ff30_bio line, not released.
-  * two changes made for the ff3.0 campaigns (findings 1.17). Glycine can carry its own offsets on
-    the three H-bond basin energies (hbond.h5 entries 12-14, field `hbg`), trained from zero with
-    everything else: with the shared energies alone, keeping loop glycines left-handed costs every
-    helical glycine its helix; the released ff3.0 has none (its hbond.h5 keeps 12 entries). The
-    side-chain (`rot`) learning rate is 10x the port's smaller: at the port's rate Adam's normalised
-    step random-walks the 31,334 side-chain coordinates, of which ~6% carry signal, and the walk
-    weakens helices and folds.
-  * recorded, not trained: per-residue basin populations of the native-restrained replica and of
-    the free ensemble (basin_weights below), the diagnostic that shows where the free simulation
-    leaves the native conformation.
+    ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <output_dir>
+    ConDiv.py relax <initial_checkpoint.pkl>
+    ConDiv.py restart <checkpoint.pkl> <n_steps>
 
-One training step, per protein (main_worker):
-  - 14 systems in one replica-exchange run: a native-restrained replica, 12 free replicas and one
-    self-avoiding-random-walk (SARW) replica with H-bond, side-chain and backbone burial and rotamer
-    pair energies scaled to zero. All start from the native structure.
-  - NSE target: <dV/da>_native - <dV/da>_free, the free ensemble being the three coldest free
-    replicas reweighted to T0 and mixed 0.6/0.3/0.1.
-  - DSE target: <dV/da>_SARW - <dV/da>_unfolded, the unfolded ensemble being the frames of the two
-    replicas bracketing the Rg midpoint (the Tm estimate) whose Rg exceeds
-    0.67*Rg(coldest) + 0.33*Rg(hottest).
-  - contrast = NSE + lambda * DSE, summed over the minibatch, fed to Adam.
-  - per-residue basin populations of the native-restrained replica and of the free ensemble (the
-    NSE mix), written to the step's divergence file.
+`initialize` copies this file and rama_basin.py into the output directory, and every later command, the workers
+included, runs that copy, so a run is never continued by later code. training/README.md gives the order of a run:
+build, seed, relaxation visit, prior widths, training.
 
-Commands (`initialize` copies this file into the run's output directory, and every later command
-runs that copy, so a run is never continued, judged or extracted by later code; the side-chain
-latent's layout is the tree's py/rotamer_parameter_estimation.py, and a checkpoint written before
-2026-10-22 (31,420 coordinates, 86 of them unused, against 31,334 now) resumes only in the tree it
-started in):
-  ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <output_dir>
-  ConDiv.py restart <checkpoint.pkl> <n_steps>
-  ConDiv.py gate <run_dir>                      exit 0 converged, 3 not, anything else a failure
-  ConDiv.py extract <checkpoint.pkl> <out_dir>  the force-field files of one checkpoint
+THE TRAINED PARAMETERS are ff2.1's set: the side-chain pair, coverage and hydrophobe tables (rot); the side-chain
+environment term's scales, centres, sharpnesses and weights (enve envc envs envw); the backbone burial scale (bbenve);
+the three H-bond energies and the second-H-bond term (hb, dhb); the 20 sheet mixing energies (sheet); and the basin
+depths of every coil Ramachandran map (rama_basin.py). What the engine returns no derivative for stays at its start, as
+in ff2.1's training: the backbone burial term's centre, sharpness and H-bond weight, hbond.h5 entries 4-11, and the
+Ramachandran basin boundaries and sharpnesses. The residue-class H-bond offsets field (hbg) exists and is empty.
+
+ONE STEP, per protein (main_worker):
+  - 14 systems in one replica-exchange run: a native-restrained replica, 12 free replicas from T 0.8 to 1.1, and one
+    self-avoiding-random-walk (SARW) replica at the protein's Tm estimate from its previous visit. The restrained and
+    SARW replicas start from the native structure, the free ones from their own final frames of the previous visit.
+    8000 time units at dt 0.009, the second half analysed.
+  - NSE target: <dV/da>_native - <dV/da>_free, the free ensemble being the three coldest free replicas reweighted to
+    T0 and mixed 0.6/0.3/0.1.
+  - DSE target: <dV/da>_SARW - <dV/da>_unfolded, the unfolded ensemble being the frames of the two replicas
+    bracketing the Rg midpoint (the Tm estimate) whose Rg exceeds 0.67 Rg(coldest) + 0.33 Rg(hottest), the SARW frames
+    reweighted to those two rungs' temperatures in the unfolded frames' proportions.
+  - the Adam-trained groups take the NSE, summed over the minibatch, plus each prior's term; the depths take
+    NSE + lambda DSE through the depth round at the epoch's end.
+  - per residue, the depth derivative D at every frame of the four ensembles (rama_basin residue_features, on the
+    round's library and the step's sheet energies): the NSE's <D>_free - <D>_native with the covariance at their
+    even mixture and, with a DSE, <D>_unfolded - <D>_SARW plus the SARW's response Cov_SARW(V_o, D) / T over the
+    unfolded rungs, written to the step's divergence file and accumulated over the epoch.
+
+THE NSE AND THE DSE.
+  - The native-restrained replica is held in the native basin, not at the crystal: a one-sided wall at 1.2 d0 on every
+    native C-alpha contact (|i-j| >= 4, d0 under 8 A), the 44-domain panel's definition of a formed contact, so the
+    NSE contrasts the native basin with the free ensemble (plan.md Phase 38 item 10). Every <dV/da> is evaluated
+    under the free Hamiltonian.
+  - The SARW is the step's own force field without the SI's terms ("without H-bonds, side chain and solvation terms";
+    zero_for_sarw scales the H-bond energies, the side-chain and backbone burial and the rotamer pair energies to
+    zero), with the round's map and the step's sheet energies (findings 1.46, 10.78).
+  - The Adam-trained groups take the NSE alone. Their DSE rows are written to each divergence file (dse_rows) and not
+    applied: the SARW holds none of their terms, so KL(SARW || unfolded) would move each until unfolded states hold
+    no more of it than a random coil, which for the H-bond energies has no zero above 0 (findings 1.48).
+  - The depths take the DSE as the derivative of KL(SARW || unfolded), a parameter both of its ensembles carry
+    (rama_basin.py, THE DSE TERM).
+
+THE SCHEDULE.
+  - 57 proteins a step, 8 steps an epoch (the 456 proteins), 10 epochs, where the SI ran 24, 19 and 4: at 24 a step's
+    summed contrast is 1-16% signal against its measured noise (findings 1.40). The minibatches are dealt at
+    initialisation (a run's seed may deal them from a file) and walked in order, so a protein's previous visit is
+    one epoch earlier at the same minibatch.
+  - A relaxation visit (`relax`) before the first step: every protein's 14 systems run once with the start's
+    parameters and nothing is updated, so epoch 0's free chains continue from relaxed frames and its SARW sits at a
+    Tm estimate, as at every later visit.
+  - The free replicas persist across a protein's visits (persistent contrastive divergence, Tieleman 2008): with
+    native starts the free ensemble never reaches the non-native states the trained terms make cheaper, so the
+    contrast could not push them up (plan.md Phase 38 item 12).
+  - The side-chain learning rate by epoch (rot_alpha_schedule): held in epoch 0, then 0.0125, ten times below the
+    SI's 0.125; at the published rate the table random-walks with no consistent direction (findings 1.17, 1.40,
+    1.46). The other rates are the port's, times alpha_scale.
+  - The DSE weight lambda by epoch (dse_schedule), the SI's 0.3 throughout.
+  - Each epoch's end: the depth round (rama_basin.update), then the epoch's force field, the mean of the parameters
+    after each of its steps (Polyak-Ruppert averaging) with the round's map, in `averaged/` of the epoch's last step
+    directory. Training continues from the last step's parameters.
+
+PRIORS. Gaussian priors centred on the run's start for the groups that touch every protein: the H-bond energies and
+bias, the sheet mixing, the backbone burial scale and the side-chain environment scalars. Each step adds
+T0 (p - p0) / (steps_per_round sigma^2) to the group's gradient (add_prior), the prior counted once per epoch as the
+depths' is. The widths are the checkpoint's state['prior'], set by set_priors.py from the relaxation visit; without
+them the H-bond energies drifted until BBA unfolded into a helical misfold, and the sheet mixing lost beta
+propensity on the NSE alone (findings 1.47-1.48). The depths carry their own priors, their mode set by the seed
+(rama_basin.py).
+
+FROM THE PORT, modernised and fixed.
+  - The Theano regulariser is the same objective in numpy with its gradient in closed form, so a process holds one
+    OpenMP runtime, the engine's; mdtraj is replaced by numpy (C-alpha RMSD and unweighted Rg) on Upside's output;
+    site paths come from UPSIDE_HOME and env.sh.
+  - The SI's protocol where the port had drifted: lambda 0.3 (port 0, so the port never used its second objective),
+    12 free replicas from T 0.8 to 1.1 (port 6, up to about 0.97, where many proteins never unfold), 8000 time units
+    (port 1000).
+  - The replica reweighting exponent is E (1/Ti - 1/T0), normalised by its maximum; the port's E (T0 - Ti) / Ti is
+    T0 times it, and it clamped dE at -200 in place of a normalisation.
+  - No guard: the port silently dropped the DSE term when a replica's final energy exceeded 1000. Here a blown-up
+    replica fails its worker, and a failed worker fails the step, since a step from part of the minibatch is a
+    different objective; the port summed whatever returned.
+  - Time step 0.009, Upside's standard, where the port ran 0.015: at 0.015 about one worker protein-step in 700
+    destroyed a free replica, which stayed finite in the top replica at up to 177 kT (findings 1.21).
+  - The audited engine's interface (findings 3.14 A29, A199, A204): the side-chain latent without the 86 unused
+    rotscalar coordinates (31,334, not 31,420), so an Upside 2 checkpoint does not load; the backbone burial node's
+    24 parameters, its weight derivative added to envw's.
+
+RECORDED, per step: per-residue basin populations of the native-restrained, free, unfolded and SARW ensembles (where
+the free simulation leaves the native conformation); per residue, the depth derivative's NSE and DSE gaps and
+covariances the update reads; each depth round's statistics (rama_rounds.txt).
 """
 
 import sys
 import os
 
-sys.path.insert(0, os.path.join(os.environ['UPSIDE_HOME'], 'py'))
+# The script runs from its run directory's copy, next to the rama_basin.py it was initialised
+# with, which therefore takes precedence over the one in training/.
+_here = os.path.dirname(os.path.abspath(__file__))
+for _p in (os.path.join(os.environ['UPSIDE_HOME'], 'py'), _here):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 is_worker = __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'worker'
 
 import collections
-import glob
-import itertools
 import pickle as cp
 import shutil
 import socket
@@ -94,6 +127,9 @@ import tables as tb
 
 import run_upside as ru
 import upside_engine as ue
+import upside_config as uc
+import upside_nodes as un
+import rama_basin as rb
 
 if not is_worker:
     import rotamer_parameter_estimation as rp
@@ -107,20 +143,27 @@ n_free          = 12                                     # SI: 12 replicas ...
 T_free          = 0.8 * (1.1 / 0.8) ** (np.arange(n_free) / (n_free - 1.))   # ... from 0.8 to 1.1
 n_system        = n_free + 2                             # + native-restrained + SARW
 n_threads       = n_system                               # one core per system
-native_restraint_strength = 1. / 3. ** 2                 # holds the native near 1.0 A RMSD
+native_restraint_strength = 1. / 3. ** 2                 # native-basin wall stiffness (the old elastic network's)
+basin_min_separation = 4                                 # the panel's native contact: C-alpha pair |i-j| >= 4,
+basin_contact_cutoff = 8.                                # under 8 A in the native,
+basin_formed_ratio = 1.2                                 # formed while under 1.2 d0 (ff3_selection/panel.py)
 rmsd_k          = 10                                     # residues trimmed from each end for RMSD
-minibatch_size  = 24                                     # SI: 456 proteins in 19 batches
-n_epoch         = 4                                      # SI: 76 iterations, 4 cycles
+minibatch_size  = 57                                     # 456 proteins in 8 batches (SI: 19 of 24)
+n_epoch         = 10                                     # 80 steps (SI: 76 iterations of 24, 4 cycles)
 sim_time        = 8000.                                  # SI: 8000 Upside time per step
 frame_interval  = 10.                                    # the port's: 100 frames per 1000
 equil_fraction  = 0.5                                    # SI: second half of each trajectory
-dse_weight      = 0.3                                    # SI: lambda
+dse_first_epoch = 0                                      # lambda from the first step
+dse_schedule    = (0.3,) * 10                            # lambda by epoch, the SI's 0.3 throughout
+rot_alpha_schedule = (0.,) + (0.0125,) * 9               # side-chain rate by epoch: held, then 10x below the SI's 0.125
 sarw_scale      = 0.0                                    # SARW: H-bond, burial, rotamer off
 nse_mix         = (0.60, 0.30, 0.10)                     # the port's mix of the 3 coldest replicas
 alpha_scale     = 0.5                                    # the port's global learning-rate factor
 # Workers run at once on a machine without Slurm. One worker keeps ~10 cores busy (measured on an
 # M1 Ultra, 1ga3: 345 s wall, 3411 s CPU), so a 20-core machine runs two.
 local_workers   = int(os.environ.get('CONDIV_LOCAL_WORKERS', '1'))
+heldout_fraction = 0.1                                   # proteins kept out of the depth update
+heldout_seed    = 20260928
 
 resnames = ['ALA', 'ARG', 'ASN', 'ASP', 'CYS', 'GLN', 'GLU', 'GLY', 'HIS', 'ILE',
             'LEU', 'LYS', 'MET', 'PHE', 'PRO', 'SER', 'THR', 'TRP', 'TYR', 'VAL']
@@ -128,7 +171,7 @@ hydrophobicity_order = ['ASP', 'GLU', 'LYS', 'HIS', 'ARG', 'GLY', 'ASN', 'GLN', 
                         'THR', 'PRO', 'CYS', 'VAL', 'MET', 'TYR', 'ILE', 'LEU', 'PHE', 'TRP']
 
 Target = collections.namedtuple('Target', 'fasta native native_path init_path n_res chi')
-FIELDS = 'enve envc envs envw bbenve bbenvc bbenvs bbenvw cov rot hyd hb hbr dhb hbg sheet'.split()
+FIELDS = 'enve envc envs envw bbenve bbenvc bbenvs bbenvw cov rot hyd hb dhb hbg sheet'.split()
 UpdateBase = collections.namedtuple('UpdateBase', FIELDS)
 
 
@@ -153,65 +196,16 @@ class Update(UpdateBase):
 
 
 def hb_split(parameter):
-    """hbond.h5 `parameter` -> (hb: the basin energies, entries 0-2; hbr: the rama boundaries and
-    sharpnesses, entries 4-11; dhb: entry 3; hbg: the residue-class offsets, entries 12 on)."""
+    """hbond.h5 `parameter` -> (hb: entries 0-2 and 4-11, dhb: entry 3, as the port; hbg: the
+    residue-class offsets, entries 12 on)."""
     parameter = np.asarray(parameter)
-    return parameter[0:3], parameter[4:12], parameter[3:4], parameter[12:]
+    return parameter[[0, 1, 2] + list(range(4, 12))], parameter[3:4], parameter[12:]
 
 
-def hb_join(hb, hbr, dhb, hbg):
+def hb_join(hb, dhb, hbg):
     out = np.zeros(12 + len(hbg))
-    out[:3], out[3], out[4:12], out[12:] = hb, dhb[0], hbr, hbg
+    out[:3], out[3], out[4:12], out[12:] = hb[:3], dhb[0], hb[3:], hbg
     return out
-
-
-# ---------------------------------------------------------------------------
-# Ramachandran basins: a diagnostic, recorded per residue every step
-# ---------------------------------------------------------------------------
-# The basins partition the torus: alpha_R (phi < 0, -100 < psi < 50), beta (phi < -100, psi outside
-# that band), pPII (-100 < phi < 0, psi outside it), alpha_L (the mirror of alpha_R), and phi > 0
-# outside alpha_L split into beta' and pPII', the mirrors of beta and pPII; `other` is their union.
-# Edges are logistic with a 3 deg scale (13 deg from 10% to 90%), continuous across phi = +-180,
-# and every basin mirrors exactly onto its partner under (phi, psi) -> (-phi, -psi).
-
-BASINS = ('alpha_R', 'alpha_L', 'beta', 'pPII', "beta'", "pPII'", 'other')
-BASIN_EDGE = np.deg2rad(3.)
-
-
-def _arc(x, a, b):
-    """Smooth periodic indicator of the arc from a to b (radians, anticlockwise): a sigmoid of the
-    circular distance from the arc's midpoint, so an arc mirrors exactly onto the arc (-b, -a)."""
-    half = 0.5 * ((b - a) % (2. * np.pi))
-    dist = (np.asarray(x) - (a + half) + np.pi) % (2. * np.pi) - np.pi
-    return 1. / (1. + np.exp(-(half - np.abs(dist)) / BASIN_EDGE))
-
-
-def basin_weights(phi, psi):
-    """w_b(phi,psi) for every basin, shape (..., len(BASINS)). Angles in radians."""
-    d = np.deg2rad
-    phi, psi = np.asarray(phi, dtype=float), np.asarray(psi, dtype=float)
-    helix_R = _arc(psi, d(-100.), d(50.))       # alpha_R's psi band and its complement
-    helix_L = _arc(psi, d(-50.), d(100.))       # the mirror band
-    beta_m = _arc(phi, d(100.), np.pi) * (1. - helix_L)
-    ppii_m = _arc(phi, 0., d(100.)) * (1. - helix_L)
-    return np.stack([
-        _arc(phi, -np.pi, 0.) * helix_R,                  # alpha_R
-        _arc(phi, 0., np.pi) * helix_L,                   # alpha_L
-        _arc(phi, -np.pi, d(-100.)) * (1. - helix_R),     # beta
-        _arc(phi, d(-100.), 0.) * (1. - helix_R),         # pPII
-        beta_m,                                           # beta'
-        ppii_m,                                           # pPII'
-        beta_m + ppii_m,                                  # other
-    ], axis=-1)
-
-
-def residue_populations(rama_coord, weights=None):
-    """Per-residue basin populations, (n_res, len(BASINS)), of an ensemble of (n_frame, n_res, 2)
-    (phi, psi) in radians, with per-frame weights summing to one or None for a plain mean."""
-    w = basin_weights(rama_coord[..., 0], rama_coord[..., 1])
-    if weights is None:
-        return w.mean(axis=0)
-    return np.tensordot(np.asarray(weights, dtype=float), w, axes=1)
 
 
 # ---------------------------------------------------------------------------
@@ -220,9 +214,10 @@ def residue_populations(rama_coord, weights=None):
 
 if not is_worker:
 
-    def print_param(param):
-        print('hb    %s   dhb %.4f   hbg %s' % (np.array2string(param.hb, precision=4),
+    def print_param(param, rama):
+        print('hb    %s   dhb %.4f   hbg %s' % (np.array2string(param.hb[:3], precision=4),
                                               param.dhb[0], np.array2string(param.hbg, precision=4)))
+        print('rama  %s, library %s' % (rb.describe(rama), os.path.basename(rama['library'])))
         print('sheet mean %.4f' % np.mean(param.sheet))
         print('bb env scale %.4f  center %.4f  sharpness %.4f  hbond_weight %.4f'
               % (param.bbenve, param.bbenvc, param.bbenvs, param.bbenvw))
@@ -275,18 +270,19 @@ if not is_worker:
                                       t.root.weights[:])
         bbe, bbc, bbs, bbw = np.loadtxt(files['bbenv'])
         with tb.open_file(files['hb']) as t:
-            hb, hbr, dhb, hbg = hb_split(t.root.parameter[:])
+            hb, dhb, hbg = hb_split(t.root.parameter[:])
 
         param = Update(*([None] * len(FIELDS)))._replace(
             enve=enve, envc=envc, envs=envs, envw=envw,
             bbenve=bbe, bbenvc=bbc, bbenvs=bbs, bbenvw=bbw,
             rot=rp.pack_param(rotp, covp, hydp, hydplp, rotposp),
-            hb=hb, hbr=hbr, dhb=dhb, hbg=hbg, sheet=np.loadtxt(files['sheet']))
+            hb=hb, dhb=dhb, hbg=hbg, sheet=np.loadtxt(files['sheet']))
         return param, files
 
-    def expand_param(params, orig, new):
-        """Write the trained parameters to the files a worker (or a deployment) reads. The rama
-        library is not trained and is never rewritten."""
+    def expand_param(params, orig, new, rama):
+        """Write the trained parameters to the files a worker (or a deployment) reads; the rama
+        library only where asked (it is 35 MB): once per round for the workers and by an
+        extraction, never for the per-step record, since the offsets are in every checkpoint."""
         rotp, covp, hydp, hydplp, rotposp = rp.unpack_params(params.rot)
         shutil.copyfile(orig['rot'], new['rot'])
         with tb.open_file(new['rot'], 'a') as t:
@@ -307,32 +303,68 @@ if not is_worker:
 
         shutil.copyfile(orig['hb'], new['hb'])
         with tb.open_file(new['hb'], 'a') as t:
-            t.root.parameter[:] = hb_join(params.hb, params.hbr, params.dhb, params.hbg)
+            t.root.parameter[:] = hb_join(params.hb, params.dhb, params.hbg)
 
         np.savetxt(new['sheet'], params.sheet)
+        if 'rama' in new:
+            rb.write_library(rama, orig['rama'], new['rama'])
+
+    def add_prior(d_param, param, prior, steps_per_round):
+        """Each prior's gradient for one step, in the contrast's units, T0 (p - p0) / (steps_per_round sigma^2): the
+        Gaussian prior counted once per epoch, as the depths' (rama_basin.py HOW THEY ARE UPDATED). Groups without a
+        width (sigma None) are unchanged. Prints each prior's share of its group's step."""
+        add, share = {}, []
+        for f in FIELDS:
+            s = getattr(prior['sigma'], f)
+            if s is None:
+                continue
+            g = float(T_free[0]) * (np.asarray(getattr(param, f), dtype=float) - np.asarray(getattr(prior['center'], f), dtype=float)) \
+                / (steps_per_round * np.asarray(s, dtype=float) ** 2)
+            d = np.asarray(getattr(d_param, f), dtype=float)
+            add[f] = d + g
+            share.append('%s %.3g/%.3g' % (f, np.linalg.norm(g), np.linalg.norm(d)))
+        if share:
+            print('prior term / data term norms: ' + ', '.join(share))
+        return d_param._replace(**add)
 
     def backprop_deriv(param, deriv, reg_scale):
         return deriv._replace(
             rot=d_obj(param.rot, deriv.rot, deriv.cov, deriv.hyd, reg_scale),
             cov=0., hyd=0.)
 
+    def finish_round(state):
+        """End of an epoch: move the depth offsets once, log the round, write the next library."""
+        rama = state['rama']
+        step, summary = rb.update(rama, rama['acc_train'], rama['acc_held'])
+        rama['history'].append(dict(summary, **rb.offset_summary(rama), round=rama['round']))
+        rama['library'] = os.path.join(state['base_dir'], 'rama_round_%02i.dat' % rama['round'])
+        rb.write_library(rama, state['init_param_files']['rama'], rama['library'])
+        np.save(os.path.join(state['base_dir'], 'rama_offsets_round_%02i.npy' % rama['round']),
+                rama['offset'])
+        rama['acc_train'], rama['acc_held'] = rb.empty_accumulator(rama), rb.empty_accumulator(rama)
+        with open(os.path.join(state['base_dir'], 'rama_rounds.txt'), 'a') as f:
+            f.write(rb.round_line(rama['history'][-1]))
+
 
 # ---------------------------------------------------------------------------
 # Minibatch
 # ---------------------------------------------------------------------------
 
-def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_scale):
-    os.makedirs(direc, exist_ok=True)
-    print(direc)
+def step_files(param, init_files, direc, rama):
+    """The files every worker of a step reads, the SARW's included: this round's library and every
+    other file written for this step from param."""
+    files = dict((k, os.path.join(direc, 'nesterov_temp__' + os.path.basename(v)))
+                 for k, v in init_files.items() if k != 'rama')
+    files['rama'] = rama['library']
+    expand_param(param, init_files, files, rama)
+    return files
 
-    # the workers read the fixed library; every other file is written for this step
-    d_obj_files = dict((k, os.path.join(direc, 'nesterov_temp__' + os.path.basename(v)))
-                       for k, v in init_files.items() if k != 'rama')
-    d_obj_files['rama'] = init_files['rama']
-    expand_param(param, init_files, d_obj_files)
 
+def run_workers(worker_path, files, direc, minibatch):
+    """One worker per protein of the minibatch in direc; returns the launched jobs and their return
+    codes."""
     has_slurm = shutil.which('srun') is not None
-    files_arg = b64encode(cp.dumps(dict(files=d_obj_files))).decode('ascii')
+    files_arg = b64encode(cp.dumps(dict(files=files))).decode('ascii')
     targets = dict(minibatch)
 
     def launch(nm):
@@ -374,8 +406,28 @@ def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_
             else:
                 rc[nm] = j.returncode
         time.sleep(5.)
+    return jobs, rc
+
+
+def relax_minibatch(worker_path, param, init_files, direc, minibatch, rama):
+    """The relaxation visit of one minibatch: every protein's worker runs with param and nothing is
+    updated; a failed worker fails the visit."""
+    os.makedirs(direc, exist_ok=True)
+    print(direc)
+    jobs, rc = run_workers(worker_path, step_files(param, init_files, direc, rama), direc, minibatch)
+    failed = [nm for nm in jobs if rc[nm] != 0]
+    if failed:
+        raise RuntimeError('%i of %i workers failed: %s' % (len(failed), len(jobs), ' '.join(failed)))
+
+
+def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_scale, rama, prior):
+    os.makedirs(direc, exist_ok=True)
+    print(direc)
+    targets = dict(minibatch)
+    jobs, rc = run_workers(worker_path, step_files(param, init_files, direc, rama), direc, minibatch)
 
     rmsd, change, no_dse, failed = dict(), [], [], []
+    step_train, step_held = rb.empty_accumulator(rama), rb.empty_accumulator(rama)
     for nm in jobs:
         if rc[nm] != 0:
             print(nm, 'WORKER_FAIL')
@@ -385,6 +437,11 @@ def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_
             div = cp.load(f)
         rmsd[nm] = (div['rmsd_restrain'], div['rmsd'])
         change.append(div['contrast'])
+        seq = uc.read_fasta(open(targets[nm].fasta))
+        acc = step_held if nm in rama['heldout'] else step_train
+        rb.accumulate_nse(acc, rama, seq, div['depth_nse_gap'], div['depth_nse_cov'])
+        if div['has_dse']:
+            rb.accumulate_dse(acc, rama, seq, div['depth_dse_gap'], div['depth_dse_cov'], div['dse_weight'])
         if not div['has_dse']:
             no_dse.append(nm)
     # A step from part of the minibatch is a different objective, so it is never taken: the step
@@ -392,9 +449,15 @@ def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_
     if failed:
         raise RuntimeError('%i of %i workers failed: %s' % (len(failed), len(jobs), ' '.join(failed)))
 
-    d_param = backprop_deriv(
+    # The depths move once per round; each step adds to the round's accumulators and keeps its own
+    # gradient for the record.
+    for acc, add in ((rama['acc_train'], step_train), (rama['acc_held'], step_held)):
+        rb.merge(acc, add)
+    np.savez(os.path.join(direc, 'rama_step.npz'), **rb.step_record(rama, step_train, step_held))
+
+    d_param = add_prior(backprop_deriv(
         param, Update(*[None if x[0] is None else np.sum(x, axis=0) for x in zip(*change)]),
-        reg_scale)
+        reg_scale), param, prior, rama['steps_per_round'])
 
     with open('%s/rmsd.pkl' % direc, 'wb') as f:
         cp.dump(rmsd, f, -1)
@@ -405,10 +468,10 @@ def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_
     new_files = dict((k, os.path.join(direc, os.path.basename(v)))
                      for k, v in init_files.items() if k != 'rama')
     new_param = param + solver.update_step(d_param)
-    expand_param(new_param, init_files, new_files)
+    expand_param(new_param, init_files, new_files, rama)
     solver.log_state(direc)
     print()
-    print_param(new_param)
+    print_param(new_param, rama)
     return new_param
 
 
@@ -432,9 +495,97 @@ def zero_for_sarw(config, scale):
         p.rotamer.pair_interaction.interaction_param[:] *= scale
 
 
+def add_native_basin_restraint(config, native):
+    """Hold the native-restrained replica in the native basin as the 44-domain panel defines it: a
+    one-sided wall at basin_formed_ratio * d0 on every native C-alpha contact (sequence separation at
+    least basin_min_separation, native length d0 under basin_contact_cutoff), zero inside and
+    native_restraint_strength outside, the engine's WallSpring on a Distance3D node. Inside the
+    basin the replica samples the free Hamiltonian."""
+    ca = native[1::3]
+    d = np.linalg.norm(ca[:, None] - ca[None], axis=-1)
+    i, j = np.triu_indices(len(ca), basin_min_separation)
+    keep = d[i, j] < basin_contact_cutoff
+    i, j, d0 = i[keep], j[keep], d[i, j][keep]
+    n = len(d0)
+    with tb.open_file(config, 'a') as t:
+        dist = un.DistanceCoord(t, 'native_basin', 'pos', 'pos',
+                                np.column_stack([3 * i + 1, 3 * j + 1]).astype('i4'))
+        un.WallSpringPotential(t, 'native_basin', dist, 0, np.arange(n, dtype='i4'),
+                               (basin_formed_ratio * d0).astype('f4'),
+                               np.full(n, native_restraint_strength, dtype='f4'), np.ones(n, dtype='i4'))
+
+
 def read_output(config, start):
     with tb.open_file(config) as t:
         return t.root.output.pos[start:, 0]
+
+
+def previous_visit(direc):
+    """The step directory of the protein's previous visit: the minibatches are fixed and walked in
+    order, so it is one epoch earlier at the same minibatch, and epoch 0's is the relaxation visit
+    (relax_minibatch_MM); None for the relaxation visit, which starts at the native."""
+    base, name = os.path.split(direc)
+    if name.startswith('relax_'):
+        return None
+    _, epoch, _, i_mb = name.split('_')
+    if int(epoch) == 0:
+        prev = os.path.join(base, 'relax_minibatch_%02i' % int(i_mb))
+        if not os.path.isfile(os.path.join(prev, 'relaxed')):
+            raise RuntimeError('%s: epoch 0 needs the relaxation visit %s (ConDiv.py relax)' % (direc, prev))
+        return prev
+    return os.path.join(base, 'epoch_%02i_minibatch_%02i' % (int(epoch) - 1, int(i_mb)))
+
+
+def rot_alpha_at(epoch):
+    """The side-chain learning rate of an epoch, from rot_alpha_schedule."""
+    if not 0 <= epoch < len(rot_alpha_schedule):
+        raise ValueError('epoch %i is outside the side-chain rate schedule, epochs 0-%i'
+                         % (epoch, len(rot_alpha_schedule) - 1))
+    return rot_alpha_schedule[epoch]
+
+
+def dse_weight_at(direc):
+    """The DSE weight lambda of the step directory's epoch, from dse_schedule; the relaxation visit
+    computes its contrast as epoch 0 does (nothing is updated from it)."""
+    name = os.path.basename(direc)
+    epoch = 0 if name.startswith('relax_') else int(name.split('_')[1])
+    k = epoch - dse_first_epoch
+    if not 0 <= k < len(dse_schedule):
+        raise ValueError('%s: epoch %i is outside the DSE schedule, epochs %i-%i'
+                         % (direc, epoch, dse_first_epoch, dse_first_epoch + len(dse_schedule) - 1))
+    return dse_schedule[k]
+
+
+def sarw_temperature(prev, code):
+    """The SARW replica's temperature: the geometric mean of the two free rungs that bracketed the
+    mean-Rg midpoint at the protein's previous visit (its Tm estimate there), so that this visit's
+    reweighting to its own bracket is short; the hottest rung when the previous visit has no
+    unfolded ensemble or there is none (epoch 0)."""
+    if prev is None:
+        return T_free[-1]
+    with open(os.path.join(prev, code + '.divergence.pkl'), 'rb') as f:
+        mRg = cp.load(f)['mean_rg']
+    if not mRg[-1] > mRg[0]:
+        return T_free[-1]
+    k = np.where(mRg < 0.5 * (mRg[0] + mRg[-1]))[0][-1]
+    return float(np.sqrt(T_free[k] * T_free[k + 1]))
+
+
+def sarw_weights(E, T_sarw, T_rungs, n_rungs):
+    """Frame weights, summing to one, that take SARW frames sampled at T_sarw with energies E (the
+    SARW Hamiltonian) to the mixture of the rungs T_rungs in the proportions n_rungs: each rung's
+    exact reweighting exp(E (1/T_sarw - 1/T_r)), normalised, then mixed."""
+    w = np.zeros(len(E))
+    for T_r, n_r in zip(T_rungs, n_rungs):
+        logw = E * (1. / T_sarw - 1. / T_r)
+        wr = np.exp(logw - logw.max())
+        w += (n_r / np.sum(n_rungs)) * wr / wr.sum()
+    return w
+
+
+def set_initial_pos(config, pos):
+    with tb.open_file(config, 'a') as t:
+        t.root.input.pos[:, :, 0] = pos
 
 
 def ca(pos):
@@ -470,8 +621,6 @@ def compute_divergence(args):
         n_env = sum(p.sigmoid_coupling_environment[k].shape[0]
                     for k in ('scale', 'center', 'sharpness', 'weights'))
         n_type = p.sigmoid_coupling_environment.scale.shape[0]
-        if p.sigmoid_coupling_environment._v_attrs.number_independent_weights != 20:
-            raise ValueError('ConDiv trains one burial weight per residue type (number_independent_weights 20)')
 
     engine = ue.Upside(config_base)
     c = Update(*[[] for _ in FIELDS])
@@ -491,9 +640,8 @@ def compute_divergence(args):
         # every slot of the shared weights reports the derivative of its column's weight, and the
         # backbone term reads that same weight
         c.envw.append(env[3 * n_type:] + np.tile(bb[4:], n_type))
-        hb, hbr, dhb, hbg = hb_split(engine.get_param_deriv(hb_n, 'hbond_energy').ravel())
+        hb, dhb, hbg = hb_split(engine.get_param_deriv(hb_n, 'hbond_energy').ravel())
         c.hb.append(hb)
-        c.hbr.append(hbr)
         c.dhb.append(dhb)
         c.hbg.append(hbg)
         c.sheet.append(np.zeros(len(sheet_restype)))
@@ -514,6 +662,7 @@ def compute_divergence(args):
 def main_worker():
     tstart = time.time()
     code, direc, fasta, init_path, n_res, chi = sys.argv[2:8]
+    dse_weight = dse_weight_at(direc)
     n_res = int(float(n_res))
     files = cp.loads(b64decode(sys.argv[8].encode('ascii')))['files']
     n_frame = int(sim_time / frame_interval)
@@ -537,16 +686,24 @@ def main_worker():
                                           'rama_reference.pkl'),
         initial_structure=init_npy,
     )
-    # restrained native at T0, 12 free replicas, SARW at the hottest temperature
-    T = np.concatenate([T_free[:1], T_free, T_free[-1:]])
+    # restrained native at T0, 12 free replicas, SARW at the previous visit's Tm estimate: every system
+    # the step's own force field, the SARW's with the SI's terms zeroed
+    prev = previous_visit(direc)
+    T = np.concatenate([T_free[:1], T_free, [sarw_temperature(prev, code)]])
     config_base = os.path.abspath('%s/%s.base.up' % (direc, code))
     configs = [config_base.replace('.base.up', '.run.%i.up' % i) for i in range(n_system)]
     ru.upside_config(fasta, config_base, **kwargs)
     for c_ in configs:
         shutil.copyfile(config_base, c_)
-    ru.advanced_config(configs[0], restraint_groups=['0-%i' % (n_res - 1)],
-                       restraint_spring_constant=native_restraint_strength)
+    add_native_basin_restraint(configs[0], init)
     zero_for_sarw(configs[-1], sarw_scale)
+    if prev is not None:
+        last = np.load(os.path.join(prev, code + '.free_final.npy'))
+        if last.shape != (n_free,) + init.shape:
+            raise ValueError('%s: %s holds %s, not %i free frames of %s'
+                             % (code, prev, last.shape, n_free, init.shape))
+        for c_, x in zip(configs[1:n_free + 1], last):
+            set_initial_pos(c_, x)
 
     # The port's schedule (start at 5% of T, relax, anneal up to T between t = 96 and 400, then
     # sample at T) at Upside's time step 0.009. Swaps run among the restrained and free replicas;
@@ -559,6 +716,7 @@ def main_worker():
         raise RuntimeError('RUN_FAIL')
 
     trajs = [read_output(c_, start) for c_ in configs]
+    np.save(os.path.join(direc, code + '.free_final.npy'), np.array([x[-1] for x in trajs[1:n_free + 1]]))
     rg = [radius_of_gyration(x) for x in trajs]
     rmsd = [ru.traj_rmsd(ca(x)[:, rmsd_k:-rmsd_k], ca(init)[rmsd_k:-rmsd_k]) for x in trajs[:2]]
 
@@ -598,19 +756,55 @@ def main_worker():
     free = [np.tensordot(w, np.concatenate([div[i][f] for i in (1, 2, 3)]), axes=1)
             for f in range(len(FIELDS))]
     contrast = [a - b for a, b in zip(native, free)]
+    dse_rows = None
     if has_dse:
+        # The SARW frames reweighted from their own temperature to each unfolded rung's, mixed in
+        # the unfolded frames' proportions, so the DSE's two ensembles are at one temperature.
+        engine_sarw = ue.Upside(configs[-1])
+        E_s = np.array([engine_sarw.energy(x) for x in trajs[-1]])
+        # the zeroed terms' energy on the SARW frames: the free Hamiltonian's minus the SARW's, the two
+        # configs differing only in those terms
+        V_o = np.array([engine.energy(x) for x in trajs[-1]]) - E_s
+        n_sel = np.array([len(s) for s in sel], dtype=float)
+        w_sarw = sarw_weights(E_s, T[-1], (T[rid_left], T[rid_right]), n_sel)
         unf = [np.concatenate([div[4][f][sel[0]], div[5][f][sel[1]]]).mean(axis=0)
                for f in range(len(FIELDS))]
-        sarw = mean(div[6])
-        contrast = [c_ + dse_weight * (s - u) for c_, s, u in zip(contrast, sarw, unf)]
+        sarw = [np.tensordot(w_sarw, div[6][f], axes=1) for f in range(len(FIELDS))]
+        # recorded, not applied: the Adam-trained groups take the NSE alone
+        dse_rows = [s - u for s, u in zip(sarw, unf)]
 
-    # The NSE's own two ensembles as per-residue basin populations, recorded for diagnosis.
+    # The depth derivative's moments the update reads: D from the round's library (every replica
+    # but the SARW reads it, and every <dV/da> is under the free Hamiltonian) and the step's sheet
+    # energies, at every frame; the basin populations beside them, for the record.
+    seq = uc.read_fasta(open(fasta))
+    coef = rb.spline_coefficients(rb.derivative_grids(files['rama'], np.loadtxt(files['sheet']), seq))
+    m_native = rb.feature_moments(rb.residue_features(coef, coords[0]))
+    m_free = rb.feature_moments(rb.residue_features(coef, np.concatenate(coords[1:4])), w)
+    nse_gap, nse_cov = rb.nse_rows(m_free, m_native)
     divergence = dict(
-        contrast=Update(*contrast),
-        rama_native=residue_populations(coords[0]),
-        rama_free=residue_populations(np.concatenate(coords[1:4]), w),
+        contrast=Update(*contrast), dse_rows=None if dse_rows is None else Update(*dse_rows),
+        depth_nse_gap=nse_gap, depth_nse_cov=nse_cov.astype(np.float32),
+        rama_native=rb.residue_populations(coords[0]),
+        rama_free=rb.residue_populations(np.concatenate(coords[1:4]), w),
         rmsd_restrain=rmsd[0].mean(), rmsd=rmsd[1].mean(),
-        has_dse=bool(has_dse), mean_rg=mRg, walltime=time.time() - tstart)
+        has_dse=bool(has_dse), dse_weight=dse_weight, mean_rg=mRg, sarw_T=float(T[-1]),
+        walltime=time.time() - tstart)
+    if has_dse:
+        unfolded = np.concatenate([coords[4][sel[0]], coords[5][sel[1]]])
+        F_s = rb.residue_features(coef, coords[6])
+        dse_gap, dse_cov = rb.dse_rows(rb.feature_moments(rb.residue_features(coef, unfolded)),
+                                       rb.feature_moments(F_s, w_sarw))
+        T_u = (T[rid_left], T[rid_right])
+        dse_ref = rb.reference_response(F_s, V_o, [sarw_weights(E_s, T[-1], (t,), (1.,)) for t in T_u],
+                                        T_u, n_sel)
+        divergence.update(
+            depth_dse_gap=dse_gap + dse_ref, depth_dse_contrast=dse_gap, depth_dse_reference=dse_ref,
+            sarw_v_other=(float(np.tensordot(w_sarw, V_o, axes=1)), float(V_o.std())),
+            depth_dse_cov=dse_cov.astype(np.float32),
+            rama_unfolded=rb.residue_populations(unfolded),
+            rama_sarw=rb.residue_populations(coords[6], w_sarw),
+            unfolded_T=(float(T[rid_left]), float(T[rid_right])), unfolded_n=tuple(n_sel),
+            sarw_ess=float(1. / (w_sarw ** 2).sum()))
 
     for fn in [config_base] + configs + [init_npy]:
         os.remove(fn)
@@ -634,19 +828,63 @@ def main_loop(state_bytes, max_iter):
                                          % (state['epoch'], state['i_mb']))
         if os.path.exists(state['mb_direc']):
             shutil.rmtree(state['mb_direc'])
+        state['solver'].alpha = state['solver'].alpha._replace(rot=rot_alpha_at(state['epoch']))
+        print('side-chain rate %g this epoch\n' % state['solver'].alpha.rot)
         state['param'] = run_minibatch(state['worker_path'], state['param'],
                                        state['init_param_files'], state['mb_direc'],
                                        state['minibatches'][state['i_mb']], state['solver'],
-                                       float(state['n_prot']))
+                                       float(state['n_prot']), state['rama'], state['prior'])
         print('\n%.0f seconds elapsed this minibatch' % (time.time() - tstart))
         sys.stdout.flush()
+        avg = state['avg']
+        avg['sum'] = state['param'] if avg['sum'] is None else avg['sum'] + state['param']
+        avg['n'] += 1
         state['i_mb'] += 1
         if state['i_mb'] >= len(state['minibatches']):
             state['i_mb'] = 0
             state['epoch'] += 1
+            finish_round(state)
+            write_average(state)
         state_bytes = cp.dumps(state, -1)
         with open(os.path.join(state['mb_direc'], 'checkpoint.pkl'), 'wb') as f:
             f.write(state_bytes)
+
+
+def write_average(state):
+    """The epoch's force field: the mean of the parameters after each of its steps, with the round's
+    map just written, in `averaged/` of the epoch's last step directory; the sum starts again."""
+    avg = state['avg']
+    out = os.path.join(state['mb_direc'], 'averaged')
+    os.makedirs(out, exist_ok=True)
+    files = dict((k, os.path.join(out, os.path.basename(v))) for k, v in state['init_param_files'].items()
+                 if k != 'rama')
+    files['rama'] = os.path.join(out, 'rama.dat')
+    expand_param(avg['sum'] / float(avg['n']), state['init_param_files'], files, state['rama'])
+    print('epoch %i averaged over its %i steps: %s' % (state['epoch'] - 1, avg['n'], out))
+    state['avg'] = dict(sum=None, n=0)
+
+
+def main_relax(state_bytes):
+    """The relaxation visit: every minibatch's workers once, with the checkpoint's parameters, into
+    relax_minibatch_MM; nothing is updated and the checkpoint is not rewritten. A minibatch whose
+    visit completed (its `relaxed` marker) is kept, so the command can run again after a failure."""
+    state = cp.loads(state_bytes)
+    if (state['epoch'], state['i_mb']) != (0, 0):
+        raise RuntimeError('the relaxation visit precedes step 0; this checkpoint is at epoch %i minibatch %i'
+                           % (state['epoch'], state['i_mb']))
+    for i_mb, mb in enumerate(state['minibatches']):
+        direc = os.path.join(state['base_dir'], 'relax_minibatch_%02i' % i_mb)
+        if os.path.isfile(os.path.join(direc, 'relaxed')):
+            print('%s already relaxed' % direc)
+            continue
+        if os.path.exists(direc):
+            shutil.rmtree(direc)
+        tstart = time.time()
+        relax_minibatch(state['worker_path'], state['param'], state['init_param_files'], direc, mb, state['rama'])
+        open(os.path.join(direc, 'relaxed'), 'w').close()
+        print('%.0f seconds elapsed for %s' % (time.time() - tstart, direc))
+        sys.stdout.flush()
+    print('RELAXED %i minibatches' % len(state['minibatches']))
 
 
 def main_initialize(init_dir, protein_dir, protein_list, base_dir):
@@ -657,6 +895,7 @@ def main_initialize(init_dir, protein_dir, protein_list, base_dir):
     # the checkpoint carries the exact code that produced it
     state['worker_path'] = os.path.join(base_dir, 'ConDiv.py')
     shutil.copy(__file__, state['worker_path'])
+    shutil.copy(os.path.join(_here, 'rama_basin.py'), base_dir)
 
     names = [x.split()[0] for x in open(protein_list)]
     assert names[0] == 'prot'
@@ -682,107 +921,46 @@ def main_initialize(init_dir, protein_dir, protein_list, base_dir):
 
     state['param'], state['init_param_files'] = get_init_param(
         init_dir, os.path.join(protein_dir, 'rama.dat'))
-    with tb.open_file(state['init_param_files']['rama']) as t:
-        origin = t.root._v_attrs.glycine_row if 'glycine_row' in t.root._v_attrs else b'as source'
-    print('rama library (fixed): %s\n  glycine row: %s'
-          % (state['init_param_files']['rama'],
-             origin.decode() if isinstance(origin, bytes) else origin))
+    print('rama library (base): %s' % state['init_param_files']['rama'])
+    codes = sorted(nm for mb in state['minibatches'] for nm, _ in mb)
+    rng = np.random.RandomState(heldout_seed)
+    heldout = set(rng.choice(codes, int(round(heldout_fraction * len(codes))), replace=False))
+    natives = [(uc.read_fasta(open(t.fasta)), t.native) for mb in state['minibatches'] for nm, t in mb
+               if nm not in heldout]
+    rama = rb.init_state(state['init_param_files']['rama'], natives)
+    rama['heldout'] = heldout
+    rama['acc_train'], rama['acc_held'] = rb.empty_accumulator(rama), rb.empty_accumulator(rama)
+    rama['T0'], rama['steps_per_round'] = float(T_free[0]), n_mb
+    rama['library'] = os.path.join(base_dir, 'rama_round_00.dat')
+    rb.write_library(rama, state['init_param_files']['rama'], rama['library'])
+    state['rama'] = rama
+    print('basin depths: %i coil maps x %i basins, %i trainable (mode %s), starting at NDRD; %i proteins '
+          'held out of their update' % (len(rama['keys']), rb.N_OFF, rb.n_param(rama), rama['mode'],
+                                        len(rama['heldout'])))
 
-    # The port's learning rates, times its global factor, except rot, 10x smaller (see the top);
-    # the glycine offsets take hb's. bbenvc/bbenvs/bbenvw and hbr are frozen, as in ff2.1's
-    # training.
+    # The port's learning rates, times its global factor; the depth offsets are not in Adam
+    # (rama_basin.py). bbenvc/bbenvs/bbenvw are 0 because the engine returns no derivative for
+    # them, as in ff2.1's training.
     state['initial_alpha'] = Update(
         enve=0.10, envc=0.05, envs=0.02, envw=0.10,
         bbenve=0.05, bbenvc=0.00, bbenvs=0.00, bbenvw=0.00,
-        cov=0., rot=0.025, hyd=0., hb=0.02, hbr=0., dhb=0.01, hbg=0.02, sheet=0.03) * alpha_scale
+        cov=0., rot=0.25, hyd=0., hb=0.02, dhb=0.01, hbg=0.02, sheet=0.03) * alpha_scale
     state['solver'] = rp.AdamSolver(len(FIELDS), alpha=state['initial_alpha'])
+    # no prior until the seed sets its centres and set_priors.py its widths
+    state['prior'] = dict(center=state['param'], sigma=Update(*([None] * len(FIELDS))))
     state['epoch'], state['i_mb'] = 0, 0
+    state['avg'] = dict(sum=None, n=0)
     print('\nOptimizing with solver', state['solver'], '\n')
-    print_param(state['param'])
+    print_param(state['param'], state['rama'])
     return state
-
-
-# ---------------------------------------------------------------------------
-# Convergence gate and extraction, run from the run's own copy
-# ---------------------------------------------------------------------------
-
-def main_gate(run_dir, alpha=0.05):
-    """Is every trained group at a fixed point over the last full epoch? Exit 0 if so, 3 if not
-    (including when there is less than one epoch to judge).
-
-    The last full epoch is the window because every protein has then contributed exactly once, so
-    the window-mean gradient is the full-training-set gradient. For each Adam group the raw
-    per-step gradient is recovered from the Adam state, g_t = (grad1_t - b1*grad1_{t-1}) / (1-b1).
-    At a fixed point each step's gradient is noise symmetric about zero, so ||sum_t g_t|| should be
-    unremarkable among all 2^n sign flips of the steps; with K the Gram matrix of the steps,
-    ||sum_t s_t g_t||^2 = s^T K s, so the permutation p-value is exact. Every group must have
-    p > alpha / (number of groups). Parameter movement is not used: Adam's steps are
-    scale-invariant.
-    """
-    out = os.path.join(os.path.abspath(run_dir), 'run_output')
-    steps = sorted(d for d in glob.glob(os.path.join(out, 'epoch_*_minibatch_*'))
-                   if os.path.exists(os.path.join(d, 'checkpoint.pkl')))
-    state = cp.load(open(os.path.join(steps[-1], 'checkpoint.pkl'), 'rb'))
-    n = len(state['minibatches'])
-    if len(steps) < n:
-        print('only %d steps, fewer than one epoch (%d); nothing to judge yet' % (len(steps), n))
-        return 3
-    b1 = state['solver'].beta1
-    # a group is tested when it has a rate and parameters: hbg is empty for a 12-entry hbond.h5
-    trained = [f for i, f in enumerate(FIELDS) if np.any(np.asarray(state['initial_alpha'][i]) != 0)
-               and getattr(state['param'], f) is not None and np.size(getattr(state['param'], f)) > 0]
-
-    def grad1(d):
-        st = cp.load(open(os.path.join(d, 'solver_state.pkl'), 'rb'), encoding='latin1')
-        return [np.asarray(st['grad1'][FIELDS.index(f)], dtype=float) for f in trained]
-
-    prev = grad1(steps[-n - 1]) if len(steps) > n else [0. for _ in trained]
-    G = {f: [] for f in trained}
-    for d in steps[-n:]:
-        g1 = grad1(d)
-        for k, f in enumerate(trained):
-            G[f].append(np.atleast_1d((g1[k] - b1 * prev[k]) / (1. - b1)).ravel())
-        prev = g1
-
-    signs = np.array([(1,) + s for s in itertools.product((1, -1), repeat=n - 1)], dtype=float)
-    cut = alpha / len(trained)
-    print('%s: steps %d-%d (last epoch), %d groups, pass if every p > %.4f\n'
-          % (run_dir, len(steps) - n + 1, len(steps), len(trained), cut))
-    print('   %-7s %7s  %10s  %8s' % ('group', 'size', 'p', 'verdict'))
-    ok = True
-    for f in trained:
-        X = np.array(G[f])
-        K = X @ X.T
-        p = (np.einsum('pi,ij,pj->p', signs, K, signs) >= K.sum() * (1 - 1e-12)).mean()
-        ok &= p > cut
-        print('   %-7s %7d  %10.4f  %8s' % (f, X.shape[1], p, 'ok' if p > cut else 'PULLED'))
-    print('\n' + ('CONVERGED: every group is consistent with a fixed point.' if ok else
-                  'NOT CONVERGED: at least one group still has a systematic pull.'))
-    return 0 if ok else 3
-
-
-def main_extract(checkpoint, out):
-    """Write the force field of a checkpoint: sidechain.h5, environment.h5, bb_env.dat, hbond.h5
-    and sheet through expand_param, as every step writes them, plus the run's fixed rama.dat."""
-    os.makedirs(out, exist_ok=True)
-    state = cp.load(open(checkpoint, 'rb'))
-    param, init = state['param'], state['init_param_files']
-    new = dict(rot='sidechain.h5', env='environment.h5', bbenv='bb_env.dat', hb='hbond.h5',
-               sheet='sheet', rama='rama.dat')
-    new = dict((k, os.path.join(out, v)) for k, v in new.items())
-    expand_param(param, init, new)
-    shutil.copyfile(init['rama'], new['rama'])
-
-    print('checkpoint %s\n  step %d, next epoch %d minibatch %d'
-          % (checkpoint, state['solver'].step_num, state['epoch'], state['i_mb']))
-    print_param(param)
-    for k, v in sorted(new.items()):
-        print('  %-6s %-16s %8.2f MB' % (k, os.path.basename(v), os.path.getsize(v) / 1e6))
 
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'worker':
         main_worker()
+    elif len(sys.argv) == 3 and sys.argv[1] == 'relax':
+        print('Running as PID %i on host %s' % (os.getpid(), socket.gethostname()))
+        main_relax(open(sys.argv[2], 'rb').read())
     elif len(sys.argv) == 4 and sys.argv[1] == 'restart':
         print('Running as PID %i on host %s' % (os.getpid(), socket.gethostname()))
         main_loop(open(sys.argv[2], 'rb').read(), int(sys.argv[3]))
@@ -790,12 +968,9 @@ if __name__ == '__main__':
         state = main_initialize(*sys.argv[2:])
         with open(os.path.join(state['base_dir'], 'initial_checkpoint.pkl'), 'wb') as f:
             cp.dump(state, f, -1)
-        # the epoch's length, the minibatches initialize could build, for train_chain.sbatch's step count
-        with open(os.path.join(state['base_dir'], 'minibatches_per_epoch'), 'w') as f:
-            f.write('%d\n' % len(state['minibatches']))
-    elif len(sys.argv) == 3 and sys.argv[1] == 'gate':
-        raise SystemExit(main_gate(sys.argv[2]))
-    elif len(sys.argv) == 4 and sys.argv[1] == 'extract':
-        main_extract(os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]))
     else:
-        raise SystemExit(__doc__[__doc__.index('Commands'):])
+        print('Usage:')
+        print('  ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <output_dir>')
+        print('  ConDiv.py relax <initial_checkpoint.pkl>')
+        print('  ConDiv.py restart <checkpoint.pkl> <n_steps>')
+        raise SystemExit(1)

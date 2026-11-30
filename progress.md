@@ -1840,3 +1840,66 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   up_00`) submitted 12:09, COMPLETED 13:06: BBA holds, BBL fails on its last half, so `up_00` fails the rule.
   Interim BBL reads of `up_01` and `up_02` (scratchpad `partial_bbl.py`, piped, read-only) show no consistent fall.
   Training runs on. Files: findings.md 1.49, remote_jobs.md.
+* **11-28 18:12-18:35, midway2: interim tests 2-3 reads of `up_01`-`up_03` (user: "how is BBA, BBL and TM4 in each
+  checkpoint").** Read-only, piped (scratchpad `partial_arms_all.py`). BBA holds near ff2.1 in all three (0.64-0.82),
+  BBL swings; `up_01`'s BBA last half and `up_02`'s BBL last half sit below ff2.1. No TM4 run: test 4 is gated on
+  tests 1-3. Files: findings.md 1.49.
+* **11-28 21:10-21:29, midway2: test 4 for every ff3x_u3p checkpoint (user: "run the TM4 validations as well", then
+  "All, and each new epoch").** Costed first (prep 4 h + REMD block 35 h on 28 CPUs per replicate, about 4,400
+  core-hours and 37 GB a checkpoint; /project 740 G free). `submit_ckpt_up.sh` now ends with `submit_tm4_up.sh EE`;
+  its and `submit_tm4_up.sh`'s headers and the README say so (backups `*.bak_pre_tm4all_20261128`; `bash -n` clean).
+  `submit_tm4_up.sh` 00 first (four replicates, run.py seeds checked by diff, the law on the jobs), then 01-05: 24
+  replicates, 48 jobs. The probe `scratchpad/ff3x_watch.sh` reads `glpg_ff33_up_EE_sN`. Files: remote_jobs.md,
+  plan.md Phase 44 (d).
+* **11-29 00:15-01:57, midway2: `up_01`'s tests 2-3.** Both arms COMPLETE (final frames finite); the approved read
+  (`read_bba_bbl_up.sbatch read_bba_bbl_up_01.txt ff_2.1 up_01`) submitted 00:19, COMPLETED 01:54: test 2 fails on
+  the last half, test 3 holds. `up_05` test 1 passes (+0.030). Files: findings.md 1.49, remote_jobs.md.
+* **11-29 03:52-08:07, midway2: the training's last link held by the per-user limits, then started.** The 24 test 4
+  runs filled the QOS slots (100 nodes, 100 jobs a user), and each freed slot went to a one-node job, so 50314320
+  (steps 54-79, 29 nodes) waited. User approved holding our queued one-node jobs: `scratchpad/hold_for_link.sh`
+  held 28 from 07:10; the link started 08:06:55 (resumed at step 54) and the loop released them at 08:07.
+  Per-domain test 1 spread read (`scratchpad/u3p/panel_spread.py`, findings 1.49). Files: remote_jobs.md,
+  scratchpad/hold_for_link.sh, findings.md 1.49 and 10.84.
+* **11-29 08:30-09:30, Mac: enlarging the training and test sets (plan.md Phase 45; user, after Jumper's visit).**
+  Read AF2's SI and the dataset rules of Jumper 2018, Peng 2022 and five other models (findings 1.50): AF2 has no
+  training/validation ratio (date split); its 75% is the self-distillation share of training examples. Metadata
+  only, no structures (user: "do not download them yet"): PISCES 30% / 2.2 A list, RCSB GraphQL metadata for its
+  11,878 entries plus the test proteins, AFDB v6 cluster table. Files: `scratchpad/trainset_20261129/`
+  (`scripts/fetch_pdb_meta.py`, `scripts/pdb_table.py`, `lists/pdb_chains.tsv`), findings.md 1.50, plan.md Phase 45.
+* **11-29 09:40-10:40, Mac and midway2 login node: the trainer into the repo (plan.md Phase 46; user).** Pulled
+  ff3x_u3p's trainer read-only (ConDiv.py 6d146241, rama_basin.py c3515c54; repo py/ md5-equal to the tree's).
+  Rewrote `training/` as a publishable, site-neutral folder with the code unchanged, the two sets under `sets/`.
+  Verified on scratch runs: rebuilds identical, ff3x_u3p's seeded state and prior widths reproduced (native-site
+  counts to 8e-15 relative). Files: `training/*`, `.gitignore`, `upside3.md`, memory `training-code-out-of-upside3-git`.
+  Phase 45's AF pass runs beside it (rate-limited by AlphaFold DB: 429 at 3-6 requests a second; adaptive from 1/s).
+* **11-29 09:42-22:50, Mac: the expanded list finished and put in the repo (plan.md Phases 45-46).** The AlphaFold
+  pLDDT/PAE pass tried all 21,157 clusters in 12.7 h (AFDB 429s at about 2 requests a second); 2,892 pass, so the
+  training mix is 69% AlphaFold, short of 75%. `assemble.py` wrote the 4,561-protein list. Two output bugs found and
+  fixed, neither changing which entries passed: `af_train.tsv` lacked most clusters (the record kept in memory had
+  none), and `fold_checked` counted TED's unlabelled domains (`-`) as checked. Copied the list, held-out topologies,
+  test ids and builder scripts to `training/sets/expanded/` with a README. A rebuild from the repo scripts in a fresh
+  directory gave `protein_list.tsv` byte for byte, after fixing `af_annotation_filter.py`'s stale `whole_min`.
+  Files: `training/sets/expanded/*`, `training/README.md`, findings.md 1.50, plan.md Phases 45-46.
+* **11-29 08:07-23:03, midway2: ff3x_u3p's last link, checkpoints up_02-up_08.** The link (steps 54-79) ran clean
+  from 08:07; epochs 6-8 ended and `submit_ckpt_up.sh 06`-`08` each ran once. Test 1 held at +0.028 to +0.032 from
+  up_03 to up_08 (up_08's helical lean gone). Tests 2-3: up_02 fails BBL's last half, up_03 holds both, up_04 holds on
+  thin margins. User 22:53: keep one checkpoint at the end; prune a checkpoint once a later one validates better. up_00-
+  up_02 pruned: their 12 test 4 runs cancelled after an interim TM4 read (all above 0.645), about 144 G of runs, arms,
+  panel trajectories and step directories deleted, numbers kept. Files: remote_jobs.md, findings.md 1.49, plan.md
+  Phase 44 (d), `checks/ff3x_u3p_20261126/pruned/README.md` on midway2.
+* **11-29 22:50-23:40, Mac (and midway2 read-only): how to train on large proteins (plan.md Phase 47; user).**
+  Measured: the large training proteins' domain counts (1,343 of 2,450 single domains); the visit cost against N from
+  ff3x_u3p's epoch-9 engine logs (229 proteins, wall = 2.65 N^1.31 s) and per-epoch core-hours for the expanded set;
+  pivot acceptance per rung (under 0.6% where the NSE reads); a crop's neighbourhood on 20 large natives (94-100% of
+  the protein within 15 A up to about 260 residues); pi-trsosnic's balance (275,130 SU). Two agents: the engine's
+  fixed-atom support (`fix_rigid` works protein-only; MC and re-centering are refused with it) and the literature
+  (crop CD is maximum composite likelihood; no precedent in CG force fields). L5 rewritten as the design, its pilot
+  waiting for the user. Files: findings.md 1.51, upside3.md 8.3.5 L5, plan.md Phases 46-47.
+* **11-29 23:00-23:45, Mac and midway2: the L5a crop pilot submitted (plan.md Phase 47 item 2; user: "if your pilot
+  is cpu heavy, run it remotely").** Wrote `scratchpad/crop_pilot_20261129/` (`pilot_crop.py`, `cases.tsv`,
+  `crop_pilot.sbatch`). It builds ConDiv's visit without the SARW replica; for a crop it adds the frozen-atom list,
+  the wall over the crop's contacts, and turns Monte Carlo moves and re-centering off. Its analysis covers frozen
+  displacement, Q, RMSD, swaps, walker round trips, crossings, and the NSE contrast with block-bootstrap errors.
+  Set up `checks/crop_pilot_20261129/` (training tree's engine, ff3x_u3p's relaxation-visit parameters). A 200 tu
+  login test passed (frozen 0.0 A; the crossing count was degenerate with nothing melted, so it now needs a 0.1 gap
+  in Q). 18 cases submitted as one array. Files: the pilot dir, remote_jobs.md, plan.md Phase 47.

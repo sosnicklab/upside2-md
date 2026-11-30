@@ -37,7 +37,6 @@ training/*
 !training/*.py
 !training/*.sh
 !training/*.sbatch
-!training/pdb_list
-!training/ff31/
+!training/sets/
 
 *.bak_*
