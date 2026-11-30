@@ -3005,6 +3005,32 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
   holds in the run's first epochs; the seeds spread 0.61-0.90 within one checkpoint (`up_01`), the one-draw limit
   of 10.79 that four seeds were chosen to average out. No checkpoint loses BBA as ff3x_u3r did (0.000-0.010 from
   `ur_03`).
+* **Test 4 interim for `up_03`-`up_06`, same window** (12:55 11-30, `checks/ff3x_u3p_20261126/tm4_interim_20261130/`):
+  0.728 / 0.709, 0.718 / 0.720, 0.750 / 0.728, and `up_06` s1 alone 0.719 / 0.692; seeds 0.60-0.91 (`up_04` s1 0.624,
+  s4 0.601 below the bar alone). All clear 0.645 so far, about 0.07 under `up_00`. KE/1.5kT 0.99-1.01, C-N as `up_00`'s.
+  The other 15 runs had no `/output` yet: the engine's first write lands about 16 h after a block starts.
+* **Their releases unwind TM4 in some seeds, `up_09`'s most** (`tm4_seed.py` on all 28 preps, same directory,
+  `release_up_*.txt`). Stage 7.0's last frame, the REMD seed, s1-s4: `up_03` 0.82 0.82 0.76 0.71, `up_04` 0.53 0.94
+  0.71 0.71, `up_05` 0.65 0.82 0.76 0.71, `up_06` 0.94 0.65 0.76 1.00, `up_07` 0.88 0.76 0.76 0.47, `up_08` 0.82 0.76
+  1.00 0.71, `up_09` 1.00 0.47 0.41 0.71 (last tenth 0.97 0.52 0.58 0.65). ff2.1 on the same engine (`4aaa2a5a`,
+  `glpg_a241_ff21`) has one release, 0.94; its 0.24 release (block 1 0.44, then 0.05) was the 10-23 engine. Block 1
+  follows the release (3.16, r 0.80), so `up_09` may fail test 4, and no same-engine ff2.1 spread exists to compare.
+* **Distance from ff2.1, `up_03` / `up_08`** (rms change over ff2.1's rms; `scratchpad/ff33_up_03`, `ff33_up_08`).
+  The groups under priors stay close and stop moving: E_alpha / E_beta -1.993 / -1.966 and -2.003 / -1.969 (ff2.1
+  -1.961 / -1.946), burial scale -0.289 / -0.286 (-0.301), map offsets rms alpha_R 0.032 / 0.035. The side-chain
+  splines, which have no prior, double between them: pair 1.8% / 4.1% (largest change 0.24 / 0.69), coverage 1.6% /
+  3.4%, hydrophobe 1.8% / 3.8%; also env sharpness 6.4% / 11.9%, sheet 12% / 17%. BBA's fall over the same epochs
+  (0.741 at `up_03` to about 0.62 at `up_06`) has not been traced to a group.
+* **The map step finds nothing on held-out proteins** (`run_output/rama_rounds.txt`, `penalty_heldout.txt`). In all 10
+  rounds the step leaves the held-out map-level gap at 0.9997-1.0006 of its value, and in the relaxation visit's width
+  scan every width worsens the held-out NSE term (+0.005 to +1.65 per 1e3 reads); the held-out gain is the DSE's alone.
+  `up_09`'s pooled maps sit 0.5% of probability from ff2.1 (ff3.1 3.9%); its largest moves make the helix formers'
+  alpha_R shallower (LEU +0.073, GLU +0.058, ALA +0.047), the reverse of what NDRD's loop-only site set would suggest
+  for the map alone (1.9: ALA alpha_R fraction 0.26 in TCB, 0.61 over all residues), and glycine's alpha_L 0.041
+  shallower (-3.02 to -2.98). So the native-vs-free contrast, with ff2.1's other terms, asks for no map change that
+  carries to held-out proteins. For glycine it sees only a quarter of its own alpha_L excess, the rest offset by every
+  residue's generic loss of its native basin (1.52), and 3.16 places TM4's opening in the H-bonds, with a flipped
+  glycine only keeping it open.
 
 ### 1.50 Enlarging the training and test sets: what the sources say, and the pools (2026-11-29; plan.md Phase 45)
 
@@ -3193,6 +3219,37 @@ parameters, the second half analysed:
   protein at the same cost and signal-to-noise.
 * Verdict: crops pass the signal-to-noise criterion; the crossing criterion fails for every case, the reference
   proteins included, so it decides nothing.
+
+### 1.52 ff2.1's Rama error by native context: glycine's own excess is one-signed, the cancellation is generic (2026-11-30; plan.md Phase 50)
+
+User 11-30: "run the test you proposed". Read-only, `/project/trsosnic/yinhan/checks/rama_context_20261130/`
+(`rama_context.py`, `rama_context.txt`, `rama_context.npz`; copies in the repo's `scratchpad/rama_context_20261130/`).
+ff3x_u3p's relaxation visit (ff2.1 and NDRD's map on Upside 3, 456 proteins): each residue's `depth_nse_gap`, both
+slots, summed by central type, equals the trainer's own scatter to 9e-16. Context is the native structure's basin
+(87% agree with 1.15's restrained-population label).
+* **The rule fails for glycine alpha_L, the claim's case.** Glycine's pull minus the other types' in the same native
+  basin is positive in every context: alpha_R +0.042, alpha_L +0.046, pPII +0.040, rest +0.038 (95% intervals off 0),
+  beta +0.007; held-out the same signs (+0.046, +0.033, +0.008, +0.097, +0.066). |S|/M 1.00, no opposite pair. In
+  populations, helical glycines' free ensembles sit in alpha_L +0.044 over native against +0.001 for other helical
+  residues; helix-interior glycines (n 353) pull alpha_R -0.040, alpha_L +0.024.
+* **The raw signs do oppose, generically.** Raw, natively left-handed glycines pull alpha_L -0.030 and helical ones
+  +0.044 (1.15's two populations), raw |S|/M 0.33. Every type loses its native basin in the free replicas (other types
+  at alpha_L sites -0.076, at alpha_R sites -0.030 in alpha_R), and 36% of glycines are natively alpha_L, so glycine's
+  raw pull +0.0105 is its own +0.0382 plus a generic -0.0276. The contrast sees about a quarter of glycine's excess, in
+  the direction the selection claim predicts (ff3.3 made alpha_L 0.04 shallower).
+* **Elsewhere** 4 of 84 (type, basin) pairs pass the rule, all small (ASP alpha_R and pPII, SER pPII, TRP beta;
+  specific parts 0.005-0.04): no pattern beyond what that many tests yield.
+* **Limits.** At alpha_L sites the other types are residues whose C-beta strains alpha_L, so "specific" is glycine
+  against other residues, its own sterics included, not the map's selection alone. Whether NDRD's glycine depth is
+  too deep in absolute terms needs a selection-free reference (plan.md Phase 50, the TM4 swap or all-atom maps).
+* **What ff3.3 does to TM4's trap (3.16), user 11-30: "is our training fixing it?"** The six maps TM4's glycines read
+  (G136 THR|left, VAL|right; G143 MET|left, TYR|right; G149 ARG|left, GLU|right) lose +0.020 / +0.062, +0.007 / +0.027,
+  +0.052 / +0.059 E_up of alpha_L against alpha_R at `up_08` (`up_09` up to +0.074; G143's least), against NDRD's
+  glycine preference of about 1.4 E_up: the alpha_L:alpha_R odds fall 1-8% per map at T 0.70. Releases
+  (`release_flip.py`, `release_flip_{earlier,up}.txt` in this check's directory): a TM4 glycine is flipped at the
+  release's end in 3 of 28 `up_EE` runs (`up_05` s3, `up_07` s3, `up_09` s3), 6 of 24 earlier ff3.x runs, 0 of 2 ff2.1
+  runs. ff2.1's failing 10-23 run lost TM4 in its release with no flip (last tenth 0.42); its flips came in the REMD,
+  133 of 166 unwound walkers, 2 back. The trap acts in the REMD, so ff3.3's walker counts await finished blocks.
 
 ## 2. The hybrid model: what each side supplies
 

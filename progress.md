@@ -1972,3 +1972,24 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   panel `uc_ff21` 50326829, BBA / BBL arms 50326830-31. Watch: cron `c63c3aa6` and the poller `u3c_event_watch.sh`;
   the ff3x_u3p watch excludes these jobs. One epoch's tests take about 48 G of /project (464 G free, 89% of inodes).
   Files: plan.md Phase 49 item 5, remote_jobs.md, `checks/ff3x_u3c_20261130/`, `scratchpad/sc_core_20261130/`.
+* **11-30 12:30, the all-residue Ramachandran PDF updated to ff3.3 `up_09`** (user: "get the latest ff3.3 training ff
+  and update ~/Downloads/rama_all_ff21_ff31.pdf"). `up_09` is ff3x_u3p's last checkpoint (epoch 9 averaged, staged as
+  `ff_3.3_up_09`; its `rama.dat` md5 23625006 = `rama_round_10.dat`), copied with the run's training record
+  (`ff33_training_record_remote.py`) to `scratchpad/ff33_up_09/`. Written as `~/Downloads/rama_all_ff21_ff33.pdf` in the old
+  layout, panels titled "GLY ff2.1" (user); the ff3.1 PDF stays under its name, its scripts as `*.bak_ff31_20261026`. Pooled map as before: X|right|ALL plus the mean change of
+  rama_basin.py's 39 pool maps; every one of the 840 maps is NDRD plus the last checkpoint's offsets to 1.5e-6, up to
+  the one common shift the renormalisation takes (the six basins partition the grid). Same 456 proteins, 46 held out
+  and native sites as ff3.1's record; in mode 'graded' every depth trains, so page 2 has no hollow bars. ff3.3 barely
+  moves the pooled maps: at most 1.6% of probability changes basin (LEU; ff3.1 had GLY 10.0%), alpha_R shallower by up
+  to 0.073 (LEU, GLU 0.058, ALA 0.047), glycine's alpha_L shallower by 0.041 (the log's GLY|X alpha_L +0.040), beta and
+  PII within 0.006. Files: `scratchpad/rama_all_pooled_maps.py`, `scratchpad/plot_rama_all_pooled.py`.
+* **11-30 13:20-14:00, the context split of ff2.1's Rama error (plan.md Phase 50; user: "run the test you
+  proposed").** On ff3x_u3p's relaxation visit (ff2.1 on Upside 3, 456 proteins), each residue's map-gradient share
+  split by native basin, minus the other types' in the same basin; rule fixed first. It fails for glycine alpha_L:
+  glycine's own excess is positive in every context (+0.038 pooled, held-out the same signs), and 1.15's opposite raw
+  signs are every residue's loss of its native basin in the free replicas, which cancels three quarters of glycine's
+  pull (+0.0105 raw). Also read for the user: TM4 test 4 interim and the 28 releases of up_03-up_09 (`up_09` s2 / s3
+  unwind at release, 0.47 / 0.41), the parameter distance of up_03 and up_08 from ff2.1 (side chains 1.8% / 4.1%; the
+  prior-held groups about 0.01 apart). Files: findings.md 1.49, 1.52; plan.md Phase 50;
+  `checks/rama_context_20261130/`, `checks/ff3x_u3p_20261126/tm4_interim_20261130/`,
+  `scratchpad/rama_context_20261130/`, `scratchpad/ff33_up_0{3,8,9}/`.

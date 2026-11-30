@@ -4021,6 +4021,57 @@ Decisions:
      below 150 G). The ff3x_u3p watch (session `rama-map-jctc-paper`) was asked to leave `ff3sel_uc_*`, `uc_*` out.
    - [ ] e. Each `uc_EE`'s four tests read, against `uc_ff21` and ff2.1's core arms; the adoption rule as `up_09`'s.
 
+### Phase 50 - does ff2.1's Rama error cancel across native contexts? (STARTED 2026-11-30, user)
+
+User 11-30: "run the test you proposed", for the claim that NDRD carries fold selection a context-free map cannot
+train out (findings 1.9, 1.15-1.16). ff3x_u3p's map step found nothing on held-out proteins (findings 1.49), which
+the claim explains only if the map's error has opposite signs in different native contexts and cancels in each
+map's gradient. Read-only; files in `/project/trsosnic/yinhan/checks/rama_context_20261130/`.
+
+**Data.** ff3x_u3p's relaxation visit: ff2.1's five files and NDRD's map on Upside 3, all 456 proteins, each
+residue's `depth_nse_gap` (its share of the map update's data gradient, both map slots) and its native-restrained
+and free basin populations.
+
+**Measure.** A residue's native context is its basin in the native structure (its own dihedrals, weight > 0.5), so the
+label does not share the restrained replica's noise with the gap; 1.15's restrained-population label is a check. For each
+residue type X and basin b: the gradient the trainer sees on X's maps (its residues' gaps summed over both slots),
+and its parts by context. Free replicas fray every helix and move every extended residue, so a raw context split
+has opposite signs for every type. The map-specific part is X's mean gap in context k minus the other types' mean
+gap in k; its pooled sum S and its summed magnitude M (memory `stratify-basin-gaps-by-native-state`). Bootstrap over
+proteins, training (410) and held-out (46) apart; glycine's alpha_R context also on helix-interior sites.
+
+**Rule, fixed before data.** The claim's mechanism holds for (X, b) if two contexts' specific parts have opposite
+signs with 95% intervals excluding 0 on the training proteins, the held-out proteins agree in sign, and |S| < M/2.
+It fails for glycine alpha_L, the claim's case, if no such pair exists.
+
+1. [x] Script `rama_context.py`: its per-type sums equal the trainer's own scatter (9e-16 over the 456 proteins).
+2. [x] Run 11-30 (18 s on the login node, 100 MB). **The mechanism fails for glycine alpha_L** (findings 1.52): its
+   specific part is positive in every context, training and held-out, |S|/M 1.00. The raw opposite signs of 1.15 are
+   the free replicas' generic loss of native basins: glycine's raw pull +0.0105 is its own +0.0382 plus a generic
+   -0.0276. 4 of 84 other pairs pass, all small. Next, the user's: the selection claim's absolute test needs a
+   selection-free glycine reference (the TM4 swap with four ff2.1 seeds, Phase 43 step 4(b), or all-atom maps).
+
+### Phase 51 - which trained group carries ff3.3's test 1 gain? (STARTED 2026-11-30, user)
+
+User 11-30, on whether ff3.3's gain is the Upside 3 rewrite: "yes. let's run the cheap runs first". The engine alone is
+accuracy-neutral (released ff2.1 0.679 on Upside 3 against 0.681 on Upside 2, p 0.51; Phase 42 item 7), so the
++0.028 TM of `up_03` over ff2.1 is in its trained files. Files in `/project/trsosnic/yinhan/checks/swap_u3p_20261130/`.
+
+**Design.** Six force fields, each ff2.1's six files (`ff3_selection/params/u3_ff21`, the test 1 reference's own)
+with one of `up_03`'s in place: `sw03_sc` (sidechain.h5), `sw03_env` (environment.h5), `sw03_hb` (hbond.h5),
+`sw03_sheet`, `sw03_bbenv` (bb_env.dat), `sw03_rama` (rama.dat). Each runs test 1's 44-domain panel
+(`panel_u3.sbatch`, dt 0.015, 4 seeds, Upside 3 libupside.so 51fabcb2 as `u3_ff21` and `up_03`) and is read against
+`u3_ff21` (`read_t1.sbatch`, afterok). `up_03` because the gain is whole there (+0.028) with the least change from
+ff2.1 (findings 1.49). About 49 min on 28 CPUs and 11 G a panel, 66 G in all (358 G free at 14:20).
+
+**Reading.** A group carries the gain if its swap alone moves mean TM by a resolved amount toward `up_03`'s +0.028;
+the six swaps' sum against +0.028 says whether the groups add or interact. Interactions would need the reverse
+swaps (`up_03` with one ff2.1 file), not run yet.
+
+1. [x] Staged and submitted 14:14 11-30 (`stage_submit.sh`, `stage.log`, `submitted.log`): panels 50327369-79 (odd),
+   reads 50327370-80 (even, afterok); `--test-only` start 21:32. Jobs in remote_jobs.md.
+2. [ ] Read the six test 1 files; report.
+
 ## Known Errors / Blockers
 
 * **Pending job, not started (user 11-25):** a JCTC article on the Rama map story, released with Upside 3 once
