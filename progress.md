@@ -1972,6 +1972,15 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   panel `uc_ff21` 50326829, BBA / BBL arms 50326830-31. Watch: cron `c63c3aa6` and the poller `u3c_event_watch.sh`;
   the ff3x_u3p watch excludes these jobs. One epoch's tests take about 48 G of /project (464 G free, 89% of inodes).
   Files: plan.md Phase 49 item 5, remote_jobs.md, `checks/ff3x_u3c_20261130/`, `scratchpad/sc_core_20261130/`.
+* **11-30 12:00-12:40, GPU trainer (plan.md Phase 48 item 12 closed).** The multi-job step passes (64261300: 2 beagle3
+  components x 3 A100s, started past the 4-GPU cap; 6 groups, each worker 1 GPU and 8 CPUs on its component's node, all
+  12 visits rc 0, the deadline and the successor's `--test-only` parse). D3 closed with all ten replicates (3 CPU, 7
+  GPU: 31 quantities p 0.036-1.0, KE/1.5kT 1.0058-1.0070); the new replicate's 3F5R has a 1,555 E_up line, so 3F5R
+  tears in 4 of 19 GPU visits against 2 of 15 CPU (Fisher p 0.67; `d3_tears.py`). Timing: 2 proteins a GPU ran 34-36 min
+  against 44-45 at 4, so a step on 32 A100s is about 36 min, not 24 (findings 1.51). `training/{ConDiv.py,
+  train_chain.sbatch,README.md}` synced into the GPU training tree (engine and `env.sh` unchanged). `/project/trsosnic`
+  is over its soft quota (another session's note); a GPU step holds about 85 G while it runs. Files: plan.md items 8 and
+  12, findings.md 1.51, training/README.md, remote_jobs.md, `scratchpad/gpu_trainer_20261130/d3_tears.py`.
 * **11-30 12:30, the all-residue Ramachandran PDF updated to ff3.3 `up_09`** (user: "get the latest ff3.3 training ff
   and update ~/Downloads/rama_all_ff21_ff31.pdf"). `up_09` is ff3x_u3p's last checkpoint (epoch 9 averaged, staged as
   `ff_3.3_up_09`; its `rama.dat` md5 23625006 = `rama_round_10.dat`), copied with the run's training record
@@ -1993,6 +2002,26 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   prior-held groups about 0.01 apart). Files: findings.md 1.49, 1.52; plan.md Phase 50;
   `checks/rama_context_20261130/`, `checks/ff3x_u3p_20261126/tm4_interim_20261130/`,
   `scratchpad/rama_context_20261130/`, `scratchpad/ff33_up_0{3,8,9}/`.
+* **11-30 13:40, GPU trainer D4 first GPU arm.** `gpu_c` (64257808, 4 A100s) took ff3x_u3p's first step in 97 min, no
+  tear, KE/1.5kT 1.0049; its gradient and update cosines with the CPU arms (0.95 / 0.90, 0.51 / 0.33) bracket the CPU
+  pair's (0.90, 0.42). The untrained `bbenvc` gradient flips sign, within its noise (z 1.7; D3 signed bias p 0.66).
+  The 97 min confirms the fixed-plus-load timing line (predicted 93), so a 4-A100 step is 97 min, not 3 h (findings
+  1.51; README and plan items 9, 10, 12 updated). D4's rule waits for `gpu_d` (est. 00:06 12-01).
+* **11-30 14:55, quota alarm (another session: `/project/trsosnic` 203 G from its hard limit).** D5 64261122 had
+  failed at start (14:39, 1 s): `set -eo pipefail` stopped `d5_gpu.sbatch` at an `ls` of a glob with no match. Fixed
+  with a bash array (tested with none and two checkpoints, Mac and midway3), not resubmitted. midway3 D4 arms held;
+  `gpu_d` (87 G) left to finish about 15:15. `train_chain.sbatch` uses `find`, which does not fail on no match.
+* **11-30 15:25, D4 closed (plan.md item 9).** `gpu_d` matched `gpu_c` (97 min, no tear). Update cosines GPU-CPU
+  0.33-0.62 against CPU-CPU 0.42 and GPU-GPU 0.14; gradients 0.90-0.95 against 0.90 and 0.93: pass. A post-hoc signed
+  test leans GPU-ward in D4's NSE `bbenve` and `dhb` (p 0.03, 0.02; not below the 9-field cut), absent in D3; left open
+  for more arms (when the disk allows) and D5. `gpu_d`'s 87 G released; no GPU-trainer job runs.
+* **11-30 15:40-15:43, ff3x_u3p's checkpoint tests: up_03 passes all four; /project freed (user's choice 15:39).**
+  `up_06` fails tests 2-3 (13:04: BBA 0.624 vs 0.755, BBL last half 0.114 vs 0.279); BBA has fallen at every
+  checkpoint after `up_03`. `up_03`'s four TM4 blocks COMPLETED 15:13-15:25 and read 0.714 / 0.711 (bar 0.645), so
+  `up_03` passes tests 1-4 and its test 1 beats ff2.1 (findings 1.49, plan.md Phase 44). The `/project` fileset was
+  3.635 T over its 3.488 T soft quota (the probe read only `/beagle3`'s quota; findings 10.39 amended, probe fixed);
+  deleted: `up_06`'s cancelled TM4 runs, the read panels' trajectories (`up_04`-`up_08`, `u3_start`), the read TM4
+  runs' 47 hot replicas each; now 3.408 T (`checks/ff3x_u3p_20261126/pruned/README.md`).
 * **11-30 15:50-16:35, MacBook and midway2: ff3.4's design (plan.md Phase 52; user: a weaker Rama prior, glycine's
   alpha_R / alpha_L free, thin cells tight, merged with the tear fix, named ff3.4; "do not train from here").** Held
   ff3x_u3c's gate 50326808 (its relaxation finished 15:59) and told the tear-fix session, which acknowledged. Measured:
@@ -2014,4 +2043,33 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   (6bd8fa2f) and set_priors.py (732395cd) without the shared-offset wording, rechecked (`check_trainer_uniform.txt`, all
   pass); ff34 re-seeded (`seed_ff34.py`), set_priors.py rerun, chain released 17:04. Files: ff34.md (rewritten),
   training/{rama_basin.py,set_priors.py}, findings.md 1.53 and 10.85, plan.md Phase 52, remote_jobs.md.
-
+* **11-30 17:00-17:05, GPU trainer's remaining tests submitted (user: "run the remaining tests you need").** With
+  `/project` at 3.322 T (166 G under its soft quota): D5 resubmitted on beagle3 (start est. 02:12 12-01), its script
+  now sampling each device process's memory every 30 s for item 7 (sampler tested on midway3 with a stub
+  `nvidia-smi`). The D4 lean gets five new arms, its rule fixed first in plan.md item 9: D5's first step, two A100
+  arms chained after D5 (the V100 pair cancelled, as it could not start before 12-02), two CPU arms chained on
+  midway2 (new sandboxes equal to `cpu_a`'s but for paths). `d4_signed.py` (scratchpad and check dir) is the saved
+  test; on the first four arms it gives the recorded sums. One step at a time per cluster, about 85 G each.
+* **11-30 17:10-17:25, D5's second part prepared (plan.md item 10).** `d5_remd.py` / `.sbatch` (V3's runner on the
+  two training trees, one config a protein built once and copied to every arm) and `d5_remd_analyse.py` (V3's two
+  analyses, imported with this run's path); tested on the midway2 login node at a stand-in force field: configs,
+  200 tu ladders, resume, both analyses; both arm types pass `sbatch --test-only`. `v1_gpu.sbatch` takes its parameter
+  directory as an argument. Found: the CPU build accepts `--gpu` and runs the device engine's host backend, slowly;
+  each arm's log names its tree and binary.
+* **11-30 19:25, D5 running; `cpu_c` below ff3.4.** D5 64271783 started 18:09 on beagle3-0003 (step 0, 87 G); its
+  memory sampler works, peaks 12.1-14.0 GiB against the packing model's 17.8-19.0 GiB. At the user's word to the ff3.4
+  session, `cpu_c` is at nice 500, so both D4 CPU arms start after ff3.4's first link (est. 07:10 12-02); that
+  overlap puts `/project` about 6 G over its soft quota, under the hard one (recorded in `remote_jobs.md`).
+* **11-30 19:54, D5 step 0 done.** 5,867 s (D4's GPU arms 5,796-5,811 s). No tear (ladder max 613.8 E_up against the
+  1,000 rule), KE/1.5kT 0.992-1.017, memory 0.68-0.75 of the prediction. Logged data-term norms and median RMSD lie
+  in the range of ff3x_u3p's step 0 and D4's four arms, except enve 11.6 (12.2-16.3), hb 78.1 (44.2-75.9) and median
+  RMSD 1.69 / 2.74 (1.70-1.82 / 2.75-2.98), each just outside. With five references, a sixth run falls outside their
+  range a third of the time, so this decides nothing; the end-of-D5 rule judges. New `d5_steps.py` (tears, KE,
+  memory per step) runs in the watcher.
+* **12-01 07:48-08:05, D5 done; its second part launched.** D5 64271783: 8 steps in 13 h 38 min, no tear (maxima
+  614-834 E_up), KE/1.5kT 0.992-1.017, device memory 0.64-0.84 of the model's prediction (item 7 passes). Against
+  ff3x_u3p's epoch 0 (`d5_compare.py`): the fixed rule cannot decide past step 0, since Adam's first step is plus or
+  minus the learning rate and every run agrees on the signs (D4's spread 1e-8). The bb env scale tracks within 0.0019;
+  hb2 drifts +0.015 and the sheet mean +0.014. One run per engine cannot separate bias from drift (plan.md item 10).
+  Node parity at D5's averaged force field passes (85 configs, 0 failed). REMD: configs built, 3 GPU and 12 CPU arms
+  submitted. Watcher fix: the Bash tool's shell is zsh, which does not split an unquoted `$s` into words.

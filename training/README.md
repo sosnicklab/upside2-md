@@ -87,9 +87,9 @@ so `slurm.args` there repeats one node's flags up to eight times, joined by ` : 
 ```
 
 (one line in the file). The driver gives a group to every component's tasks (`gpu_slots`), so a 57-protein step takes
-about 24 min on 32 A100s against about 3 h on one job's 4 (findings.md 1.51). The components must share one GPU type,
-because the groups are packed for the batch node's GPUs, and they start together, so a link waits for that many free
-nodes.
+about 36 min on 32 A100s, near a CPU step, against 97 min on one job's 4 (findings.md 1.51). The components must share
+one GPU type, because the groups are packed for the batch node's GPUs, and they start together, so a link waits for that
+many free nodes.
 
 **Each epoch's force field** is `run_output/epoch_EE_minibatch_07/averaged/`. It holds the five files and `rama.dat`,
 the mean of the parameters after each of the epoch's steps, with the epoch's depth round applied.

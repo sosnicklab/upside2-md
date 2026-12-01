@@ -2991,10 +2991,14 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
 * **`up_05`: test 2 holds, test 3 fails on both windows** (23:34 11-29). BBA folded 0.646 against 0.755 (SE 0.059;
   last half 0.649 / 0.798, SE 0.089, holds). BBL TM > 0.5 0.146 against 0.257 (+0.111, SE 0.028), last half 0.145
   against 0.279 (+0.134, SE 0.037); mean TM 0.404 against 0.460.
-* **Tests 2-3 over `up_00`-`up_05`**: BBA folded 0.758, 0.682, 0.784, 0.741, 0.681, 0.646 (ff2.1 0.755); BBL TM > 0.5
-  0.205, 0.179, 0.177, 0.365, 0.249, 0.146 (ff2.1 0.257). Only `up_03` holds both cleanly, `up_04` on thin margins;
-  `up_00`, `up_02`, `up_05` fail BBL, `up_01` BBA; none unfolds as ff3x_u3r's did. BBA has fallen at each of the
-  last four checkpoints (0.784 to 0.646) while test 1 held at +0.028 to +0.032; each step is within one arm's
+* **`up_06`: tests 2 and 3 fail** (13:04 11-30). BBA folded 0.624 against 0.755 (+0.131, SE 0.028; last half 0.658 /
+  0.798, +0.140, SE 0.061), the first BBA failure on the full window; RMSD median 2.80 A against 2.67. BBL TM > 0.5
+  0.193 against 0.257 holds on the full window (SE 0.069), but its blocks fall 0.385, 0.162, 0.154, 0.073 and the last
+  half fails (0.114 / 0.279, +0.166, SE 0.033); mean TM 0.421 against 0.460.
+* **Tests 2-3 over `up_00`-`up_06`**: BBA folded 0.758, 0.682, 0.784, 0.741, 0.681, 0.646, 0.624 (ff2.1 0.755); BBL
+  TM > 0.5 0.205, 0.179, 0.177, 0.365, 0.249, 0.146, 0.193 (ff2.1 0.257). Only `up_03` holds both cleanly, `up_04` on
+  thin margins; `up_00`, `up_02`, `up_05` fail BBL, `up_01` BBA, `up_06` both; none unfolds as ff3x_u3r's did. BBA has
+  fallen at each of the last five checkpoints (0.784 to 0.624) while test 1 held at +0.028 to +0.032; each step is within one arm's
   noise (blocks within an arm swing 0.1-0.3, 10.79; BBL moved 0.19 between adjacent checkpoints while test 1 moved
   0.007), so one arm per checkpoint ranks them only roughly, and every checkpoint is read against the same single
   ff2.1 trajectory, whose last half (0.279 BBL) holds its two highest blocks (0.290, 0.269).
@@ -3031,6 +3035,14 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
   carries to held-out proteins. For glycine it sees only a quarter of its own alpha_L excess, the rest offset by every
   residue's generic loss of its native basin (1.52), and 3.16 places TM4's opening in the H-bonds, with a flipped
   glycine only keeping it open.
+* **`up_03` passes test 4, so it passes all four tests** (15:43 11-30; `checks/ff3x_u3p_20261126/tm4_up_03_sS.txt`,
+  each seed's full 35.3 h block 1, 209-214 frames, t 0-2130, KE/1.5kT 1.003-1.005). TM4 DSSP alpha mean / last
+  quarter: s1 0.729 / 0.737, s2 0.710 / 0.731, s3 0.714 / 0.675, s4 0.701 / 0.700; mean of four **0.714 / 0.711**
+  against the 0.645 bar (ff2.1 0.880). The full blocks read lower than the interim reads of `up_00`-`up_02`
+  (0.76-0.82 over t 0-990) and the seeds sit closer (0.70-0.73). With test 1 (+0.028 [+0.015, +0.043], Ca-RMSD
+  -0.297 [-0.497, -0.131] A) `up_03` meets the bar set for adopting `up_09` directly. **`up_04` passes test 4 too** (16:34): seeds
+  0.608 / 0.592, 0.916 / 0.923, 0.772 / 0.796, 0.569 / 0.514, mean of four 0.716 / 0.706, the seeds spread 0.51-0.92 (10.79's
+  one-draw limit); with its thin tests 2-3 it is the second checkpoint to pass all four. `up_06`'s interim (cancelled at the user's word 15:40, t 0-990): 0.779 / 0.737.
 
 ### 1.50 Enlarging the training and test sets: what the sources say, and the pools (2026-11-29; plan.md Phase 45)
 
@@ -3145,14 +3157,16 @@ residues, each engine log's "finished in" line:
   which the restrained replica's extra node and the SARW's zeroed tables break. Device memory grows as systems x
   (longest length)^2 (about 20 GB for 88 systems of 169-242 residues), so a V100's 16 GB holds about one ladder of a
   500-residue protein.
-* **Training wall on GPUs (11-30, measured in D3, modelled for a step).** In D3's visits (4 proteins, 52 systems a GPU)
-  an A100 did 1.5 broadwl nodes' work (groups 45-46 min) and a V100 1.24 (54-56 min), against 2.0 and 1.4-1.5 at 90
-  systems. Packed by `gpu_groups` at that rate (1.53 s per unit of n^1.31 on an A100, 1.85 on a V100), a 57-protein
-  step of the 456 set takes about 3 h on beagle3's 4 A100s, the most one job gets, 57 min on midway3's 16 V100s, and
-  24 min on 32 A100s; ff3x_u3p's CPU steps took a median 36 min on 798 cores (80 steps in 68 h with queue gaps). So with
-  one job a step, GPU training spends about a third of the CPU's SU (about 13,000 against 42,000 for relaxation plus
-  80 steps, if beagle3 bills as midway3 `gpu`) but takes 3 to 5 times as long on beagle3. D4's 4-A100 step measures
-  the rate at 14 proteins a GPU.
+* **Training wall on GPUs (11-30, measured in D3, a two-component job and D4's 4-A100 step).** An A100's visit time is a
+  fixed part plus a part in proportion to its load: through 2, 4 and 14 proteins a GPU (26, 52 and 182 systems; device
+  processes 34-36, 44-45 min, and a 57-protein step of 97 min) it is 26 min plus 0.6 s per unit of n^1.31 (a line
+  through the first two predicted 93 min for the third). So a GPU-hour does more work the more systems it holds: a step
+  of the 456 set takes 97 min on one job's 4 A100s (6.4 GPU-hours), about 45 min on 16 (12) and 36 min on 32 (19; 8
+  components of one heterogeneous job, which beagle3's QOS accepts, each component counting as a job). midway3's 16
+  V100s take about 57 min (a V100 did 1.24 broadwl nodes' work at 52 systems, an A100 1.5). ff3x_u3p's CPU steps took a
+  median 36 min on 798 cores (80 steps in 68 h with queue gaps). A retrain (relaxation plus 80 steps, about 88 steps'
+  visits) is then about 6 days of wall on 4 A100s a step against about 2.2 days on 32, and the 4-GPU form uses a third
+  of the GPU-hours; the SU depend on beagle3's posted rate (D6).
 
 **A crop's neighbourhood is most of its protein.** Over 20 natives of 151-394 residues (`scratchpad/large_protein_20261019/
 code_audit/natives/`), the median share of residues whose CA lies within R of an 80-residue contiguous crop's CAs:
@@ -4491,6 +4505,15 @@ ordinary energy (-330.6), KE x140 a round later, on the CPU engine as on the GPU
   chains can still pass through each other at about kT, which a binding core prior or Phase 36's all-atom tables would
   address. `up_09` was trained on the singular engine, so the release candidate is the retrain `ff3x_u3c` (plan.md
   Phase 49).
+* **The fix's own effect on ff2.1's folding is below the panel's resolution** (11-30, `checks/ff3x_u3c_20261130/read_t1_u3_ff21.txt`). ff2.1's 44-domain panel on the old engine (`u3_ff21`) against the fixed one (`uc_ff21`, the
+  same files, seeds and tree but for A242): mean TM 0.676 against 0.681, -0.006 [-0.015, +0.003], p 0.45; TM > 0.5
+  0.874 against 0.891; Ca-RMSD +0.08 [-0.03, +0.21] A, p 0.6; 24 of 44 domains lower. Neither panel has a status
+  line over 1,000 E_up. So the tears, not the panel's accuracy, are what the fix changes here; the uc_EE tests still
+  compare against `uc_ff21`, since the trajectories differ once a pair enters a core.
+* **ff2.1's relaxation visit on the fixed engine has no tear** (`ff3x_u3c`, 11:16-15:59 11-30): 456 of 456 visits, no
+  status line of the 13 exchanging systems over 1,000 E_up, KE/1.5kT 0.996-1.015; 2QSW, ff3x_u3p's one tear on the
+  old engine (7,384 E_up), peaks at 416.7, 3F5R at 438.4. One tear in 456 against none is not a rate difference by
+  itself (Fisher p 1.0); the fix's evidence is the reproducer and the bounded force (A242).
 
 ## 4. What the hybrid gets wrong, and what is still open
 
@@ -6772,7 +6795,11 @@ hour: after the 11-03 08:12 deletion `df -i` read 1,163,475 at once while `quota
 `mmlsquota -j beagle3-trsosnic --block-size auto beagle3_cap` gives the same for `/beagle3`** (the device name, not the
 mount; blocks 4.57 T against a 5 T soft quota and 5.5 T limit, files 670,195 against 1,268,000 and 1,394,800, at
 11:36 11-24), so the watch reads it every pass (`scratchpad/ff3x_watch.sh`); `df` reports free space against the 5.5 T
-limit, which overstates the room by the 0.5 T above the soft quota.
+limit, which overstates the room by the 0.5 T above the soft quota. **`mmlsquota -j project-trsosnic --block-size auto
+midway3_cap` gives `/project`'s from midway2** (soft quota 3.488 T, limit 3.837 T; files 1,035,800 and 1,139,380). The
+ff3x_u3p watch read it only for `/beagle3` and judged `/project` by `df` against a 200 G line, so it reported "343 G
+free" while the fileset was 71 G over its soft quota (3.559 T at 12:05 11-30, grace 7 days; found by another
+session): **every watch reads both filesets' soft quota with the grace left, and the alarm line is the soft quota.**
 **ENOSPC on `/beagle3` at file creation: the whole filesystem is out of inodes (11-21, 11-24).** Four jobs died on
 `OSError: [Errno 28] No space left on device`, each while creating a new file: three glpG preps in stage 7.0, 3.4-4.1 h
 in (`glpg_sw_x303_hbst` 23:53 11-21 at the stage 7.0 VTF; `glpg_ff33_ur_00` 11:03 11-24 at `logs/stage_7.0.log`;
