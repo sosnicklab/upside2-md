@@ -7812,6 +7812,18 @@ The full record is in `upside3.md` sections 4, 5 and 10 (reports in `scratchpad/
   `hbond_energy` at 1.5e-4 on g7b, falls to 6.9e-6.
 * **V3's distributions agree (11-02):** Q and Rg deciles per temperature, CPU against V100 over item 10's 40 arms,
   Bonferroni 1 per protein and force field and over 1754 comparisons.
+* **The decile test on Q is coarse where a quantile sits on a contact step (12-02, plan.md Phase 48 item 10).** Q
+  takes steps of 1/n_contacts, so a decile is one of a few values. D5's REMD at WWdomain T 0.956 put the 0.8 quantile
+  between the engines' CDFs at 3 of 47 contacts (0.790 +- 0.007 CPU, 0.806 +- 0.004 GPU): every ladder's decile landed
+  on 4 or 3 contacts by engine, and `v3_dist.py` scored p 0. A CDF difference of 0.016 is enough to do it. The fraction
+  of frames at or below each contact count, compared over ladders, measures such a case (`d5_remd_qcdf.py`).
+* **A ConDiv step's NSE contrast leans GPU-ward in the H-bond and bb env terms (12-02, plan.md Phase 48 item 9).** At
+  ff3x_u3p's start, minibatch 0 (57 proteins), 5 A100 runs against 4 CPU runs: the summed NSE contrast of `dhb` is
+  30.4 on the GPU and 16.0 on the CPU, of `hb` 66.7 and 40.4, of `bbenve` -190.6 and -159.2 (relabelling p 0.002,
+  0.006, 0.008 over all nine; the pre-registered confirmation on the five new arms p 0.020 for `dhb`). The DSE
+  contrasts agree. The shift is even over the four GPU groups and unrelated to chain length. Node parity holds per
+  frame, so the ensembles differ; the mechanism is unmeasured. D3's visits at `up_09` showed none on 12 of these
+  proteins.
 * **V2's energy drift agrees, and the model drifts (11-02, g7b):** 1ubq at T 0.85 without the thermostat after the
   start, 4 copies x 5000 tu, 16 CPU and 8 V100 seeds: Bonferroni 0.65 (ff2.1 with rotamer) and 1 (ff3.1). Both
   engines gain about 90 E_up of total energy per 1000 tu per copy, and KE/1.5kT averages 1.12-1.14 over the run, so

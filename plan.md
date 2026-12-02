@@ -3951,6 +3951,20 @@ atom count across the whole process.
    before 12-02) against `cpu_c`, `cpu_d` (new sandboxes, the same trainer copy and checkpoint), one-sided in the lean's
    direction for `bbenve` and `dhb`: the lean is confirmed if either p is below 0.025. One arm at a time on each cluster
    (a step holds 85 G). D5's 8 steps against ff3x_u3p's log show the trained `bbenve` scale beside it.
+   **The lean is CONFIRMED 08:12 12-02** (`d4_signed.txt`; `cpu_d` 50328496 ran 07:35-08:06, 1,861 s, 57 of 57
+   divergences; `gpu_a`, `gpu_b` no tear, KE/1.5kT mean 1.0050). On the new arms alone, `nse.dhb` +12.7 against a
+   null sd of 6.2, p 0.020; `nse.bbenve` -26.9 against 16.7, p 0.051. Beside, over all nine arms (two-sided): `dhb`
+   p 0.002, `hb` 0.006, `bbenve` 0.008; DSE fields none (p 0.38-0.41).
+   - Size (`d4_size.py`, `d4_size.txt`, deciding nothing): the GPU's summed NSE contrast is 30.4 for `dhb` against
+     the CPU's 16.0, 66.7 against 40.4 for `hb`, and -190.6 against -159.2 for `bbenve`. The DSE terms these steps
+     also carry are -99 to -106 (`dhb`) and 667 to 706 (`bbenve`).
+   - Where (same file): spread evenly over the four GPU groups (`dhb` +3.2 to +4.2 each), and not with chain length
+     (Spearman 0.04-0.15), so no group-packing effect or size trend shows.
+   - D3 at `up_09` found none on 12 of these proteins (p 0.57-0.73), so the lean may depend on the parameters. The
+     mechanism is not measured. Node parity passes per configuration (D2, D5), so the difference lies in the sampled
+     ensembles, not in a node's value at a frame.
+   - Consequence: one force field runs on both engines (node parity, D5's REMD means), but a GPU-trained step is not
+     yet shown to equal a CPU-trained one. Next direction is the user's.
 10. [ ] D5 epoch 0 (8 steps) on the GPU from ff3x_u3p's relaxed start (its `initial_checkpoint.pkl` and relaxation
     visits, sandboxed by `d4_sandbox.py make`), against ff3x_u3p's epoch-0 log; its averaged force field run on both
     engines (node parity, REMD Q/Rg). Revised 11-30 (user approved): the relaxation is not rerun, since D3 ran visits
@@ -3984,7 +3998,20 @@ atom count across the whole process.
     - With one run per engine, nothing here separates a GPU bias from run-to-run drift. That separation is D4's
       signed test (item 9) and the REMD below. A replicate 8-step epoch would measure the drift, if wanted (user).
     - Node parity **passed 12-01** (64302583, A100, 85 configs, 0 failed quantities).
-    - REMD submitted 08:00 12-01 (`remote_jobs.md`).
+    - REMD **ran 08:00 12-01 to 03:59 12-02**: CPU ladders 4.0-6.2 h, the three A100 jobs 19.1-20.0 h (4.6-5.6 tu/s,
+      V3's V100 speed).
+    - `mean` **passes** (`d5_remd_mean.txt`): Bonferroni 1, 1 and 0.25 per protein (proteinG, homeodomain,
+      WWdomain), 0.75 over all 171 comparisons. The largest difference is WWdomain's Rg at T 0.70, GPU 0.14 A lower
+      (-4.7 SE, p 0.0044). T_mid differs by at most 0.010 (proteinG, GPU lower, -1.8 SE).
+    - `dist` **fails as fixed**, on WWdomain alone (`d5_remd_dist.txt`; proteinG and homeodomain Bonferroni 1).
+      WWdomain's Q at T 0.956, decile 0.8, is constant within each engine and one native contact apart: 4 of 47 on
+      every CPU ladder, 3 on every GPU one, which `v3_dist.py` scores p 0 by design. Its 200 other comparisons have
+      p 0.0016 or more (Bonferroni 0.33).
+    - Measured, deciding nothing (`d5_remd_qcdf.py`, `d5_remd_qcdf.txt`): at that temperature the fraction of frames
+      at 3 contacts or fewer is 0.790 +- 0.007 on the CPU and 0.806 +- 0.004 on the GPU (sd over 4 ladders; Welch
+      p 0.009 as one comparison). The 0.8 quantile falls between the two, so each engine's decile lands on a different
+      contact count. At 0-5 contacts the GPU's fraction is the higher at every count, with p 0.009-0.87.
+    - Whether this decides is the user's call. The rule is not changed after the result.
 11. [ ] D6 beagle3 billing and QOS read and reported before any beagle3 training. Read 11-30: QOS `beagle3` 32 GPUs,
     256 CPUs, 8 nodes a user, 2-day wall; charged to pi-trsosnic; Slurm bills a job there as on midway3 `gpu`
     (`billing=4` for 1 GPU, 4 CPUs, 32 G on both). The posted SU rate is pending. D3 and D4 GPU arms added on

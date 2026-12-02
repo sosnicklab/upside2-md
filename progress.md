@@ -2073,3 +2073,14 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   hb2 drifts +0.015 and the sheet mean +0.014. One run per engine cannot separate bias from drift (plan.md item 10).
   Node parity at D5's averaged force field passes (85 configs, 0 failed). REMD: configs built, 3 GPU and 12 CPU arms
   submitted. Watcher fix: the Bash tool's shell is zsh, which does not split an unquoted `$s` into words.
+* **12-02 00:00-04:15, D4's GPU arms done; D5's REMD read.** D4 `gpu_a`, `gpu_b` COMPLETED 09:27 / 11:05 12-01, no
+  tear (maxima 626 / 613 E_up), KE/1.5kT mean 1.0050; `cpu_d` waits on the 100-node user cap (29 nodes; Slurm
+  estimate 11:16 12-02). D5's REMD: CPU arms 4.0-6.2 h, A100 arms 19-20 h. `mean` passes (Bonferroni 1, 1, 0.25;
+  0.75 over all). `dist` fails as fixed on WWdomain: Q at T 0.956, decile 0.8, is 4 of 47 contacts on every CPU ladder
+  and 3 on every GPU one (p 0 by design); new `d5_remd_qcdf.py` measures the CDF there, 0.790 against 0.806 (p 0.009
+  as one comparison). Left to the user; plan.md item 10, findings.md (V3 section). New watcher on `cpu_d`.
+* **12-02 08:12, D4's lean confirmed.** `cpu_d` ran 07:35-08:06 (57 of 57). `d4_signed.py` (rule of 11-30): on the
+  new arms `nse.dhb` p 0.020, below the 0.025 cut (`nse.bbenve` 0.051); over all nine arms `dhb`, `hb`, `bbenve`
+  p 0.002-0.008, DSE fields none. New `d4_size.py`: the GPU's summed NSE `dhb` contrast 30.4 against the CPU's 16.0,
+  even over the four GPU groups, no trend with length. Mechanism unmeasured; direction left to the user (plan.md
+  item 9, findings.md). No GPU trainer job is running.
