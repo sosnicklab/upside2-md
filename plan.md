@@ -4047,6 +4047,93 @@ atom count across the whole process.
     17d672a0's source, the reference D3-D5 validate) unchanged, and D4 and D5 run their sandboxes' own trainer copies.
     Phase 49's `bead_interaction.h` changes results, so a GPU tree for the fixed engine is a deliberate rebuild with its
     own regress record and V1 (another session's note, 11-30).
+13. [x] Find D4's lean (user 12-02: "continue debug to address the CPU and GPU difference"). Measure, do not assert;
+    every step on existing data or the Mac first, cluster jobs only where a GPU is needed.
+    - [x] Ruled out by reading the code: the host work of a round (frames, pivots with fresh forces, exchanges with
+      fresh energies, the anneal) is one code path for both engines; the device thermostat matches `apply` (same
+      keys, scales, skipped atoms); the device pair lists rebuild on displacement at every evaluation, so swaps and
+      pivots cannot leave them stale; BP restarts from the probabilities every evaluation; per-system seeds are a
+      hash of (seed, system). The two trees' `src` differ only in the GPU-trainer files, `py` and `parameters`
+      not at all, and both hold the pre-A242 `bead_interaction.h`; the analysis library's parameter derivatives
+      are in D2's regress (0 of 4,064 differ). Every arm ran its own seeds.
+    - [x] Where in the visit (`d4_status.py`, `d4_status.txt`, status lines over the second half): temperatures and
+      KE/1.5kT equal on every system. The GPU's free T0 replica holds 0.18 fewer H-bonds a frame (p 0.014), its
+      rungs 9-10 near the Tm more folded (rung 9: +1.3 H-bonds, Rg -0.81 A, potential -9.6, p 0.005-0.008); none
+      survives Bonferroni over the 52 tests (smallest 0.26).
+    - [x] Same start, same seed, one build, CPU engine against `--gpu` on the Mac's host backend (`lean_pair.py`;
+      dev17 home = the GPU tree's source): 2XF6's visit (13 systems) at the visit's schedule and at full temperature,
+      and group `gpu00` (14 proteins, 182 systems, D4's batch). Every system agrees to rounding at the first frames
+      (3e-6 to 7e-5 A) and parts smoothly by chaos, with no step at a thermostat, pivot, exchange or the anneal and
+      no protein or system apart. The device code is the CPU's method, at D4's scale too.
+    - [x] No index effect (`d4_size.txt`): a protein's lean does not follow its ladder's place in its device process
+      (Spearman p 0.25-0.73 for `bbenve`, `dhb`, `hb`). D3's status lines (`d3_status.txt`, 3 CPU and 7 GPU runs)
+      show none of D4's pattern (free T0 H-bonds +0.03, p 0.79; rung 9 -0.15, p 0.67).
+    - [x] The real GPU at D4's scale (64383300, beagle3 A100, 24.6 min, billing 8; `lean_gpu.sbatch`, work
+      `lean/gpu00/compare_*.txt`). D3 (no lean) differs from D4 and D5 (the lean) in three things at once: 4 proteins
+      a device process against 14-15, `up_09` against the start's parameters, native starts against relaxed frames;
+      V1 never exceeded 39 systems. So `gpu00`'s 182 systems were built as D4's first step built them (its trainer
+      copy, step files, Rama library and relaxed frames) and run by the GPU tree's build from one start and seed:
+      - `--gpu` twice at one seed, the visit's schedule, 400 tu (80 pivot and exchange rounds): **bitwise equal** in
+        all 297 frames and 182 systems. No race.
+      - CPU engine against `--gpu`: every protein within 8e-6 to 8e-5 A at the first frames, parting smoothly by
+        chaos as on the Mac (full temperature: 2.4e-2 A at 1 tu, the Mac's host backend 1.5e-2); the first exchange
+        decided differently is at the first exchange round (5.1 tu, cold trajectories 0.6 A and 5 E_up apart).
+      The device is the CPU's method on the A100 at D4's batch size; no per-step defect, index effect or race.
+    - Where this leaves the lean: no mechanism found. Its evidence is the one pre-registered test (`dhb` p 0.020,
+      `bbenve` 0.051 on the new arms); the nine-arm p of 0.002 includes the four arms the lean was found on. D3, D5's
+      REMD means and the status lines after correction show none. Not ruled out: a rare event (an edge case met once
+      in thousands of tu, which 30-400 tu would miss) or a false positive. A replication with more arms, its rule
+      fixed first, would decide between them; it costs allocation, so it is the user's call.
+    - **Decided 12-02 (user: "go with your recommendation")**: no replication now. The tear-fix retrain stays on
+      the CPU trainer (ff3.4, `upside3-train-core`, A242's `bead_interaction.h` `376df060`), and the GPU trainer is
+      not used for production. The replication (4 CPU and 4 GPU arms of D4's step 0, the same one-sided rule on the
+      new arms alone, cut 0.025; about 1,650 SU on midway2 plus four 4-A100 jobs) runs when the GPU trainer is
+      wanted for production, on a GPU tree rebuilt with A242 (item 12's note: its own regress record and V1).
+      D5's REMD decile (item 10) and the replicate epoch go with it. Recorded in Known Errors / Blockers.
+14. [x] Both signals again on the tear-fixed engine (user 12-02 12:2x: "yes. keep working on get it resolved"). Why
+    there: production runs on A242's engine (ff3.4 trains on it) and the old engine is retired, so what decides is
+    whether CPU and GPU agree on the fixed one. This does not decide whether the old engine's lean was real. Rules
+    fixed 12:25 12-02, before any job of this item runs. Check dir `/project/trsosnic/yinhan/checks/gpu_core_20261202/`
+    (copies of the old scripts, only tree, record and paths changed).
+    - [x] a. Tree `/project/trsosnic/yinhan/upside3-train-gpu-core`: `upside3-train-core`'s `src py parameters cmake
+      tests` (md5-equal to the Mac's; against `upside3-train-gpu` only `bead_interaction.h` differs, 376df060),
+      `upside3-train-gpu`'s `training/`, its `pyrt` and `.venv` linked (absolute paths inside); CUDA build `obj_g11` by
+      `build_gpu.sh`'s recipe, no `set_fast_math`. **Built 12:33 12-02**: upside `9a384f45`, libupside.so `3ab560c5`,
+      compilers, CUDA archs and flags as `obj_g10`.
+    - [x] b. Before any arm: regress of its CPU path on U1's 28 fixtures against `sc_core_20261130/rec_core.npz`
+      (ff3.4's engine 20850f77), pass at 0 of 4,064 differ; `device_v1.py` on an A100 on D2's 85 visit configs plus
+      3F5R's tear state (bead pairs inside the first knot, where A242 acts), pass at 0 failed. **Both passed 12:50**:
+      regress 0 of 4,064 differ (`compare_core_gpu_core.txt`); V1 86 configs, 0 failed (`v1_a100/`; tear state 408
+      quantities, worst 5.0e-6 against its rounding scale 6.9e-6).
+    - [x] c. R1, D4's step: 8 new sandboxes by `d4_sandbox.py make` (D4's trainer copy 5360c086, ff3x_u3p's seeded
+      checkpoint and relaxation frames), so only engine and seeds differ from D4; both engines on the new build (CPU
+      57 x 14 on broadwl with `--nice`, GPU 1 node of 4 A100s as D4), each engine's 4 arms one `afterok` chain, every
+      job starting only with 250 G free on `/project` (read by `df`, the distance to the hard limit, not the soft
+      quota). **Rule**: `d4_signed.signed` on the 8 new arms alone, one-sided in D4's direction (`nse.dhb` GPU higher,
+      `nse.bbenve` GPU lower); confirmed if either p < 0.025. Beside, deciding nothing: every field two-sided, update
+      cosines, status lines.
+      **Not confirmed (08:27 12-03, `r1_signed.txt`)**: `nse.dhb` -0.10 (null sd 4.64, p 0.51; D4 +12.7, p 0.020),
+      `nse.bbenve` -1.9 (sd 11.7, p 0.43; D4 -26.9). Arms 03:35-08:26 12-03, each DONE with 57 divergences, KE/1.5kT
+      0.993-1.015, peak status potential 714 E_up, no error line (`arm_health.sh`). Beside: no field two-sided below
+      0.17; update cosines across engines within the same-engine range (all-group gradient CPU-CPU mean 0.938, GPU-GPU
+      0.927, CPU-GPU 0.937; `r1_compare.txt`); status lines (`r1_status.py`, 52 tests) smallest p 0.014 (potential,
+      system 4), none past Bonferroni (0.001); the GPU's potential is higher in all 13 systems, by 0.15-4.6 E_up
+      (ladder systems exchange, so the 13 are not independent).
+    - [x] d. R2, WWdomain's REMD: D5's config (`d5_remd/input`, D5's averaged force field), `d5_remd.py`'s protocol;
+      4 CPU ladders (seeds 5-8, 14 cores) and one A100 job of 4 ladders (seed 102), all on the new build. **Rule**: per
+      ladder the fraction of frames at 3 native contacts or fewer at T 0.956; one-sided Welch, GPU higher; confirmed
+      if p < 0.05. Beside: `d5_remd_analyse.py` mean and dist.
+      **Not confirmed (08:37 12-03, `r2_qcdf.txt`)**: CPU 0.7948 +- 0.0104, GPU 0.7889 +- 0.0103 (sd over 4 ladders,
+      3,200 frames each), one-sided p 0.78 (D5: 0.790 against 0.806, p 0.0044); 0-5 contacts two-sided p 0.45-0.89.
+      Runs: CPU 17:25-18:11 12-02, the A100 job 08:35 12-03 (19.7 h), every replica KE/1.5kT 1.000-1.010, no error
+      line. Beside (`r2_analyse.py`, a copy of `d5_remd_analyse.py` on R2's runs): mean passes (smallest p 0.016 of 57,
+      Bonferroni 0.9; D5 0.0044, 0.25) and dist passes (smallest p 0.0025 of 204, Bonferroni 0.5), where D5's WWdomain
+      dist failed (p 0 to print precision of 201); `r2_mean.txt`, `r2_dist.txt`.
+    - **Outcome (read 08:38 12-03): neither confirmed.** On the tear-fixed engine CPU and GPU agree in both tests, so the
+      GPU trainer is cleared on these grounds; D6 (beagle3's SU rate) still comes before beagle3 production. Whether
+      the old engine's D4 lean and D5 decile were real stays undecided (the old engine is retired; no cause was found
+      on it, item 13). Cost: midway2 4 steps of 31 min at 57 x 14 and 4 ladders of 4 h; beagle3 4 steps of 97 min on 4
+      A100s and one 19.7 h A100 job.
 
 ### Phase 49 - the side-chain core singularity: fix the engine, retrain on the CPU (STARTED 2026-11-30, user)
 
@@ -4187,6 +4274,11 @@ implementation steps are in `ff34.md` (repo root).
 5. [ ] Each epoch's four tests read (`ff34.md` "Resume here"); the checkpoint and adoption rules as ff3.3's.
 
 ## Known Errors / Blockers
+
+* **The GPU trainer waits only on D6 for production** (Phase 48 items 11, 14). On the tear-fixed engine neither old
+  signal returned (item 14, 12-03: D4's NSE lean p 0.51 and 0.43, D5's WWdomain unfolded fraction p 0.78), so CPU and
+  GPU agree there; beagle3's posted SU rate (D6) is still unread. The old engine's lean and decile stay undecided.
+  Moving ff3.4's training to the GPU is the user's decision.
 
 * **Pending job, not started (user 11-25):** a JCTC article on the Rama map story, released with Upside 3 once
   the ff3.x training and its validation are done; start only when the user asks (memory `rama-map-jctc-paper`).

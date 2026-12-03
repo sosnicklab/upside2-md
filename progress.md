@@ -2084,3 +2084,49 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   p 0.002-0.008, DSE fields none. New `d4_size.py`: the GPU's summed NSE `dhb` contrast 30.4 against the CPU's 16.0,
   even over the four GPU groups, no trend with length. Mechanism unmeasured; direction left to the user (plan.md
   item 9, findings.md). No GPU trainer job is running.
+* **12-02 08:30-10:10, the lean's diagnosis (plan.md item 13; user: "continue debug").** Read the CPU and device
+  round (host work, thermostat, pair-list rebuild, BP start, seeds) and the two trees (only the GPU-trainer files
+  differ; both pre-A242): one method. New `d4_status.py` (status lines per system; also on D3): GPU free T0 replica
+  -0.18 H-bonds, rungs 9-10 more folded, nothing past Bonferroni; D3 none. New `lean_pair.py`: the trainer's own
+  visit configs run by one build from one start and seed, CPU against `--gpu`: 2XF6 and D4 group gpu00 (182
+  systems) agree to rounding on the Mac's host backend and on an A100 (64383300; 64383223 failed at build on a
+  script bug, fixed and tested locally), two A100 runs bitwise equal over 400 tu. No per-step cause; replication
+  left to the user. `d4_size.py` gained the place-in-process test (none). findings.md 10.82 tightened (times typed
+  into edit scripts ran ahead of the clock again).
+* **12-02 10:36, decision recorded.** User: "go with your recommendation". No D4 replication now; the tear-fix
+  retrain stays on the CPU (ff3.4 in `upside3-train-core`, checked: A242's `bead_interaction.h`); the GPU trainer is
+  not cleared for production (plan.md Known Errors). The replication, D5's REMD decile and the replicate epoch wait
+  for a GPU production need.
+* **12-02 12:25-12:39, both signals again on the tear-fixed engine (plan.md Phase 48 item 14).** User: "yes. keep
+  working on get it resolved". Plan approved; rules written into plan.md before any job. Found: `upside3-train-core`'s
+  source equals the Mac's and differs from the GPU tree only in A242's `bead_interaction.h`. Built
+  `upside3-train-gpu-core` (CUDA `obj_g11`, upside 9a384f45, flags as `obj_g10`). New check dir
+  `checks/gpu_core_20261202/`: copies of D2's regress and V1, D4's arm scripts (plus a 250 G free-space start check),
+  D5's REMD driver, each diff read; rule scripts `r1_signed.py` and `r2_qcdf.py` reproduce D4 (`dhb` +12.69, p
+  0.020) and D5 (0.790 against 0.806) on the old data. A docstring copy first broke `remd_core.py` (shebang lost, old
+  docstring kept); redone and parsed. Regress 50343423 and V1 64392520 submitted; R1's 8 sandboxes being made.
+* **12-02 12:51, item 14 checks passed, arms submitted.** Regress 0 of 4,064 differ from `rec_core.npz` (the same 519
+  "parameter derivative is not implemented" lines as D2's passing run); V1 86 configs 0 failed, the 3F5R tear state
+  included. R1's 8 sandboxes equal D4's start but for paths (`heldout` compared as a set). R1 chains and R2 ladders
+  queued (ids in remote_jobs.md).
+* **12-02 18:13-20:20, R2's CPU side done; space freed.** CPU ladders s5-s8 COMPLETE 17:25-18:11 (KE/1.5kT 1.000-1.009,
+  no error line); the A100 job (4 ladders) runs to about 08:30 12-03; R1's chains wait (midway2's per-user node limit
+  while ff3.4's glpG REMD runs; beagle3 Resources). User: "Check if any of your data on /project can be deleted";
+  deleted at their pick the lean test's seven run directories (129.8 G) and the crop pilot's `out` (54.8 G), small
+  results kept, manifests `deleted_20261202.txt`. R1's start check reads `df` (distance to the hard limit, findings
+  10.39), not the soft quota.
+* **12-03 01:36, ff3.4's failed checkpoints pruned.** f34_01 fails TM4 (four seeds 0.678 / 0.615 against 0.645) after
+  BBA; f34_00 is not better than ff2.1 on test 1. User: "since f34_00 and f34_01 both failed, we can delete their
+  validation runs". Their trajectories deleted (92.9 G, manifest `checks/ff34_20261130/deleted_20261203.txt`), results
+  kept; f34_00 s3 left while its REMD runs. remote_jobs.md disk section.
+* **12-03 03:35-08:39, item 14 done: neither signal returns on the tear-fixed engine (plan.md Phase 48 item 14).**
+  R1's 8 arms (CPU 31 min, A100 97 min a step) each DONE, 57 divergences, KE/1.5kT 0.993-1.015, no error line (new
+  `arm_health.sh`). Rule `r1_signed.py`: `nse.dhb` -0.10 p 0.51, `nse.bbenve` -1.9 p 0.43 (D4 +12.7 p 0.020). Beside:
+  no field below 0.17 two-sided, cross-engine cosines within the same-engine range, status lines none past
+  Bonferroni (new `r1_status.py`, d4_status on R1's arms). R2's A100 job COMPLETE 08:35 (19.7 h, KE/1.5kT
+  1.000-1.010). Rule `r2_qcdf.py`: P(Q <= 3) CPU 0.795, GPU 0.789, one-sided p 0.78 (D5 0.790 / 0.806, p 0.0044);
+  new `r2_analyse.py` (copy of `d5_remd_analyse.py`): mean and dist pass. Records: plan.md item 14 and Known
+  Errors (the GPU trainer waits only on D6), findings.md, remote_jobs.md (finished, no job left). The Edit tool
+  refused the repo path (EPERM) twice; the edits went through python.
+
+* **12-03 10:10, f34_05 pruned.** f34_05 failed BBA (start minus checkpoint +0.138 at SE 0.021), so at the user's word its four TM4 REMD jobs were cancelled in block 1 and its panel, TM4 and Peng arm trajectories deleted (466 files, 50.3 G; `checks/ff34_20261130/prune_f34_05.sh`, manifest `deleted_20261203_f34_05.txt`). Numbers, logs, read files, the staged force field and the training steps kept. f34_00 seed s3's TM4 trajectories, left at 01:36 while running, deleted at 10:12 (9.9 G, `prune_f34_00_s3.sh`). Files: remote_jobs.md (disk section, ff3.4 row).

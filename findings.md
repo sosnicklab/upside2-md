@@ -7524,7 +7524,10 @@ Self-caught, recurring (11-26 and twice 11-27). I stamped `WATCH_STATUS.md`'s "L
 "Newest" with a rounded time ahead of the clock (10:30 at 10:25; 11:17 and 11:20 at 11:16). The next pass takes its
 SINCE from that line, so a time in the future makes the probe's `sacct -S` fail and drops every job that ended in
 between from "left the queue". **Read `date` in the same command that writes the record and use that minute; never
-round up.**
+round up.** Recurred 12-01 and four times 12-02 (08:20 at 08:15, 09:40 at 09:38, 09:50 at 09:40, 04:40 at 04:13),
+each time a time typed into an edit script, and twice the new entry repeated the old entry's own time prefix
+("07:20: 07:20:"). **An edit script stamps the time itself (`time.strftime('%H:%M')`), and the old entry is kept from
+its own prefix on, never prefixed again.**
 
 ### 10.83 Keep the training running while its checkpoints are tested (2026-11-27)
 
@@ -7821,9 +7824,23 @@ The full record is in `upside3.md` sections 4, 5 and 10 (reports in `scratchpad/
   ff3x_u3p's start, minibatch 0 (57 proteins), 5 A100 runs against 4 CPU runs: the summed NSE contrast of `dhb` is
   30.4 on the GPU and 16.0 on the CPU, of `hb` 66.7 and 40.4, of `bbenve` -190.6 and -159.2 (relabelling p 0.002,
   0.006, 0.008 over all nine; the pre-registered confirmation on the five new arms p 0.020 for `dhb`). The DSE
-  contrasts agree. The shift is even over the four GPU groups and unrelated to chain length. Node parity holds per
-  frame, so the ensembles differ; the mechanism is unmeasured. D3's visits at `up_09` showed none on 12 of these
-  proteins.
+  contrasts agree. The shift is even over the four GPU groups and unrelated to chain length or a ladder's place in
+  its device process. D3's visits at `up_09` showed none on 12 of these proteins.
+* **The device integrates a ConDiv visit as the CPU does, at D4's scale, and deterministically (12-02, plan.md Phase 48
+  item 13).** One build, one start and seed, the visit's own configs and flags (`lean_pair.py`): CPU engine against
+  `--gpu`, 2XF6's ladder and D4 group gpu00's 182 systems, on the Mac's host backend and on an A100, agree to 3e-6 to
+  8e-5 A at the first frames and part only by chaos (about an e-fold per 0.4 tu), with no step at a thermostat, pivot,
+  exchange or the anneal; two A100 runs at one seed are bitwise equal over 400 tu. Read in the code beside it: the
+  round's host work is one path, and the thermostat, pair-list rebuild, BP start and per-system seeds match. So D4's
+  lean has no per-step cause; a rare edge case or a false positive remain, and only more arms decide.
+* **On the tear-fixed engine neither signal returns (12-03, plan.md Phase 48 item 14).** A CUDA build of ff3.4's exact
+  source (A242 included; `upside3-train-gpu-core`, CPU path 0 of 4,064 arrays from ff3.4's engine, `device_v1.py` 0
+  failed of 86 configs with 3F5R's tear state) ran both tests again, rules fixed before the jobs. D4's step, 4 CPU and
+  4 A100 arms from D4's start: `nse.dhb` -0.10 (p 0.51, D4 +12.7), `nse.bbenve` -1.9 (p 0.43, D4 -26.9), no field
+  two-sided below 0.17, update cosines across engines within the same-engine range. WWdomain's REMD, 4 ladders each:
+  P(Q <= 3 contacts) at T 0.956 CPU 0.795 +- 0.010, GPU 0.789 +- 0.010 (p 0.78; D5 0.790 against 0.806), V3's mean
+  and dist pass (D5's dist failed). So the engines agree on the engine production uses. Whether A242 removed the old
+  engine's cause or the old signals were chance is not decided; nothing on the old engine was measured to tell.
 * **V2's energy drift agrees, and the model drifts (11-02, g7b):** 1ubq at T 0.85 without the thermostat after the
   start, 4 copies x 5000 tu, 16 CPU and 8 V100 seeds: Bonferroni 0.65 (ff2.1 with rotamer) and 1 (ff3.1). Both
   engines gain about 90 E_up of total energy per 1000 tu per copy, and KE/1.5kT averages 1.12-1.14 over the run, so
