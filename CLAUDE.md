@@ -195,6 +195,9 @@ its steps in order; its jobs are `remote_jobs.md` line 5.
 **"run the constrained DSE test":** a session asked to run it starts at `constrained_dse.md` "Resume here" and
 follows its steps in order; its jobs go into `remote_jobs.md`.
 
+**"continue ff3.4 validation":** a session asked to continue the ff3.4 `f34_03` full validation starts at
+`ff34_fullval_todo.md` "Resume here" and follows its steps in order; its jobs are in `remote_jobs.md`.
+
 **"continue upside3 progress":** a session asked to continue the Upside 3 work starts at `plan.md` Phase 24
 "Resume here" and follows its checklist in order; the method is `upside3.md` 4.2, the defect ledger
 `findings.md` 3.14.

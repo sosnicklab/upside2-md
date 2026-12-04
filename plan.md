@@ -4271,7 +4271,40 @@ implementation steps are in `ff34.md` (repo root).
    seeded (equal to ff3x_u3c's but for paths and the design), relaxation visit hard-linked, gate 50328005 (tears 0),
    test watcher 50328011; ff3x_u3c's gate cancelled. After the correction the chain 50328009 was held before its first
    step, the run re-seeded with 0.50 / 100 and set_priors.py rerun (Adam widths identical), the chain released 17:04.
-5. [ ] Each epoch's four tests read (`ff34.md` "Resume here"); the checkpoint and adoption rules as ff3.3's.
+5. [x] Each epoch's four tests read (`ff34.md` "Resume here"). `f34_03` passes all four, and its test 1 beats ff2.1 on
+   both measures (TM +0.023 [+0.011, +0.037], Ca-RMSD -0.205 [-0.350, -0.076] A). `f34_05` to `f34_09` fail BBA.
+   `f34_02` and `f34_04` each wait on one TM4 seed (`remote_jobs.md`).
+
+### Phase 53 - the full validation of ff3.4 `f34_03` on the tear-fixed engine (STARTED 2026-12-04, user)
+
+User 12-04: "we most likely will adapt f34_03. It gives best TM score and RMSD, and holds all test cases. Start running
+full validation set for it". Then, on the scope: "Full suite + ff2.1 refs".
+
+**Decisions.**
+* **Every run is on the tear-fixed engine** (`upside3-core`, `env_upside3_core.sh`; h on `upside3-train-core`, whose
+  engine regresses bitwise equal to it, Phase 49 item 5a). The fix moves dynamics broadly, so ff2.1 is rerun there as
+  the reference. ff2.1 runs from Upside 2, A231 or A241 are not compared.
+* **The suite is ff3.3's (Phase 38 item 32)**, minus what the checkpoint tests already measured on this engine (BBA and
+  BBL native, glpG TM4):
+  Peng's other 30 arms for each force field, with a collector; the mdCATH panel (89 domains, dt 0.009) with TM and
+  Ca-RMSD; h, the unfolded state's residual H-bonds (24 proteins), which needs an Upside 3 port of `unf_hb`.
+* **Cost, from the record:** Peng about 33,000 CPU-hours and 10 days per 32 arms (Phase 42 item 9), so about 62,000 SU
+  for the 60 arms, out of 149,544 SU left on 12-04. mdCATH about 185 SU a panel, h about 100 SU a force field.
+* **Rule, fixed before any result** (ff3.3's, item 32): against ff2.1 on this engine, mdCATH mean TM (paired over
+  domains), Peng's native and de novo mean TM (16 proteins each, paired, his scorer) and h (24, paired). f34_03 passes
+  if no TM interval lies wholly under 0 and h's interval does not lie wholly above 0. Ca-RMSD on mdCATH is reported
+  beside it and decides nothing. The user decides the release on the result.
+* Check dir `/project/trsosnic/yinhan/checks/ff34_fullval_20261204/` (README, `submit.sh plan|apply`); Peng's runs in
+  `upside3_validation/peng_core/runs/`, the panels `ff3_selection/runs_mdcath/mdcuc_{ff21,f34_03}`.
+
+**Steps.**
+1. [x] Peng: 60 arms and the collector, `submit.sh plan` (64 of 64 jobs pass `--test-only`), then `apply` 14:35 12-04
+   (ids in `remote_jobs.md`).
+2. [x] mdCATH: both panels and the TM, Ca-RMSD and health read (`read_mdcath.sbatch`, afterok both), submitted 14:35.
+3. [ ] h: the Upside 3 port, checked on one protein, then both force fields' arrays and the readout. The port is
+   written (`h/README.md`, through ff3.4's own trainer: native-basin wall only, SARW reweighted to the unfolded rungs)
+   and untested; its smoke test was queued at 14:54. Next steps: `ff34_fullval_todo.md` (repo root).
+4. [ ] Read by the rule: mdCATH, then h, then Peng when its collector writes DONE.
 
 ## Known Errors / Blockers
 
