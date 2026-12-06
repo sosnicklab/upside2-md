@@ -2137,3 +2137,31 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
 * **12-04 12:51, f34_09 pruned.** The last checkpoint failed BBA (0.477 vs ff2.1 0.788, start minus checkpoint +0.311 at SE 0.087; BBL held), so at the user's word its four TM4 REMD jobs were cancelled in block 1 and its trajectories deleted the same way as f34_05 to f34_08 (466 files, 50.3 G; `prune_f34_09.sh`, manifest `deleted_20261204_f34_09.txt`). f34_05 to f34_09 all fail BBA; the candidates are f34_02 to f34_04. Files: remote_jobs.md, progress.md (unstaged).
 * **12-04 14:20, the all-residue Ramachandran PDF updated to ff3.4 `f34_03`** (user: "update ~/Downloads/rama_all_ff21_ff33.pdf by f34_03"). `f34_03` is ff34's epoch 3 averaged checkpoint, staged as `ff_3.4_03`; its `rama.dat` md5 4058b86c = `rama_round_04.dat`, the checkpoint's round 4. It was copied with its training record (`ff34_training_record_remote.py`, which also records the thin-cell cap) to `scratchpad/ff34_f34_03/`. The run's starting library `rama_round_00.dat` equals NDRD to 9.5e-7, and every pool map's change is the checkpoint's basin offsets to 1e-5. Written as `~/Downloads/rama_all_ff21_ff34.pdf` in the same layout; the ff3.3 PDF keeps its name and its scripts and npz are kept as `*.bak_ff33_20261130`. Against ff2.1, f34_03 makes alpha_R shallower by 0.40 (LEU), 0.37 (GLU), 0.30-0.31 (ALA, VAL) and glycine's alpha_L shallower by 0.45 (-3.02 to -2.58); beta and PII stay within 0.06; GLY moves 9.8% of its probability between basins, LEU and GLU 8.5% (ff3.3 `up_09`: at most 1.6%). Files: `scratchpad/rama_all_pooled_maps.py`, `scratchpad/plot_rama_all_pooled.py`, progress.md (unstaged).
 * **12-04 14:35, ff3.4 `f34_03`'s full validation submitted** (user: "Start running full validation set for it", then "Full suite + ff2.1 refs"; plan.md Phase 53). On the tear-fixed engine only BBA and BBL native, glpG TM4 and the 44-domain panel had ff2.1 references, so ff2.1 is rerun beside f34_03 for the rest. `checks/ff34_fullval_20261204/` (README with the rule fixed first, `submit.sh plan|apply`, `collect.sbatch`, `compare_peng.py`, `read_mdcath.sbatch`, `rmsd_mdcath.py`; local copies in `scratchpad/ff34_fullval_20261204/`): 60 Peng arms, collector, two mdCATH panels at dt 0.009 and their read. 64 of 64 passed `--test-only`; 52 ran at once. Every started arm's config carries its own force field's H-bond energy (f34_03 -2.0147, ff2.1 -1.9609). h waits on its Upside 3 port (`h/`). Files: plan.md, remote_jobs.md, progress.md (unstaged).
+* **12-04 22:42, h submitted for f34_03's full validation (plan.md Phase 53 step 3).** On the Mac Studio, from
+  `ff34_fullval_todo.md`. The smoke test (3a02, 1000 tu) passed `h/README.md`'s checks: no AssertionError, has_dse
+  True, every replica finite, KE/1.5kT 0.986-1.026, 95 s; its sarw_ess equals the trainer's divergence file bitwise.
+  `unf_hb.py` read against ff3.4's `build_visit`, `run_visit_cpu` and `analyse_visit`, and `unf_hb_read.py` against the
+  Upside 2 readout: same selection, weights, formula and rule. The 2 h limit stays (largest protein about 51 min by
+  n^1.31). Both arrays and the readout submitted after `--test-only`; records in remote_jobs.md and `h/README.md`.
+* **12-04 23:40, h read: f34_03 fails by the rule (plan.md Phase 53 step 4).** Paired difference +0.118 [+0.021,
+  +0.222], health normal. Five proteins that f34_03 does not unfold at T 1.1 in one visit carry nearly all of it
+  (Rg ladders from the same pickles). The mdCATH read's KE/1.5kT of 20 traced to `rmsd_mdcath.py` dividing by the
+  anneal-start temperature; the runs themselves read 1.006. Peng's finish projected from chunk 1's rates: 12-13 to
+  12-14. Records in remote_jobs.md and plan.md.
+* **12-04 23:55, mdCATH health fix and h's long-visit diagnostic** (user: "do what you recommended").
+  `rmsd_mdcath.py` divides each frame's KE by its own temperature; the read is rerun after the first ends. The five
+  proteins f34_03 did not unfold run at 32000 tu under both force fields (`h/long/`); `read_long.py` was checked on
+  the 8000 tu pickles and its reading criteria written into `h/README.md` before any result.
+* **12-05 00:00, mdCATH read: f34_03 passes (plan.md Phase 53 step 4).** Mean TM +0.030 [+0.022, +0.038] over 89
+  domains, Ca-RMSD -0.335 A; runs finite. The health-fixed rerun changed only the health lines (KE/1.5kT 1.007).
+* **12-05 02:35, h's long-visit diagnostic read (plan.md Phase 53 step 4).** At 32000 tu f34_03 unfolds four of the
+  five proteins it held near the native at 8000 tu (1ean half), and their paired h difference falls from +0.555 to
+  +0.063; so its h failure comes from slower unfolding within the 8000 tu visit. Post hoc, the 24-protein difference
+  with those five at 32000 tu is +0.015 [-0.031, +0.062]; it decides nothing. Peng: all 60 chains live, none to
+  restart. Cluster READMEs, remote_jobs.md, plan.md and the todo file updated.
+* **12-05 11:05, de novo mdCATH submitted (plan.md Phase 53 step 5; user: "Can we add de novo mdcath jobs as
+  well?", then "Full small third", reported beside the rule).** New `checks/ff34_fullval_20261204/denovo/`: a Peng-arm
+  runner on the panel's Hamiltonian, seeded random starts shared by both force fields, Peng's de novo scorer against
+  the panel's native, a paired comparison, and the reading fixed in its README before any result. A login-node sandbox
+  on the worst start (Ca-Ca contact 0.28 A) ran three chunks: resume exact, finite, KE/1.5kT 0.96-1.06, bonded Ca-Ca as
+  the native panel's; all 60 arms passed `--test-only`, then were submitted (about 48,000 SU).

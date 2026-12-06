@@ -2194,6 +2194,14 @@ the DSE first" (plan.md Phase 38 item 13). Read-only on existing files; scripts 
   released ff2.1 balances the backbone term at lambda 0.12-0.24, so at the SI's 0.3 the DSE moves it away from ff2.1
   as the objective is written; no defect was found in the trainer. The SI's single replica near Tm (the warmer of the
   pair) would cut the excess pull, not remove it.
+- **h from one 8000 tu visit started at the native also measures how fast the force field unfolds at T 1.1** (ff3.4
+  `f34_03`'s full validation on the tear-fixed engine, 12-05; plan.md Phase 53 step 4,
+  `checks/ff34_fullval_20261204/h/`). Under f34_03 five of the 24 proteins (1ean 1slj 2ia7 2xom 4etn) stay near the
+  native in every rung for 8000 tu (mean-Rg spread 0.07-0.16 of native-to-SARW; ff2.1 0.87-1.11), so the bracketing
+  rungs' "unfolded" frames are near-native and h reads 0.50-0.80 against ff2.1's 0.07-0.26. At 32000 tu four of them
+  unfold (spread 0.69-0.94; 1ean 0.33) and the five's paired difference falls from +0.555 to +0.063. ff2.1's own h
+  and midpoint rungs also move between the two lengths (1ean 0.071 to 0.139), so neither is converged. h compares two
+  force fields only where both unfold the protein within the visit; report each protein's ladder spread beside h.
 - **Peng's answer** (11-09, relayed by the user): ff2.1 used lambda 0.3, he is sure; its training did not start from
   scratch, and somewhere in the middle it may have used a smaller lambda; he suggests raising it gradually, 0.1 to
   0.2 to 0.3. That fits the balance above: ff2.1 is the end of a path whose last stage ran at 0.3, not a fixed point

@@ -4301,10 +4301,45 @@ full validation set for it". Then, on the scope: "Full suite + ff2.1 refs".
 1. [x] Peng: 60 arms and the collector, `submit.sh plan` (64 of 64 jobs pass `--test-only`), then `apply` 14:35 12-04
    (ids in `remote_jobs.md`).
 2. [x] mdCATH: both panels and the TM, Ca-RMSD and health read (`read_mdcath.sbatch`, afterok both), submitted 14:35.
-3. [ ] h: the Upside 3 port, checked on one protein, then both force fields' arrays and the readout. The port is
-   written (`h/README.md`, through ff3.4's own trainer: native-basin wall only, SARW reweighted to the unfolded rungs)
-   and untested; its smoke test was queued at 14:54. Next steps: `ff34_fullval_todo.md` (repo root).
-4. [ ] Read by the rule: mdCATH, then h, then Peng when its collector writes DONE.
+3. [x] h: the Upside 3 port (`h/README.md`, through ff3.4's own trainer: native-basin wall only, SARW reweighted to
+   the unfolded rungs), checked on one protein (3a02 at 1000 tu: no assert, every replica finite, KE/1.5kT 0.986-1.026,
+   SARW weights bitwise the trainer's) and read against the trainer, then both force fields' arrays and the readout,
+   submitted 22:42 12-04 (ids in `remote_jobs.md`).
+4. [ ] Read by the rule: mdCATH (passes) and h (fails) are read; Peng waits for its collector's DONE (about 12-14).
+   * **h, read 23:40 12-04: f34_03 fails by the rule.** 24 of 24 proteins in both, KE/1.5kT 0.998-1.018, all finite;
+     ff2.1 median 0.125, f34_03 0.180, paired difference +0.118 [+0.021, +0.222], higher in 14 of 24
+     (`h/unf_hb_ff_3.4_03.txt`). Measured from the same pickles, not part of the rule: in 1ean, 1slj, 2ia7, 2xom and
+     4etn, f34_03's hottest replica (T 1.1) stays near the native over the 8000 tu visit (mean-Rg spread 0.07-0.16 of
+     the native-to-SARW range; ff2.1 0.87-1.11, and no other protein under 0.27 for either force field), so the
+     selection's "unfolded" frames there are near-native (h 0.50-0.80, ff2.1 0.07-0.26). They carry +2.78 of the +2.83 summed
+     difference; the other 19 average +0.002 (a post hoc split). The long-visit diagnostic below measures why. The
+     user decides.
+   * **mdCATH, read 00:00 12-05: f34_03 passes.** Mean TM 0.760 against ff2.1's 0.730, paired +0.030 [+0.022,
+     +0.038] over 89 domains (higher in 70; every size and fold class above 0); Ca-RMSD beside -0.335 [-0.450, -0.227]
+     A. 356 of 356 runs finite in each, final CA-CA 2.40-4.74 and 2.40-4.78 A, KE/1.5kT median 1.007 and 1.006. The
+     first read's health line divided by frame 0's temperature (0.05 T, the anneal start) and read about 20;
+     `rmsd_mdcath.py` was fixed 23:50 at the user's word (md5 e4ce7f08) and the rerun changed only the health lines.
+   * **h's long-visit diagnostic, read 02:35 12-05** (user: "do what you recommended"; `h/long/read_long.txt`, details
+     in `h/README.md`). The five at 32000 tu under both force fields, read by criteria fixed before the result (f34_03
+     spread above 0.5: 8000 tu was too short for f34_03 to unfold the protein; under 0.2: f34_03 holds it near the
+     native). f34_03 unfolds 1slj, 2ia7, 2xom and 4etn (spread 0.94, 0.76, 0.69, 0.79), so for those 8000 tu was too
+     short; 1ean (0.33) meets neither criterion, still opening at the end. ff2.1's T 1.1 replica opens within 4000 tu,
+     f34_03's after 8000-24000 tu. The five's paired h difference falls from +0.555 to +0.063; the two still positive
+     (1ean +0.242, 2xom +0.177) are the two least unfolded. ff2.1's own h and midpoint rungs also move with the visit
+     length, so the 8000 tu measurement is not converged for either force field. Post hoc, not a rule result: with
+     these five at 32000 tu the 24-protein difference is +0.015 [-0.031, +0.062]. So f34_03's h failure comes from
+     slower unfolding within the 8000 tu visit; whether that is higher stability or a higher barrier is not measured.
+     It decides nothing under the rule; the user decides.
+5. [ ] De novo mdCATH, beside the rule (user 12-05: "Can we add de novo mdcath jobs as well?", then "Full small third"
+   and "Report beside"; `checks/ff34_fullval_20261204/denovo/README.md`). The panel starts at the native, so it
+   measures keeping a structure; this asks whether each force field folds the domains from a random chain. The 30
+   domains of 50-100 residues (57-100), both force fields, as Peng arms (14-replica REMD, his hyp ladder 0.800-1.000
+   for all, 2 M tu, scored at the bottom rung by his de novo scoring against the panel's native) on the panel's
+   Hamiltonian, every replica of both force fields from one seeded random chain per domain. About 48,000 SU and 4-6
+   days; all 89 would cost about 300,000. Checked in a login-node sandbox (resume exact, finite, KE/1.5kT 0.96-1.06,
+   bonded Ca-Ca as the native panel's) and `--test-only` for all 60. Read, fixed before any result: the paired mean TM
+   interval (wholly above 0: f34_03 folds them better; below: worse; containing 0: no resolved difference); if both
+   stay unfolded (mean TM under 0.3 in nearly every domain), it says nothing about folding. It decides nothing.
 
 ## Known Errors / Blockers
 
