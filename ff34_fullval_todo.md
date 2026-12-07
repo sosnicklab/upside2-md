@@ -21,7 +21,7 @@ only place they are recorded; this file names the jobs.
 2. **mdCATH and h are read** (plan.md Phase 53 step 4; `$C/README.md` "Results"): f34_03 passes mdCATH and fails h by
    the rule; h's long-visit diagnostic is read beside it. Nothing is owed on either.
 3. **Peng** (running, last arm 12-13 to 12-14). See "Peng" below.
-4. **De novo mdCATH** (running, beside the rule, about 12-08 to 12-11). See "De novo mdCATH" below.
+4. **De novo mdCATH** (running, beside the rule, last arm about 12-08 evening). See "De novo mdCATH" below.
 5. **Record** every result in `remote_jobs.md` (the `f34v_*` row and the snapshot line), plan.md Phase 53 step 4, a
    short progress.md entry, and this file. Delete this file when the validation is read.
 
