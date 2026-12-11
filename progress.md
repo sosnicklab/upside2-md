@@ -2165,3 +2165,31 @@ technical findings live in `findings.md`; technical direction lives in `plan.md`
   the panel's native, a paired comparison, and the reading fixed in its README before any result. A login-node sandbox
   on the worst start (Ca-Ca contact 0.28 A) ran three chunks: resume exact, finite, KE/1.5kT 0.96-1.06, bonded Ca-Ca as
   the native panel's; all 60 arms passed `--test-only`, then were submitted (about 48,000 SU).
+* **12-08 23:50, status pass; de novo mdCATH read (plan.md Phase 53 step 5; user: "check remote job status").** All
+  60 de novo arms COMPLETE and scored; `compare_denovo.py` run on the login node: health normal, paired mean TM
+  +0.003 [-0.014, +0.020], no resolved difference, and both force fields stay mostly unfolded, so it says little about
+  folding. Peng 48 of 64 COMPLETE and scored, the 16 de novo arms live. Two side-chain bench (sc3p) chains found broken
+  since 12-03 (Upside reached its time limit, then the job hung to TIMEOUT before resubmitting; files whole), not
+  restarted. Noted in plan.md Known Errors that the bench chunks resume at round 0 with one seed (A42 pattern,
+  unmeasured). remote_jobs.md, plan.md and `ff34_fullval_todo.md` updated.
+* **12-09 00:35, sc3p chains restarted with a seed per chunk (user: "restart the jobs", "do make sure you randomize
+  the seeds").** `peng_sc/bench_run.py` now draws a fresh random seed for each chunk and prints it (backup kept,
+  README updated); a login-node sandbox on a copy of the cspA arm ran two chunks with two seeds that Upside echoed,
+  resumed at the right frame, finite. `submit.sh apply` restarted ubiquitin de novo bpmax and cspA de novo ff2.1;
+  both run with fresh seeds. peng_core (live f34v chains) and `denovo_run.py` are unchanged, pending the user.
+* **12-09 01:18, per-chunk seeds for the ff3.4 Peng chains and the de novo runner (user: "go with your
+  recommendation").** peng_core's `bench_run.py` and `denovo_run.py` changed as peng_sc's was (backups kept, written
+  by rename); a login-node sandbox on copies of two COMPLETE arms ran two chunks of each with four distinct seeds that
+  Upside echoed, resumed at the right frame, finite. Nine live f34v chunks rolled over at 01:23 and each prints its
+  seed; the other seven follow at their next chunk. Cluster READMEs, remote_jobs.md, plan.md Phase 53, the todo file
+  and findings 10.86 (the rule, and the older bench copies left unchanged) updated.
+* **12-10 20:51, ff3.4 temperature calibration submitted (plan.md Phase 54; user: "look into Peng's previous work on
+  how he did the temperature scaling ... and do it for our ff3.4", then "f34_03 + ff2.1" and "Peng's FF2 lengths").**
+  Read the SI's calibration (eqs. S14-S16, Tables S1 and S3, Figs S8-S9); none of Peng's calibration runs or scripts
+  survive on midway, the group's notebook has the same two-state fit. Built `upside3_validation/tcal/` on midway2:
+  the 13 design chains (10 Rosetta design models from Zenodo, one identical to Peng's file; 3 ESMFold models), a copy
+  of peng_core's runner on the FF2 ladder at Table S3's lengths, `submit.sh`, and `tcal_fit.py`, whose synthetic test
+  recovers Peng's c (0.697 against 0.700). Login-node sandboxes passed (finite, KE/1.5kT 0.97-1.05, exact resume,
+  right force field per config). The first sandbox missed that `--log-level basic` writes no H-bond record; the 26
+  submitted jobs were held, the runner switched to `detailed` (Peng's default) and rechecked, then released. About
+  24,600 SU. plan.md, findings 11b, upside3.md 6.4 and remote_jobs.md updated.

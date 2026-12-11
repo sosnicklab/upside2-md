@@ -511,8 +511,9 @@ Two points bear on the mappings:
 ### 6.4 Steps
 
 1. [ ] The base's c (S3): 14-replica T-REMD of Peng's 13 mini-proteins under the base, two-state fits, eq. S16. Peng's
-   ladders and lengths are in his SI; the cost follows H3's estimate per protein.
-2. [ ] Upside 3's c (S6), the same procedure on the release candidate; then the MARTINI tables if c moved.
+   ladders and lengths are in his SI. Running since 12-10 for ff2.1 on the tear-fixed engine (plan.md Phase 54).
+2. [ ] Upside 3's c (S6), the same procedure on the release candidate; then the MARTINI tables if c moved. Running
+   since 12-10 for ff3.4 `f34_03`, beside step 1 (plan.md Phase 54).
 
 ## 7. The base force field (S3)
 

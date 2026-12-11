@@ -7461,13 +7461,35 @@ FF2: Tables S8 and S10, at 293 and 300 K on Upside's calibrated scale (Figs 5 an
   His-tag numbering, subtract 21). Do not read an absent amide as fast-exchanging.
 * Table S9 (HEEH, simulation) repeats Table S8, an SI copy error; Upside FF2's HEEH agreement survives only as Table
   S14's summary (0 M: Pearson 0.185, Spearman 0.317, RMSE 1.06 kcal/mol).
-* **The temperature calibration (SI eqs. S14-S16, Table S1; read 10-29).** c x R_up x T_up = 0.593 kcal/mol at
-  298 K, and c = (0.593 dS_up + dG_exp) / dH_up, with dH and dS from two-state fits of 14-replica T-REMD melting
-  curves (H-bond count or Rg) of 13 Rocklin mini-proteins, averaged, and dG_exp their mean stability at 298 K (2.71
-  kcal/mol). FF2's c is 0.700 (Rg) and 0.702 (H-bonds), so 298 K is T_up 0.847 (text 0.85, Fig. S9 0.86). The text
-  gives T_up 1.0 for FF1 and 0.94 for FF1+, but Table S1's c gives 0.95 and 1.0, the reverse. HEEH_rd4_0097 is one
-  of the 13, and also one of the HDX proteins. The HDX proteins were then each read at the temperature (293-305 K)
-  where simulated stability matched dG_global. Upside 3's use: `upside3.md` section 6.
+* **The temperature calibration (SI eqs. S14-S16, Tables S1 and S3, Figs S8-S9; read 10-29 and 12-10).**
+  c x R_up x T_up = 0.593 kcal/mol at 298 K, and c = (0.593 dS_up + dG_exp) / dH_up, with dH and dS from two-state
+  fits of 14-replica T-REMD melting curves (H-bond count or Rg) of 13 Rocklin mini-proteins, averaged, and dG_exp
+  their mean stability at 298 K (2.71 kcal/mol). FF2's c is 0.700 (Rg) and 0.702 (H-bonds), so 298 K is T_up 0.847
+  (text 0.85, Fig. S9 caption 0.86). The text gives T_up 1.0 for FF1 and 0.94 for FF1+, but Table S1's c gives 0.95
+  and 1.0, the reverse. HEEH_rd4_0097 is one of the 13, and also one of the HDX proteins. The HDX proteins were then
+  each read at the temperature (293-305 K) where simulated stability matched dG_global. Upside 3's use: `upside3.md`
+  section 6; ff3.4's run: plan.md Phase 54.
+  * Protocol (SI p. 12, Table S3): design models as starts, FF2 ladder 0.80-0.995, 4-12 M tu a protein, first 500
+    frames dropped. Fig S8's fit has constant plateaus, S_N / (1 + e^(-(dH/T - dS))) + S_U / (1 + e^(dH/T - dS)),
+    fitted to per-rung means. Fig S9's FF2 panel puts 298 K where the 13-protein mean dG(T) in kcal/mol crosses
+    2.71, which is eq. S16 again, though its caption says "best correlation"; the correlation (Pearson 0.59) is its
+    own panel.
+  * What survives (searched 12-10): none of Peng's calibration runs, inputs or fit scripts on midway2 or midway3
+    (his home and scratch, `/project2/trsosnic/pengxd`, `share`, `/cds3`, `/project`, `/beagle3`; his home holds only
+    HDX-era `.pf` and `.sasa` files of other designs). The group's notebook
+    `/project2/trsosnic/share/nffaruk/Hbonds_rmsd_rgs_meltT.ipynb` fits the same form with `curve_fit`. The design
+    sequences are in Rocklin's repo (`asford/protease_experimental_analysis`, `workspace/four_rds_modelpred_*.csv` for
+    rounds 2-4, `rd1234_allnames` for round 1, where EHEE_rd1_0284 is `EHEE_0284.pdb`, checked against PDB 5UP5 and
+    5UOI), with the library's `GSS` / `LESSGGS` padding; the simulated chain is 40 residues for EHEE, 43 for the rest.
+    Tsuboyama 2023 (Zenodo 7992926) holds 10 of the 13 as Rosetta design models, despite the zip's name
+    `AlphaFold_model_PDBs.zip`: each file ends in Rosetta's pose energy table, and HEEH_rd4_0097's CA coordinates equal
+    Peng's `share/HEEH_rd4_0097.pdb`. EHEE_rd2_0303, HHH_rd1_0092 and HHH_rd3_0006 are absent there. Science's
+    supplement returns 403 to scripts.
+  * Upside writes `/output/hbond` only at `--log-level detailed` (`src/hbond.cpp:156`), the default when the flag is
+    absent (`src/main.cpp:927`), which Peng's REMD script relied on. The Peng-benchmark runners pass `basic`, so
+    their outputs hold no H-bond record.
+  * c = 0.593 <dS> / <dH> + <dG_exp> / <dH>: for FF2 0.662 + 0.039. c rests mostly on the designs' effective Tm
+    (<dH> / <dS>), so the noise of a two-state dH (about 12% a design at 4 M tu in a synthetic test) barely moves it.
 Transcribed 0 M values: `scratchpad/boltz_hdx/flags/reference/`.
 
 ## 11c. Peng's benchmark trajectories on midway2 are FF1, not FF2 (measured 2026-09-14)
@@ -7573,6 +7595,21 @@ as a measurement that this pair should be able to move under the spring, instead
 case and show that the named cases behave as asked under it. Give a case its own treatment only when the user asks
 for that in those words**, and when a design treats some parameters differently, say so in the question that asks for
 approval rather than in an option's fine print.
+
+### 10.86 A runner that continues position-only gives each continuation its own seed (2026-12-09)
+
+The audit fixed the counter reset in the engine (A42) and the same-seed continuations of the examples (A78), but not
+the cluster's chunked runners. Peng's bench (`bench_run.py`) and the de novo mdCATH runner resumed every 10.5 h chunk
+from the last frame with `--seed 1` and no momentum, so Upside began each chunk at round 0 and drew the first chunk's
+noise again; every chunk's run.log reads `random seed: 1`. Found 12-08 by reading the code; the effect on sampling is
+unmeasured, and both force fields of a paired comparison ran alike. From 12-09 (user: "do make sure you randomize the
+seeds") `upside3_validation/peng_sc` and `peng_core` `bench_run.py` and `ff34_fullval_20261204/denovo/denovo_run.py`
+draw a fresh seed for each chunk and print it (remote_jobs.md, 12-09). The older chunked copies, which no job runs, are
+unchanged: `/beagle3/.../ff3_benchmark/bench_run.py`, `upside3_validation/peng/bench_run.py` and `peng_a241/bench_run.py`
+(on both `/beagle3` and `/project`), `checks/gly_bioemu_map/scripts/bench_run.py`. **A runner that continues a run
+position-only gives each continuation its own seed and prints it; a continuation that carries momentum resumes the
+round instead (`/input/mom@round`, A42). When a defect is fixed in the engine and examples, search the cluster's
+runners for the same pattern.**
 
 ### Wild type against G46A/G48A under ff_2.1 (2026-10-01/02)
 

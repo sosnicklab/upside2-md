@@ -4306,6 +4306,11 @@ full validation set for it". Then, on the scope: "Full suite + ff2.1 refs".
    SARW weights bitwise the trainer's) and read against the trainer, then both force fields' arrays and the readout,
    submitted 22:42 12-04 (ids in `remote_jobs.md`).
 4. [ ] Read by the rule: mdCATH (passes) and h (fails) are read; Peng waits for its collector's DONE (about 12-14).
+   * **Peng's seeding changed mid-run, 01:18 12-09** (user: "do make sure you randomize the seeds", then "go with
+     your recommendation"; findings 10.86; `$C/README.md` "Corrections"). Every chunk had run `--seed 1` from round 0,
+     replaying the first chunk's noise; peng_core's `bench_run.py` now draws a fresh seed per chunk. The native arms
+     and every chunk started before then ran seed 1; the 16 de novo arms still running take fresh seeds from their
+     next chunk (9 at 01:23 12-09), both force fields alike. The readout says so beside the table.
    * **h, read 23:40 12-04: f34_03 fails by the rule.** 24 of 24 proteins in both, KE/1.5kT 0.998-1.018, all finite;
      ff2.1 median 0.125, f34_03 0.180, paired difference +0.118 [+0.021, +0.222], higher in 14 of 24
      (`h/unf_hb_ff_3.4_03.txt`). Measured from the same pickles, not part of the rule: in 1ean, 1slj, 2ia7, 2xom and
@@ -4330,7 +4335,7 @@ full validation set for it". Then, on the scope: "Full suite + ff2.1 refs".
      these five at 32000 tu the 24-protein difference is +0.015 [-0.031, +0.062]. So f34_03's h failure comes from
      slower unfolding within the 8000 tu visit; whether that is higher stability or a higher barrier is not measured.
      It decides nothing under the rule; the user decides.
-5. [ ] De novo mdCATH, beside the rule (user 12-05: "Can we add de novo mdcath jobs as well?", then "Full small third"
+5. [x] De novo mdCATH, beside the rule (user 12-05: "Can we add de novo mdcath jobs as well?", then "Full small third"
    and "Report beside"; `checks/ff34_fullval_20261204/denovo/README.md`). The panel starts at the native, so it
    measures keeping a structure; this asks whether each force field folds the domains from a random chain. The 30
    domains of 50-100 residues (57-100), both force fields, as Peng arms (14-replica REMD, his hyp ladder 0.800-1.000
@@ -4340,6 +4345,74 @@ full validation set for it". Then, on the scope: "Full suite + ff2.1 refs".
    bonded Ca-Ca as the native panel's) and `--test-only` for all 60. Read, fixed before any result: the paired mean TM
    interval (wholly above 0: f34_03 folds them better; below: worse; containing 0: no resolved difference); if both
    stay unfolded (mean TM under 0.3 in nearly every domain), it says nothing about folding. It decides nothing.
+   **Read 23:50 12-08** (`denovo/denovo_f34_03.txt`, 60 of 60 COMPLETE, health normal: finite, KE/1.5kT 1.002-1.008):
+   mean TM 0.274 against ff2.1's 0.271, paired +0.003 [-0.014, +0.020] p 0.37; second half +0.008 [-0.012, +0.028];
+   fraction TM > 0.5 -0.007 [-0.033, +0.019]. No resolved difference, and both stay unfolded (22 of 30 domains under
+   mean TM 0.3 in each; only 2hl7A00 is above TM 0.5 in most frames, in both), so it says little about folding.
+
+### Phase 54 - ff3.4's temperature calibration by Peng's method (STARTED 2026-12-10, user)
+
+User 12-10: "look into Peng's previous work on how he did the temperature scaling for trained ff and actual unit,
+and do it for our ff3.4". This is `upside3.md` 6.4: step 1 (the base, ff2.1, on the engine) and step 2 (the
+release candidate). Peng's method and what survives of it: findings 11b.
+
+**The method, as the SI states it and Figs S8-S9 show it.**
+* 13 Rocklin 2017 designs with measured stability at 298 K (Table S1, mean 2.71 kcal/mol). Each: 14-replica T-REMD
+  from the design model, FF2 ladder 0.80-0.995, 4-12 M tu (Table S3), dt 0.009, a frame per 100 tu, exchange every
+  10 tu; the first 500 frames dropped.
+* Melting curves are the per-rung mean Rg and mean H-bond count, each fitted to
+  S(T) = S_N / (1 + e^(-(dH/T - dS))) + S_U / (1 + e^(dH/T - dS)), constant plateaus, dG(T) = dH - T dS (E_up, k_B 1).
+* c = (0.593 <dS> + <dG_exp>) / <dH> over the 13 (eq. S16), and 298 K is T_up 0.593 / c. FF2: c 0.700 (Rg) and
+  0.702 (H-bonds), so T_up 0.847. Fig S9's 0.85 is the same match: the 13-protein mean dG(T) in kcal/mol crosses 2.71.
+  The per-protein correlation (FF2 Pearson 0.59) is a separate panel and sets nothing.
+
+**Decisions.**
+* Force fields: `f34_03` (`upside3_validation/parameters/ff_3.4_03`) and ff2.1 as the control on the same engine
+  (user 12-10). ff2.1 tests whether the pipeline reproduces Peng's 0.70, and it is 6.4 step 1. If the user releases another
+  checkpoint, that checkpoint is calibrated instead.
+* Engine: the tear-fixed `upside3-core` (`env_upside3_core.sh`), as Phase 53.
+* Ladder: Peng's FF2 range for both force fields, 14 rungs spaced linearly in T^2 as his Table S2 ladders are.
+  Fixed before any result: a protein whose fitted Tm lies in the top two rungs, or whose top rung has not reached the
+  unfolded plateau, is rerun on a ladder extended upward and reported as such.
+* Starts: the design chains (40 residues for EHEE, 43 for the rest, without the library's `GSS` / `LESSGGS`
+  padding), as Peng's own `share/HEEH_rd4_0097.pdb` and `EHEE_rd2_0005.pdb` are. Ten are the Rosetta design models
+  in Tsuboyama 2023's Zenodo 7992926 (`AlphaFold_model_PDBs.zip`, but each file carries Rosetta's pose energy table;
+  HEEH_rd4_0097's CA coordinates equal Peng's file). EHEE_rd2_0303, HHH_rd1_0092 and HHH_rd3_0006 are absent there
+  and are ESMFold models (local `esmfold_v1`; mean pLDDT 0.92, 0.89, 0.81; DSSP topology as designed) of the
+  sequences in Rocklin's repo (`asford/protease_experimental_analysis`). The start only sets the first frame: neither
+  observable uses a native, and every replica crosses the transition.
+* Logging at `detailed`, Upside's default and what Peng's script ran: the H-bond count is `/output/hbond`, which the
+  Phase 53 runner's `basic` does not write.
+* Readout, fixed before any result (`tcal/README.md`): dH, dS per design and observable; c, T_up(298 K), the kelvin
+  per T_up (298 c / 0.593) and E_up = k_B x that kelvin (the unit table's convention) for Rg and H-bonds; 95%
+  intervals by bootstrap over designs and over 10 time blocks a melt; the fit from each half of the kept frames, as
+  the convergence check; coverage at both ends of the ladder (native fraction at the bottom rung and unfolded
+  fraction at the top rung each at least 0.9). Beside: each design's dG(298 K) against experiment (Pearson,
+  Spearman), c without HEEH_rd4_0097 (6.3), ff2.1 against Peng's FF2 and f34_03 against ff2.1. Health: finite,
+  KE/1.5kT near 1 on each rung.
+* No parameter file changes in this phase. A released force field's T_ref_K and the MARTINI tables' rebuild, if c
+  moved (6.3 item 2), are later steps for the user.
+
+**Cost.** Planned at 25 tu/s (NTL9 26, BBL 23, f34v logs); the melts' first 1.5 h measured 17.6-25.2 tu/s on 14
+CPUs, slowest EHEE_rd1_0284 and EHEE_rd1_0407 (18). At Peng's FF2 durations (78.9 M tu over the 13) that is about
+29,800 SU for both force fields (balance 74,491 SU on 12-10); the 4 M melts take 5-6 chunks of 10.5 h, EHEE_rd1_0284
+(11.07 M) 17 and ends last, about 7.1 days of running after its start.
+
+**Steps.**
+1. [x] Peng's method read (SI, his midway trees, the group's notebook; findings 11b).
+2. [x] The user (20:35 12-10): f34_03 and the ff2.1 control; Peng's FF2 lengths (Table S3), about 24,600 SU.
+3. [x] Inputs: 13 chains and start models, convention checked against Peng's files (`tcal/pdb/`).
+4. [x] `upside3_validation/tcal/` (README, `tcal_table.py`, `tcal_run.py` from peng_core's runner, `tcal.sbatch`,
+   `submit.sh plan|apply`; peng_core untouched). Login-node sandboxes, two chunks each: HEEH_rd4_0097 under ff2.1 and
+   HHH_rd3_0006 under f34_03 (ladder in every file, finite, KE/1.5kT 0.97-1.05, resume exact, start equal to the PDB,
+   each config's H-bond energies those of the Phase 53 arms), then EHEE_rd2_0303 at `detailed` (`/output/hbond`
+   written, read by `py/get_info_from_upside_traj.py`). 26 of 26 pass `--test-only`; submitted 20:42 12-10, held
+   for the log-level change and released (ids in remote_jobs.md).
+5. [x] `tcal_fit.py selftest`: synthetic melts at Table S1's FF2 dH and dS give back every Tm within 0.0033 and c
+   0.697 [0.686, 0.709] against 0.700, the same on the Mac and midway2. c rests mostly on the designs' effective Tm:
+   0.593 <dS> / <dH> is 0.662 of FF2's 0.700, so dH's noise (12% a design at that sampling) barely moves it.
+6. [ ] When all 26 are COMPLETE: `tcal_fit.py` on a compute node, read by the README; record in `upside3.md` 6,
+   findings 11b, remote_jobs.md.
 
 ## Known Errors / Blockers
 
