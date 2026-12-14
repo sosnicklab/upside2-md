@@ -5,7 +5,6 @@
 #include "h5_support.h"
 #include <algorithm>
 #include "deriv_engine.h"
-#include "timing.h"
 #include <memory>
 #include "state_logger.h"
 #include <tuple>
@@ -808,11 +807,8 @@ struct RotamerSidechain: public PotentialNode {
         if(mode==PotentialAndDerivMode) potential = calculate_energy_from_marginals();
     }
 
-    virtual double test_value_deriv_agreement() {return -1.;}
-
     void fill_holders()
     {
-        Timer timer(std::string("rotamer_fill"));
         for(int n_rot1: range(UPPER_ROT))
             for(int n_rot2: range(UPPER_ROT))
                 if(edge_holders_matrix[n_rot1][n_rot2])
@@ -1083,7 +1079,6 @@ struct RotamerSidechain: public PotentialNode {
     
 
     pair<int,float> solve_for_marginals() {
-        Timer timer(std::string("rotamer_solve"));
         // first initialize old node beliefs to just be probability
         // this may affect the final answer since belief propagation is minimizing a non-convex function
         for(auto nh: node_holders_matrix)

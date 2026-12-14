@@ -266,11 +266,10 @@ class Reads:
         self.unresolved = []
         self.via = set()
 
-    def dset(self, name, rank, dims, where, required=True):
-        d = self.dsets.setdefault(name, dict(ranks=set(), dims=[], required=False, lines=set()))
+    def dset(self, name, rank, dims, where):
+        d = self.dsets.setdefault(name, dict(ranks=set(), dims=[], required=True, lines=set()))
         if rank is not None: d['ranks'].add(rank)
         if dims: d['dims'].append(dims)
-        d['required'] |= required
         d['lines'].add(where)
 
     def attr(self, key, default, where):

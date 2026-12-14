@@ -98,7 +98,6 @@ if [ "${EQ_TIME_STEP}" != "${PROD_TIME_STEP}" ]; then
     exit 1
 fi
 export UPSIDE_MARTINI_TIME_STEP_UP="${PROD_TIME_STEP}"
-PROD_70_NPT_ENABLE="${PROD_70_NPT_ENABLE:-0}"
 
 PREP_SEED="${PREP_SEED:-}"
 SEED="${SEED:-}"
@@ -191,7 +190,6 @@ workflow_args+=(
     --prod-time-step "${PROD_TIME_STEP}"
     --eq-frame-steps "${EQ_FRAME_STEPS}"
     --prod-frame-steps "${PROD_FRAME_STEPS}"
-    --prod-70-npt-enable "${PROD_70_NPT_ENABLE}"
     --prep-seed "${PREP_SEED}"
     --seed "${SEED}"
     --continue-stage-70-from "${CONTINUE_STAGE_70_FROM}"

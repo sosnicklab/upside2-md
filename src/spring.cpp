@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 #include "device_nodes.h"
 #include <iostream>
@@ -45,7 +44,6 @@ struct Spring : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("pos_spring_1d"));
         VecArray posc = pos.output;
         VecArray pos_sens = pos.sens;
         float* pot = mode==PotentialAndDerivMode ? &potential : nullptr;
@@ -128,7 +126,6 @@ struct WallSpring : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("pos_spring_1d"));
         VecArray posc = pos.output;
         VecArray pos_sens = pos.sens;
         float* pot = mode==PotentialAndDerivMode ? &potential : nullptr;

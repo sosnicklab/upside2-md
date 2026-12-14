@@ -7,7 +7,6 @@ namespace h5 {
 
 hid_t h5_noerr(hid_t i) {
     if(i<0) {
-        // H5Eprint2(H5E_DEFAULT, stderr);
         throw std::string("error " + std::to_string(i));
     }
     return i;
@@ -15,7 +14,6 @@ hid_t h5_noerr(hid_t i) {
 
 hid_t h5_noerr(const char* nm, hid_t i) {
     if(i<0) {
-        // H5Eprint2(H5E_DEFAULT, stderr);
         throw std::string("error " + std::to_string(i) + " in " + nm);
     }
     return i;

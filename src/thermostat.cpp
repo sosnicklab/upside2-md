@@ -1,7 +1,6 @@
 #include "deriv_engine.h"
 #include "martini.h"
 #include "thermostat.h"
-#include "timing.h"
 #include "random.h"
 #include <string>
 
@@ -13,8 +12,6 @@ void OrnsteinUhlenbeckThermostat::apply(
         DerivEngine* engine,
         bool include_brownian,
         bool full_refresh) {
-    Timer timer(string("thermostat"));
-
     const bool use_mass_aware_noise = engine && martini_masses::has_masses(engine);
     const bool use_atom_timescale = atom_timescale.size() == static_cast<size_t>(n_atom);
     const auto& stochastic_mask = engine ? martini_brownian::stochastic_mask(engine)

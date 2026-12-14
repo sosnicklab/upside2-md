@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 
 using namespace h5;
@@ -30,8 +29,6 @@ struct TensionPotential : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("tension"));
-
         VecArray pos_c = pos.output;
         VecArray pos_sens = pos.sens;
 

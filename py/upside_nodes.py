@@ -50,30 +50,6 @@ def Distance1DCoord(h5, nodename, input_node1, input_node2, dim1, ids ):
     create_array(h5, dgrp, 'id', obj=ids)
     return name
 
-def AngleCoord(h5, nodename, input_node, ids):
-    potential = h5.root.input.potential
-    base = 'Angle'
-    if nodename is None:
-        name = base
-    else:
-        name = '{}_{}'.format(base, nodename)
-    agrp = h5.create_group(potential, name)
-    agrp._v_attrs.arguments = np.array([bstring(input_node)])
-    create_array(h5, agrp, 'id', obj=ids)
-    return name
-
-def TorsionCoord(h5, nodename, input_node, ids):
-    potential = h5.root.input.potential
-    base = 'Dihedral'
-    if nodename is None:
-        name = base
-    else:
-        name = '{}_{}'.format(base, nodename)
-    dgrp = h5.create_group(potential, name)
-    dgrp._v_attrs.arguments = np.array([bstring(input_node)])
-    create_array(h5, dgrp, 'id', obj=ids)
-    return name
-
 def COMCoord(h5, nodename, input_node, n_dim, index_pos, border, index_dim):
     potential = h5.root.input.potential
     base = 'GroupCenter'

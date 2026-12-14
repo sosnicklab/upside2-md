@@ -1215,7 +1215,6 @@ def _write_nonbonded_pairs(t, martini_potential, n_atoms, atom_types, charges, b
           f"({n_atoms - n_active} excluded; protein carries BB only)")
     print(f"Excluded {excluded_12_count} 1-2 bonded pairs from non-bonded interactions (nrexcl=1)")
     print(f"Wrote {total_pairs_written} non-bonded pairs with {len(unique_coeffs)} unique coefficient rows")
-    martini_potential._v_attrs.optimized_format = 1
     coeff_array = np.array(unique_coeffs, dtype='f4')
     if coeff_array.size == 0:
         coeff_array = np.zeros((0, 4), dtype='f4')
@@ -1235,7 +1234,7 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
         valid = ", ".join(sorted(STAGE_SOFT_CORE_LAMBDA))
         raise ValueError(f"Unknown MARTINI preparation stage {stage!r}; expected one of: {valid}")
     soft_core_lambda = STAGE_SOFT_CORE_LAMBDA[stage]
-    stage_lipidhead_fc = float(os.environ.get('UPSIDE_BILAYER_LIPIDHEAD_FC', '0'))
+    stage_lipidhead_fc = float(os.environ['UPSIDE_BILAYER_LIPIDHEAD_FC'])
     os.makedirs(run_dir, exist_ok=True)
     print(f"Preparing MARTINI stage {stage} for {pdb_id} in {run_dir}")
 
@@ -1296,40 +1295,22 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
 
         pos = np.zeros((n_atoms, 3, 1), dtype='f4')
         pos[:,:,0] = final_positions
-        pos_array = t.create_array(input_grp, 'pos', obj=pos)
-        pos_array._v_attrs.arguments = np.array([b'pos'])
-        pos_array._v_attrs.shape = pos.shape
-        pos_array._v_attrs.n_atoms = n_atoms
-        pos_array._v_attrs.n_frames = 1
-        pos_array._v_attrs.dim = 3
-        pos_array._v_attrs.initialized = True
+        t.create_array(input_grp, 'pos', obj=pos)
 
         momentum = np.zeros((n_atoms, 3, 1), dtype='f4')
-        mom_array = t.create_array(input_grp, 'mom', obj=momentum)
-        mom_array._v_attrs.arguments = np.array([b'mom'])
-        mom_array._v_attrs.shape = momentum.shape
-        mom_array._v_attrs.n_atoms = n_atoms
-        mom_array._v_attrs.dim = 3
-        mom_array._v_attrs.initialized = True
+        t.create_array(input_grp, 'mom', obj=momentum)
 
         mass = build_hybrid_mass_array_up(
             atom_types,
             particle_class,
             martini_masses,
         )
-        mass_array = t.create_array(input_grp, 'mass', obj=mass)
-        mass_array._v_attrs.arguments = np.array([b'mass'])
-        mass_array._v_attrs.shape = mass.shape
-        mass_array._v_attrs.n_atoms = n_atoms
-        mass_array._v_attrs.initialized = True
-        mass_array._v_attrs.protein_mass_up = np.float32(1.0)
-        mass_array._v_attrs.protein_mass_source = b"upside_core_unit_mass"
-        mass_array._v_attrs.environment_mass_source = b"native_dry_martini_mass_div_12"
+        t.create_array(input_grp, 'mass', obj=mass)
 
         stage_grp = t.create_group(input_grp, 'stage_parameters')
         stage_grp._v_attrs.current_stage = b'minimization'
 
-        barostat_enable = int(os.environ.get('UPSIDE_NPT_ENABLE', '0'))
+        barostat_enable = int(os.environ['UPSIDE_NPT_ENABLE'])
         if barostat_enable:
             # Semi-isotropic Monte-Carlo barostat for the waterless (implicit-solvent) membrane:
             # xy is coupled to zero lateral tension; z is frozen (mc_dmax_z=0) because there is no
@@ -1346,19 +1327,8 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
         else:
             print("NPT barostat disabled (NVT mode)")
 
-        type_array = t.create_array(input_grp, 'type', obj=atom_types.astype('S4'))
-        type_array._v_attrs.arguments = np.array([b'type'])
-        type_array._v_attrs.shape = atom_types.shape
-        type_array._v_attrs.n_atoms = n_atoms
-        type_array._v_attrs.initialized = True
-        type_array._v_attrs.description = b"Interaction matrix type names (e.g., C1, C2, Qa, Qd)"
-
-        particle_class_array = t.create_array(input_grp, 'particle_class', obj=particle_class)
-        particle_class_array._v_attrs.arguments = np.array([b'particle_class'])
-        particle_class_array._v_attrs.shape = particle_class.shape
-        particle_class_array._v_attrs.n_atoms = n_atoms
-        particle_class_array._v_attrs.initialized = True
-        particle_class_array._v_attrs.description = b"Per-atom class: PROTEIN, LIPID, ION"
+        t.create_array(input_grp, 'type', obj=atom_types.astype('S4'))
+        t.create_array(input_grp, 'particle_class', obj=particle_class)
 
         # Every physical degree of freedom uses one g-JF step. Regenerated O and BB sites are excluded:
         # their positions and BB-env derivatives are projected through N/CA/C. Production gives each lipid
@@ -1378,7 +1348,7 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
             martini_time_factor = float(os.environ.get("UPSIDE_MARTINI_TIME_FACTOR", "4.0"))
             reference_temperature = float(os.environ.get("UPSIDE_DOPC_REFERENCE_TEMPERATURE_UP", "0.8647"))
             raw_relaxation_ps = float(os.environ.get("UPSIDE_DRY_MARTINI_RELAXATION_PS", "4.0"))
-            dynamics_phase = os.environ.get("UPSIDE_MARTINI_DYNAMICS_PHASE", "production")
+            dynamics_phase = os.environ["UPSIDE_MARTINI_DYNAMICS_PHASE"]
             lipid_names = list(active_lipid_names())
             lipid_targets = lipid_diffusion_targets(lipid_names)
             ion_target = LIPID_LATERAL_DIFFUSION_UM2_S[ION_CLOCK_REFERENCE_LIPID]
@@ -1389,9 +1359,7 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
             # steep MARTINI core: measured on glpG-RKRK-79ALA at T = 0.7215, the backbone runs
             # +10.1% above its set point at inner_steps = 1, +3.5% at 2 and +1.1% at 4, while the
             # lipids go 1.024 -> 1.009, for 1.27x and 2.05x the wall time (findings 3.10).
-            inner_steps = int(os.environ.get("UPSIDE_MARTINI_INNER_STEPS", "4"))
-            if inner_steps < 1:
-                raise ValueError("UPSIDE_MARTINI_INNER_STEPS must be >= 1")
+            inner_steps = 4
             if numerical_time_step <= 0.0 or protein_time_ps <= 0.0 or martini_time_factor <= 0.0:
                 raise ValueError("MARTINI clock parameters must be positive")
             if reference_temperature <= 0.0 or raw_relaxation_ps <= 0.0:
@@ -1447,7 +1415,6 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
             brownian_grp._v_attrs.inner_steps = np.int32(inner_steps)
             brownian_grp._v_attrs.protein_time_ps_per_step = np.float64(protein_time_ps)
             brownian_grp._v_attrs.martini_time_factor = np.float64(martini_time_factor)
-            brownian_grp._v_attrs.raw_martini_time_ps_per_step = np.float64(raw_martini_time_ps)
             brownian_grp._v_attrs.lipid_names = np.array([n.encode() for n in lipid_names])
             brownian_grp._v_attrs.lipid_target_diffusion_um2_s = np.array(
                 [lipid_targets[n] for n in lipid_names], dtype=np.float64)
@@ -1470,47 +1437,15 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
                 brownian_grp._v_attrs.interface_friction_cutoff_A = np.float64(interface_cutoff)
                 brownian_grp._v_attrs.transport_observable = b"bare_martini_particle_lateral_diffusion"
             else:
-                brownian_grp._v_attrs.raw_langevin_relaxation_ps = np.float64(raw_relaxation_ps)
-                brownian_grp._v_attrs.relaxation_time_up = np.float64(relaxation_up)
                 brownian_grp._v_attrs.time_unit_ps = np.float64(time_unit_ps)
                 brownian_grp._v_attrs.transport_observable = b"native_dry_martini_relaxation"
 
-        charge_array = t.create_array(input_grp, 'charges', obj=charges)
-        charge_array._v_attrs.arguments = np.array([b'charges'])
-        charge_array._v_attrs.shape = charges.shape
-        charge_array._v_attrs.n_atoms = n_atoms
-        charge_array._v_attrs.initialized = True
-
-        residue_array = t.create_array(input_grp, 'residue_ids', obj=residue_ids)
-        residue_array._v_attrs.arguments = np.array([b'residue_ids'])
-        residue_array._v_attrs.shape = residue_ids.shape
-        residue_array._v_attrs.n_atoms = n_atoms
-        residue_array._v_attrs.initialized = True
-        residue_array._v_attrs.description = b"PDB residue indices per atom"
-
-        molecule_array = t.create_array(input_grp, 'molecule_ids', obj=molecule_ids)
-        molecule_array._v_attrs.arguments = np.array([b'molecule_ids'])
-        molecule_array._v_attrs.shape = molecule_ids.shape
-        molecule_array._v_attrs.n_atoms = n_atoms
-        molecule_array._v_attrs.initialized = True
-        molecule_array._v_attrs.description = b"Per-atom molecule index (0-based, contiguous)"
-
-        atom_name_array = t.create_array(input_grp, 'atom_names', obj=atom_names.astype('S4'))
-        atom_name_array._v_attrs.arguments = np.array([b'atom_names'])
-        atom_name_array._v_attrs.shape = atom_names.shape
-        atom_name_array._v_attrs.n_atoms = n_atoms
-        atom_name_array._v_attrs.initialized = True
-
-        atom_roles = atom_names.astype('S4')
-        atom_role_array = t.create_array(input_grp, 'atom_roles', obj=atom_roles)
-        atom_role_array._v_attrs.arguments = np.array([b'atom_roles'])
-        atom_role_array._v_attrs.shape = atom_roles.shape
-        atom_role_array._v_attrs.n_atoms = n_atoms
-        atom_role_array._v_attrs.initialized = True
-        atom_role_array._v_attrs.description = b"PDB atom role names (BB, SC1, SC2, W, etc.)"
-
-        residue_name_array = t.create_array(input_grp, 'residue_names', obj=residue_names.astype('S4'))
-        residue_name_array._v_attrs.description = b"PDB residue name per atom; names each lipid bead's molecule"
+        t.create_array(input_grp, 'charges', obj=charges)
+        t.create_array(input_grp, 'residue_ids', obj=residue_ids)
+        t.create_array(input_grp, 'molecule_ids', obj=molecule_ids)
+        t.create_array(input_grp, 'atom_names', obj=atom_names.astype('S4'))
+        t.create_array(input_grp, 'atom_roles', obj=atom_names.astype('S4'))
+        t.create_array(input_grp, 'residue_names', obj=residue_names.astype('S4'))
 
         if protein_sequence:
             t.create_array(input_grp, 'sequence', obj=np.asarray([x.encode('ascii') for x in protein_sequence], dtype='S3'))
@@ -1615,7 +1550,7 @@ def require_dataset(group, name):
     return group[name]
 
 
-def validate_hybrid_mapping(mapping_h5: Path, n_atom: int | None = None):
+def validate_hybrid_mapping(mapping_h5: Path):
     path = Path(mapping_h5).expanduser().resolve()
     if not path.exists():
         raise FileNotFoundError(path)
@@ -1652,10 +1587,6 @@ def validate_hybrid_mapping(mapping_h5: Path, n_atom: int | None = None):
         membership = require_dataset(env, "protein_membership")[:]
         if membership.ndim != 1:
             raise ValueError("hybrid_env_topology/protein_membership must be 1D")
-        if n_atom is not None and membership.shape[0] != n_atom:
-            raise ValueError(
-                f"protein_membership length ({membership.shape[0]}) != expected n_atom ({n_atom})"
-            )
         n_atom_runtime = int(membership.shape[0])
 
         if "chain_break" in inp:

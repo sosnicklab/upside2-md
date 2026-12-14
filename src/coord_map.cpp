@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <iostream>
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 #include "vector_math.h"
 #include "device_nodes.h"
@@ -39,7 +38,6 @@ struct PasteRama : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("paste_rama");
         for(int ne=0; ne<n_elem; ++ne) {
             auto p = params[ne];
             output(0, ne) = pos1.output(0, p.index_pos1);
@@ -48,7 +46,6 @@ struct PasteRama : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer("d_paste_rama");
         for(int ne=0; ne<n_elem; ++ne) {
             auto p = params[ne];
             pos1.sens(0, p.index_pos1) += sens(0,ne);
@@ -95,8 +92,6 @@ struct CatPos : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("cat_pos");
-
         for(int ne=0; ne<pos1_size; ++ne) {
             for(int nd=0; nd<n_dim; ++nd)
                 output(nd, ne) = pos1.output(nd, index[ne]);
@@ -108,8 +103,6 @@ struct CatPos : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer("d_cat_pos");
-
         for(int ne=0; ne<pos1_size; ++ne) {
             for(int nd=0; nd<n_dim; ++nd)
                 pos1.sens(nd,index[ne]) += sens(nd,ne);
@@ -179,7 +172,6 @@ struct SigmoidCoord : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("sigmoid_coord");
         for(int ne=0; ne<n_elem; ++ne) {
             auto& p  = params[ne];
 	    auto x   = pos.output(dim1, p.id);
@@ -196,7 +188,6 @@ struct SigmoidCoord : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer("d_sigmoid_coord");
         VecArray pos_sens = pos.sens;
         for(int ne=0; ne<n_elem; ++ne) 
             pos_sens(dim1, params[ne].id) += sens(0, ne)*deriv[ne];

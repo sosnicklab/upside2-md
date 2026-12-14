@@ -7,7 +7,6 @@
 // Computations, chapters 5 and 8
 
 #include "deriv_engine.h"
-#include "timing.h"
 #include "affine.h"
 #include "eig4.h"
 #include "device_nodes.h"
@@ -67,8 +66,6 @@ struct AffineAlignment : public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("affine_alignment"));
-
         VecArray rigid_body = output;
         float* posc = pos.output.x.get();
 
@@ -138,7 +135,6 @@ struct AffineAlignment : public CoordNode
     }
 
     virtual void propagate_deriv() {
-        Timer timer(string("affine_alignment_deriv"));
         float* pos_sens = pos.sens.x.get();
 
         for(int ng=0; ng<n_group; ++ng) {

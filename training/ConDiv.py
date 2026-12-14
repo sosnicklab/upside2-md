@@ -155,7 +155,6 @@ basin_contact_cutoff = 8.                                # under 8 A in the nati
 basin_formed_ratio = 1.2                                 # formed while under 1.2 d0 (ff3_selection/panel.py)
 rmsd_k          = 10                                     # residues trimmed from each end for RMSD
 minibatch_size  = 57                                     # 456 proteins in 8 batches (SI: 19 of 24)
-n_epoch         = 10                                     # 80 steps (SI: 76 iterations of 24, 4 cycles)
 sim_time        = 8000.                                  # SI: 8000 Upside time per step
 frame_interval  = 10.                                    # the port's: 100 frames per 1000
 equil_fraction  = 0.5                                    # SI: second half of each trajectory

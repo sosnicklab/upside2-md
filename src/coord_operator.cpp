@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <iostream>
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 #include "vector_math.h"
 
@@ -65,8 +64,6 @@ struct Add : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("Add");
-
 	for(int i: range(n_size)) {
             for(int d: range(n_dim))
                 output(d, i) = 0.f;
@@ -84,8 +81,6 @@ struct Add : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer("d_Add");
-	
 	for(int i: range(n_size1)) {
             for(int d: range(n_dim))
                 pos1.sens(dim1[d], id_pos1[i]) += sens(d, id1_out[i]);
@@ -166,8 +161,6 @@ struct Multiply: public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("Multiply");
-
 	for(int i: range(n_size)) {
             for(int d: range(n_dim))
                 output(d, i) = 1.f;
@@ -196,8 +189,6 @@ struct Multiply: public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer("d_Multiply");
-	
 	for(int i: range(n_size1)) {
             for(int d: range(n_dim))
                 pos1.sens(dim1[d], id_pos1[i]) += sens(d, id1_out[i])* s1[id1_out[i]*n_dim+d];

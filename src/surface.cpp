@@ -1,6 +1,5 @@
 #include "deriv_engine.h"
 #include <string>
-#include "timing.h"
 #include "affine.h"
 #include <cmath>
 #include "h5_support.h"
@@ -174,7 +173,6 @@ struct Surface : public CoordNode
 
     virtual void compute_value(ComputeMode mode) {
 
-        Timer timer(string("surface"));
         VecArray all_pos = pos.output;
 
         // 0. find the TM residues

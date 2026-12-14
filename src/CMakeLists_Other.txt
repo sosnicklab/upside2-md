@@ -46,7 +46,6 @@ set (ENGINE_SRC
     eig.cpp 
     membrane_potential.cpp
     surface.cpp
-    timing.cpp 
     thermostat.cpp
     h5_support.cpp 
     state_logger.cpp

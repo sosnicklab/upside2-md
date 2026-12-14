@@ -81,7 +81,6 @@ PivotSampler::PivotSampler(const std::string& name, hid_t grp, H5Logger& logger,
 
 void PivotSampler::propose_random_move(float* delta_lprob, 
     	RandomGenerator& random, VecArray pos) const {
-    Timer timer(std::string("random_pivot"));
     float4 random_values = random.uniform_open_closed();
 
     // pick a random pivot location
@@ -207,8 +206,6 @@ JumpSampler::JumpSampler(const std::string& name, hid_t grp, H5Logger& logger, i
 
 void JumpSampler::propose_random_move(float* delta_lprob, 
         RandomGenerator& random, VecArray pos) const {
-    Timer timer(std::string("random_jump"));
-
     // pick jump move type: translation or rotation
     float4 rand_type_val = random.uniform_open_closed();
     int jump_move_type = int(2 * rand_type_val.x());

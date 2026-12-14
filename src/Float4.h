@@ -119,10 +119,6 @@ struct alignas(16) Int4
         int movemask() {return _mm_movemask_ps(_mm_castsi128_ps(vec));}
 
         friend Float4;
-        // Float4 Int4::cast_float() const {
-        //     // bit-equivalent cast to float
-        //     return Float4(_mm_castps_si128(vec));
-        // } 
 
         void store(int32_t* vec_, Alignment align=Alignment::aligned) const { 
             if(align==Alignment::aligned) 
@@ -130,9 +126,6 @@ struct alignas(16) Int4
             else 
                 _mm_storeu_si128((__m128i*)vec_,vec);
         }
-
-        Int4 srl(int shift_count) const {return Int4(_mm_srli_epi32(vec,shift_count));} // right logical shift
-        Int4 sll(int shift_count) const {return Int4(_mm_slli_epi32(vec,shift_count));} // left  logical shift
 };
 
 
@@ -198,10 +191,6 @@ struct alignas(16) Float4
         Float4 operator& (const Float4 &o) const {return Float4(_mm_and_ps(vec,o.vec));}
         Float4 operator| (const Float4 &o) const {return Float4(_mm_or_ps(vec,o.vec));}
 
-        Float4 approx_rsqrt() const { 
-            // 12-bit accuracy (about to about 0.02%)
-            return _mm_rsqrt_ps(vec);
-        }
         Float4 approx_rcp() const { 
             // 12-bit accuracy (about to about 0.02%)
             return _mm_rcp_ps(vec);
@@ -265,7 +254,6 @@ struct alignas(16) Float4
         bool any() const  {return !none();}
 
         const Float4 right_rotate() const { return Float4(_mm_shuffle_ps(vec,vec, _MM_SHUFFLE(2,1,0,3))); }
-        const Float4 left_rotate()  const { return Float4(_mm_shuffle_ps(vec,vec, _MM_SHUFFLE(0,3,2,1))); }
 
         void store(float* vec_, Alignment align=Alignment::aligned) const { 
             if(align==Alignment::aligned) 
@@ -274,17 +262,8 @@ struct alignas(16) Float4
                 _mm_storeu_ps(vec_,vec);
         }
 
-        void store_scalar(float* x) {
-            _mm_store_ss(x,vec);
-        }
-
         Float4 update(float* vec_, Alignment align=Alignment::aligned) const { 
             Float4 new_val = *this + Float4(vec_,align);
-            new_val.store(vec_,align);
-            return new_val;
-        }
-        Float4 scale_update(Float4& scale_val, float* vec_, Alignment align=Alignment::aligned) const { 
-            Float4 new_val = fmadd(scale_val,*this, Float4(vec_,align));
             new_val.store(vec_,align);
             return new_val;
         }
@@ -318,15 +297,6 @@ struct alignas(16) Float4
         template <int m0, int m1, int m2, int m3>
         Float4 zero_entries() const {
             return this->blend<m0,m1,m2,m3>(Float4());
-        }
-
-        Float4 horizontal_max() const {
-            // FIXME improve this implementation
-            return max(max(broadcast<0>(), broadcast<1>()), max(broadcast<2>(),broadcast<3>()));
-        }
-        Float4 horizontal_min() const {
-            // FIXME improve this implementation
-            return min(min(broadcast<0>(), broadcast<1>()), min(broadcast<2>(),broadcast<3>()));
         }
 
         #if defined(__APPLE__) && defined(__arm64__)
@@ -500,8 +470,7 @@ inline Float4 max(const Float4& a, const Float4& b) {
     return _mm_max_ps(a.vec, b.vec);
 }
 
-inline Float4 approx_rsqrt(const Float4& x) {return x.approx_rsqrt();}
-inline Float4 approx_rcp  (const Float4& x) {return x.approx_rcp  ();}
+inline Float4 approx_rcp(const Float4& x) {return x.approx_rcp();}
 
 
 inline Float4 horizontal_add(const Float4& x1, const Float4& x2) {
@@ -556,11 +525,6 @@ inline Float4 fabsf(const Float4 &x) {
 
 inline Float4 copysignf(const Float4 &mag_carrier, const Float4 &sign_carrier) {
     return mag_carrier.copysign(sign_carrier);
-}
-
-inline Float4 approx_max_normalize3(const Float4& o) {
-    auto m = max(o.broadcast<0>(), max(o.broadcast<1>(), o.broadcast<2>()));
-    return o*approx_rcp(m);
 }
 
 inline Float4 isnan(const Float4& o) {return o!=o;}

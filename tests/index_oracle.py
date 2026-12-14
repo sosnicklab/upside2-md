@@ -484,7 +484,7 @@ def fixed_rotamers(node, L, sclib, args, stored_res, stored_layer):
     return fixed
 
 def backbone_class(L):
-    # Convention of the coverage tables (upside_config.py:52-56 backbone_group4, :1198-1213, :1240-1247): 0 generic,
+    # Convention of the coverage tables (upside_config.py backbone_group4 and bb_class in write_rotamer_backbone): 0 generic,
     # 1 GLY, 2 PRO, 3 a residue bonded to a following proline (pre-proline takes precedence)
     cls = np.array([1 if x == 'GLY' else 2 if x == 'PRO' else 0 for x in L.seq])
     pre = np.array([not L.last[i] and L.seq[i+1] == 'PRO' for i in range(L.n_res)])
@@ -1114,7 +1114,7 @@ def check_martini_pairs(g, L, top, bonds, atype, charge):
     trip = set(zip(g['unique_eps_eup'][:].astype('f4').tolist(), g['unique_sig_ang'][:].astype('f4').tolist(),
                    g['unique_charge_product'][:].astype('f4').tolist()))
     exact = [(float(c[0]), float(c[1]), float(np.float32(c[2]*c[3]))) in trip for c in coeff]
-    compare('martini_potential', 'coefficient row has an exact (eps, sig, qq) grid (no tolerance fallback)',
+    compare('martini_potential', 'coefficient row has an exact (eps, sig, qq) grid',
             np.ones(len(coeff), bool), np.array(exact))
 
 def check_sc_table(pot, L, lib, sc, memb, atype, charge):

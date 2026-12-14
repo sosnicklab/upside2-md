@@ -1,7 +1,6 @@
 #include "deriv_engine.h"
 #include "martini.h"
 #include "thermostat.h"
-#include "timing.h"
 #include <map>
 #include <algorithm>
 #include <memory>
@@ -141,7 +140,6 @@ void DerivEngine::build_exec_levels() {
     // BFS traversal
     // FIXME depth-first traversal would be simpler and more cache-friendly
     for(int lvl=1, not_finished=1; ; ++lvl, not_finished=0) {
-        //for(auto& n: nodes) {
         for(int nid=0; nid<(int)nodes.size(); nid++) {
             auto& n = nodes[nid];
 
@@ -270,8 +268,6 @@ void DerivEngine::compute(ComputeMode mode, int integrator_level) {
         if (n.integrator_level != integrator_level and n.integrator_level != -1)
             continue;
 
-        //std::cout << n.name << " " << n.integrator_level << " " << integrator_level << std::endl;
-
         n.computation->compute_value(mode);
         if (n.computation->potential_term) {
             if(mode == PotentialAndDerivMode && n.computation->potential_term) {
@@ -294,7 +290,6 @@ void DerivEngine::compute(ComputeMode mode, int integrator_level) {
 // Fixed atoms keep zero momentum and z-fixed atoms none along z.
 static void leapfrog_step(DerivEngine& engine, VecArray mom, float kick, float drift,
         const vector<unsigned char>& fixed_mask, const vector<unsigned char>& z_fixed_mask) {
-    Timer timer(string("integration"));
     bool has_mass = martini_masses::has_masses(&engine);
     for(int na=0; na < engine.pos->n_atom; ++na) {
         if(fixed_mask[na]) {
@@ -459,58 +454,4 @@ double get_n_hbond(DerivEngine &engine) {
     return engine.get_idx("hbond_energy",false) == -1 
         ? -1.f
         : engine.get_computation<HBondCounter>("hbond_energy").n_hbond;
-}
-
-
-vector<float> central_difference_deriviative(
-        const function<void()>& compute_value, vector<float>& input, vector<float>& output, float eps,
-        ValueType value_type) 
-{
-    // FIXME only handles single systems
-    auto old_input = input;
-    compute_value();
-    auto output_minus_eps = output;
-
-    vector<float> jacobian(input.size()*output.size(), -10101.f);
-
-    for(unsigned ni=0; ni<input.size(); ++ni) {
-        copy(begin(old_input), end(old_input), begin(input));
-
-        input[ni] = old_input[ni] - eps; 
-        compute_value();
-        copy(begin(output), end(output), begin(output_minus_eps));
-
-        input[ni] = old_input[ni] + eps; 
-        compute_value();
-
-        if(value_type == BODY_VALUE) {
-            if(output.size() % 7) throw "impossible";
-            for(unsigned no=0; no<output.size(); no+=7){
-                const float* o = &output[no+3];
-                float* ome = &output_minus_eps[no+3];
-
-                float4 qo   = make_vec4(o  [0],o  [1],o  [2],o  [3]);
-                float4 qome = make_vec4(ome[0],ome[1],ome[2],ome[3]);
-
-                // resolve whether q or -q is closer
-                if(mag2(qo+qome) < mag2(qo-qome)) for(int d=0; d<4; ++d) ome[d] *= -1.f;
-            }
-        }
-
-        for(unsigned no=0; no<output.size(); ++no){
-            float diff = output[no]-output_minus_eps[no];
-            if(value_type == ANGULAR_VALUE) {
-                //printf("diff %f\n", diff/M_PI_F*180.f);
-                if(diff> M_PI_F) diff -= 2.f*M_PI_F;
-                if(diff<-M_PI_F) diff += 2.f*M_PI_F;
-            }
-            jacobian[no*input.size() + ni] = diff * (0.5f/eps);
-        }
-    }
-
-    // restore input and recompute the output so the caller is not surprised
-    copy(begin(old_input), end(old_input), begin(input));  
-    compute_value();
-
-    return jacobian;
 }

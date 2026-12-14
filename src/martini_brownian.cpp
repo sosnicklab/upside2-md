@@ -1,7 +1,6 @@
 #include "martini_brownian.h"
 #include "martini.h"
 #include "random.h"
-#include "timing.h"
 #include <algorithm>
 #include <map>
 #include <vector>
@@ -136,7 +135,6 @@ void apply_langevin_step(DerivEngine* engine, VecArray mom, float dt) {
     auto it = runtime_map().find(engine);
     if(it == runtime_map().end()) return;
     BrownianRuntime& rt = *it->second;
-    Timer timer(string("brownian"));
     if(fabsf(dt - rt.time_step) > 1e-6f*fmaxf(dt, rt.time_step))
         throw string("runtime timestep does not match /input/brownian numerical_time_step");
 

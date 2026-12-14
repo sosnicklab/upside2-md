@@ -14,7 +14,6 @@ import os
 import importlib.util
 import itertools
 import multiprocessing as mp
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Set, Tuple
 
@@ -183,20 +182,10 @@ def _parallel_map_ordered(label: str, func: Callable[[Any], Any], tasks: list) -
     if workers <= 1 or len(tasks) <= 1:
         return [func(task) for task in tasks]
 
-    context_name = os.environ.get("UPSIDE_MARTINI_MP_CONTEXT", "fork").strip() or "fork"
-    try:
-        context = mp.get_context(context_name)
-    except ValueError:
-        context = mp.get_context()
     print(f"  Parallel {label}: {len(tasks)} tasks on {workers} worker(s)")
     chunksize = max(1, min(128, (len(tasks) + workers * 8 - 1) // (workers * 8)))
-    try:
-        with context.Pool(processes=workers) as pool:
-            return list(pool.imap(func, tasks, chunksize=chunksize))
-    except (OSError, PermissionError) as exc:
-        print(f"  Parallel {label}: process workers unavailable ({exc}); using threads")
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(func, tasks))
+    with mp.get_context("fork").Pool(processes=workers) as pool:
+        return list(pool.imap(func, tasks, chunksize=chunksize))
 
 
 def _bead_frame_angles(count: int) -> np.ndarray:
@@ -221,29 +210,6 @@ def _boltzmann_free_energy_kj_mol(
     factor /= sample_weight.sum()
     z = np.add.reduceat(conformer_weight * factor, state_start) / np.add.reduceat(conformer_weight, state_start)
     return emin - kbt_kj_mol * np.log(z)
-
-
-def _write_common_table_contract_attrs(
-    group: h5py.Group,
-    table_family: str,
-    source_object: str,
-    target_object: str,
-    projection_ensemble: str,
-    runtime_representation: str,
-    correction_layer: str = "none",
-) -> None:
-    group.attrs["table_generation_contract"] = "explicit_dry_martini_constituent_projection"
-    group.attrs["table_family"] = table_family
-    group.attrs["source_object"] = source_object
-    group.attrs["target_object"] = target_object
-    group.attrs["projection_ensemble"] = projection_ensemble
-    group.attrs["base_energy_source"] = "dry_martini_pair_params_lj_coulomb"
-    group.attrs["base_energy_helper"] = "_pair_energy_kj_mol"
-    group.attrs["correction_layer"] = correction_layer
-    group.attrs["unit_contract"] = "native_dry_martini_nm_kjmol_e_to_upside_runtime_attrs"
-    group.attrs["runtime_representation"] = runtime_representation
-    group.attrs["nonbonded_cutoff_nm"] = np.float32(DRY_MARTINI_NONBONDED_CUTOFF_NM)
-    group.attrs["numerical_distance_guard_nm"] = np.float32(NUMERICAL_DISTANCE_GUARD_NM)
 
 
 def _linspace(start: float, stop: float, count: int) -> List[float]:
@@ -603,20 +569,15 @@ def _build_sc_table_group(
     pair_params: Dict[Tuple[str, str], Dict[str, float]],
     conformers: Dict[str, Dict[str, Any]],
     active_targets: List[Tuple[str, float]],
-    r_step_nm: float = SC_TABLE_R_STEP_NM,
-    direction_count: int = SC_TABLE_DIRECTION_COUNT,
-    bead_frame_count: int = SC_TABLE_BEAD_FRAME_COUNT,
-    theta_count: int = SC_TABLE_THETA_COUNT,
-    average_temperature: float = DEFAULT_PRODUCTION_TEMP_UPSIDE,
 ) -> None:
     """Write /sc_table for every (residue, environment target), a target being a bead type with its
     topology charge (`active_targets` holds (type, charge) pairs), from each residue's rotamer-state
     conformers (`_sidechain_conformers`)."""
-    direction_vectors = _fibonacci_sphere(direction_count)
-    theta_grid = _linspace(0.0, math.pi, theta_count)
+    direction_vectors = _fibonacci_sphere(SC_TABLE_DIRECTION_COUNT)
+    theta_grid = _linspace(0.0, math.pi, SC_TABLE_THETA_COUNT)
     cb_anchor_nm = [x * ANGSTROM_TO_NM for x in CANONICAL_CB_POSITION_ANG]
     cb_vector_unit = list(CANONICAL_CB_VECTOR_UNIT)
-    sidechain_bead_frame_angles = [float(x) for x in _bead_frame_angles(bead_frame_count)]
+    sidechain_bead_frame_angles = [float(x) for x in _bead_frame_angles(SC_TABLE_BEAD_FRAME_COUNT)]
 
     for residue, conformer in conformers.items():
         if conformer["bead_positions_nm"].shape[1] != len(residue_map[residue]):
@@ -630,8 +591,8 @@ def _build_sc_table_group(
         float(np.linalg.norm(c["bead_positions_nm"] - np.asarray(cb_anchor_nm), axis=-1).max())
         for c in conformers.values()
     )
-    n_r = int(math.ceil((DRY_MARTINI_NONBONDED_CUTOFF_NM + bead_reach_nm) / r_step_nm)) + 2
-    r_values = [r_step_nm * i for i in range(n_r)]
+    n_r = int(math.ceil((DRY_MARTINI_NONBONDED_CUTOFF_NM + bead_reach_nm) / SC_TABLE_R_STEP_NM)) + 2
+    r_values = [SC_TABLE_R_STEP_NM * i for i in range(n_r)]
 
     by_residue: Dict[str, Dict[str, Dict[str, Any]]] = {}
     sc_tasks = []
@@ -660,15 +621,15 @@ def _build_sc_table_group(
                     "cb_anchor_nm": cb_anchor_nm,
                     "cb_vector_unit": cb_vector_unit,
                     "sidechain_bead_frame_angles": sidechain_bead_frame_angles,
-                    "temperature": float(average_temperature),
+                    "temperature": float(DEFAULT_PRODUCTION_TEMP_UPSIDE),
                     "dist_min_nm": NUMERICAL_DISTANCE_GUARD_NM,
                 }
             )
 
     print(
         f"  sc_table sampling: {sum(len(c['state']) for c in conformers.values())} conformers, "
-        f"{direction_count} target directions, {len(sidechain_bead_frame_angles)} SC bead-frame sample(s), "
-        f"{n_r} radial x {theta_count} theta nodes"
+        f"{SC_TABLE_DIRECTION_COUNT} target directions, {len(sidechain_bead_frame_angles)} SC bead-frame sample(s), "
+        f"{n_r} radial x {SC_TABLE_THETA_COUNT} theta nodes"
     )
     for result in _parallel_map_ordered("SC-particle table", _run_sc_task_from_dict, sc_tasks):
         by_residue.setdefault(result["residue"], {})[result["target_label"]] = result
@@ -679,7 +640,7 @@ def _build_sc_table_group(
     max_rot = max(int(by_residue[r][targets[0]]["rotamer_count"]) for r in residues)
 
     rc = np.zeros((len(residues),), dtype=np.float32)
-    r_full = np.zeros((len(residues), max_rot, n_t, n_r, theta_count), dtype=np.float64)
+    r_full = np.zeros((len(residues), max_rot, n_t, n_r, SC_TABLE_THETA_COUNT), dtype=np.float64)
     for ri, residue in enumerate(residues):
         for ti, target in enumerate(targets):
             e = by_residue[residue][target]
@@ -691,27 +652,11 @@ def _build_sc_table_group(
         raise RuntimeError(f"sc_table does not vanish past the bead reach: |E| = {tail:g} kJ/mol at the last nodes")
 
     g = h5.create_group("sc_table")
-    _write_common_table_contract_attrs(
-        g,
-        table_family="SC-particle",
-        source_object="martini22_beads_of_ideal_geometry_rotamer_state_conformers",
-        target_object="dry_martini_particle_type_and_charge",
-        projection_ensemble="rotamer_state_conformers_x_sidechain_bead_frame_x_target_direction_grid",
-        runtime_representation="clamped_cubic_spline_r_theta",
-    )
     g.attrs["schema"] = SCHEMA_SC
     g.attrs["forcefield_name"] = "martini22"
     g.attrs["sample_dist_min_nm"] = np.float32(NUMERICAL_DISTANCE_GUARD_NM)
     g.attrs["sidechain_bead_frame_count"] = np.int32(len(sidechain_bead_frame_angles))
-    g.attrs["target_direction_count"] = np.int32(direction_count)
-    g.attrs["orientation_sampling"] = "target_direction_vector_grid"
-    g.attrs["average"] = "boltzmann_free_energy_over_conformers_and_azimuth"
-    g.attrs["average_temperature_upside"] = np.float32(average_temperature)
-    g.attrs["excluded_area_source"] = "none_direct_dry_martini_sc_particle_table"
-    g.attrs["attractive_control_source"] = "retained_direct_dry_martini_sc_particle_table"
-    g.attrs["isotropic_background_source"] = "none_direct_dry_martini_sc_particle_table"
-    g.attrs["relaxation"] = "rigid_rotated_geometry"
-    g.attrs["spline_control_quantity"] = "direct_rotamer_free_energy_kj_mol"
+    g.attrs["target_direction_count"] = np.int32(SC_TABLE_DIRECTION_COUNT)
     g.attrs["bead_reach_nm"] = np.float32(bead_reach_nm)
     g.create_dataset("restype_order", data=np.asarray([np.bytes_(x) for x in residues], dtype="S4"))
     g.create_dataset("target_order", data=np.asarray([np.bytes_(x) for x in targets], dtype="S8"))
@@ -726,7 +671,7 @@ def _build_sc_table_group(
 
     print(
         f"  sc_table: {len(residues)} residues x {len(targets)} targets, "
-        f"{theta_count} theta x {n_r} radial points, max {max_rot} rotamers"
+        f"{SC_TABLE_THETA_COUNT} theta x {n_r} radial points, max {max_rot} rotamers"
     )
 
 
@@ -834,7 +779,6 @@ def build_martini_h5(
     dry_ff_path: Path,
     martinize_path: Path,
     sidechain_lib_path: Path,
-    forcefield_name: str = "martini22",
 ) -> None:
     """Generate martini.h5 with both the particle and sidechain groups."""
     output_path = Path(output_path).expanduser().resolve()
@@ -842,16 +786,13 @@ def build_martini_h5(
     martinize_path = Path(martinize_path).expanduser().resolve()
     sidechain_lib_path = Path(sidechain_lib_path).expanduser().resolve()
     atomtypes, pair_params = parse_dry_forcefield(dry_ff_path)
-    residue_map = load_martini_forcefield(martinize_path, forcefield_name)
+    residue_map = load_martini_forcefield(martinize_path, "martini22")
     conformers = _sidechain_conformers(
         sidechain_lib_path, martinize_path, [r for r in CANONICAL_RESIDUES if residue_map[r]]
     )
     environment_targets = _environment_targets(dry_ff_path)
 
     def _writer(h5: h5py.File) -> None:
-        h5.attrs["schema"] = "martini_ff_combined"
-        h5.attrs["schema_particles"] = SCHEMA_PARTICLES
-        h5.attrs["schema_sc"] = SCHEMA_SC
         _build_particles_group(h5, atomtypes, pair_params, set(atomtypes))
         _build_sc_table_group(h5, residue_map, pair_params, conformers, active_targets=environment_targets)
 

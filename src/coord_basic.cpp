@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <iostream>
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 #include "vector_math.h"
 #include "device_nodes.h"
@@ -39,7 +38,6 @@ struct DistCoord : public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("distance"));
         VecArray posc1 = pos1.output;
         VecArray posc2 = pos2.output;
         for(int nt=0; nt<n_elem; ++nt) {
@@ -57,7 +55,6 @@ struct DistCoord : public CoordNode
     }
 
     virtual void propagate_deriv() {
-        Timer timer(string("distance_deriv"));
         VecArray pos_sens1 = pos1.sens;
         VecArray pos_sens2 = pos2.sens;
         for(int nt=0; nt<n_elem; ++nt) {
@@ -110,7 +107,6 @@ struct Dist2DCoord : public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("distance2d"));
         for(int nt=0; nt<n_elem; ++nt) {
             auto& p       = params[nt];
             auto x1       = pos1.output(dim1, p.atom[0]);
@@ -128,7 +124,6 @@ struct Dist2DCoord : public CoordNode
     }
 
     virtual void propagate_deriv() {
-        Timer timer(string("distance2d_deriv"));
         for(int nt=0; nt<n_elem; ++nt) {
             auto& p = params[nt];
             auto  d = sens(0, nt);
@@ -171,7 +166,6 @@ struct Dist1DCoord : public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("distance1d"));
         for(int nt=0; nt<n_elem; ++nt) {
             auto& p       = params[nt];
             auto x1       = pos1.output(dim1, p.atom[0]);
@@ -187,7 +181,6 @@ struct Dist1DCoord : public CoordNode
     }
 
     virtual void propagate_deriv() {
-        Timer timer(string("distance1d_deriv"));
         for(int nt=0; nt<n_elem; ++nt) {
             auto& p = params[nt];
             auto  d = sens(0, nt);
@@ -202,13 +195,11 @@ static RegisterNodeType<Dist1DCoord,2> dist1D_coord_node("Distance1D");
 
 struct AngleCoord : public CoordNode
 {
-    //struct alignas(16) Jac {float d[3][4];}; // padding for vector load/store
     struct Params { index_t atom[3];};
 
     int n_elem;
     CoordNode& pos;
     vector<Params> params;
-    //unique_ptr<Jac[]> jac;
     vector<float3> deriv1;
     vector<float3> deriv2;
     vector<float3> deriv3;
@@ -221,7 +212,6 @@ struct AngleCoord : public CoordNode
 	deriv1(n_elem),
 	deriv2(n_elem),
 	deriv3(n_elem)
-        //jac(new_aligned<Jac>(n_elem,1))
     {
         int n_dep = 3;  // number of atoms that each term depends on 
         check_size(grp, "id",              n_elem, n_dep);
@@ -232,8 +222,6 @@ struct AngleCoord : public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("angle"));
-        //float* posc = pos.output.x.get();
         VecArray posc = pos.output;
         for(int nt=0; nt<n_elem; ++nt) {
             auto& p = params[nt];
@@ -253,7 +241,6 @@ struct AngleCoord : public CoordNode
     }
 
     virtual void propagate_deriv() {
-        Timer timer(string("angle_deriv"));
         VecArray pos_sens = pos.sens;
         for(int nt=0; nt<n_elem; ++nt) {
             auto& p = params[nt];
@@ -300,8 +287,6 @@ struct DihedralCoord : public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("dihedral"));
-
         VecArray dihe_pos = output;
         float*   posv     = pos.output.x.get();
 
@@ -322,7 +307,6 @@ struct DihedralCoord : public CoordNode
     }
 
     virtual void propagate_deriv() {
-        Timer timer(string("dihedral_deriv"));
         float* pos_sens = pos.sens.x.get();
 
         for(int nt=0; nt<n_elem; ++nt) {
@@ -399,8 +383,6 @@ struct PosCenter : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("pos_center");
-
         for(int nd=0; nd<n_dim; ++nd) {
             for(int g=0; g<n_group; ++g) {
                 output(nd, g) = 0.0;
@@ -412,8 +394,6 @@ struct PosCenter : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer("d_pos_center");
-
         for(int nd=0; nd<n_dim; ++nd) {
             for(int g=0; g<n_group; ++g) {
                 auto scale_sens = sens(nd, g)*scale[g];

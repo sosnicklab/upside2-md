@@ -360,27 +360,4 @@ struct RegisterNodeType<NodeClass,4> {
     }
 };
 
-enum ValueType {CARTESIAN_VALUE=0, ANGULAR_VALUE=1, BODY_VALUE=2};
-
-//! \brief Compute central difference approximation to derivative
-std::vector<float> central_difference_deriviative(
-        const std::function<void()> &compute_value, std::vector<float> &input, std::vector<float> &output,
-        float eps=1e-2f, ValueType value_type = CARTESIAN_VALUE);
-
-
-static double relative_rms_deviation(
-        const std::vector<float> &reference, const std::vector<float> &actual) {
-    if(reference.size() != actual.size()) 
-        throw std::string("impossible size mismatch ") + 
-            std::to_string(reference.size()) + " " + std::to_string(actual.size());
-    double diff_mag2  = 0.;
-    double value1_mag2 = 0.;
-    for(size_t i=0; i<reference.size(); ++i) {
-        diff_mag2  += sqr(reference[i]-actual[i]);
-        value1_mag2 += sqr(reference[i]);
-    }
-    return sqrt(diff_mag2/value1_mag2);
-}
-
-
 #endif

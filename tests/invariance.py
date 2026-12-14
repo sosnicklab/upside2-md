@@ -83,7 +83,7 @@ def kinetic_classes(t):
         hold = (~protein & (roles == 'PO4'), int(ctrl.po4_z_hold_end_round))
     return cls, dynamic, hold
 
-def halfstep_excess(paths, cls, mass, names, time_step, n_frame=200):
+def halfstep_excess(paths, cls, mass, names, time_step):
     # The leapfrog logs the momentum half a step behind the coordinates, p = p(t) + (h/2) F + O(h^2), and
     # <p.F> = 0 in equilibrium, so its kinetic energy per degree of freedom exceeds kT/2 by (h^2/4) <F^2>/(m kT).
     sys.path.insert(0, upside_path + '/py')
@@ -94,7 +94,7 @@ def halfstep_excess(paths, cls, mass, names, time_step, n_frame=200):
         with tb.open_file(path) as t:
             pos = t.root.output.pos[:, 0]
             temp = t.root.output.temperature[0, 0]
-        for i in np.linspace(len(pos)//10, len(pos)-1, n_frame//len(paths)).astype(int):
+        for i in np.linspace(len(pos)//10, len(pos)-1, 200//len(paths)).astype(int):
             f2.append(np.sum(engine.deriv(pos[i]).astype('f8')**2, axis=1)/mass/temp)
         del engine
     f2 = np.mean(f2, axis=0)

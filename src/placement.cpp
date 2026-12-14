@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "affine.h"
 #include <vector>
 #include "spline.h"
@@ -300,8 +299,6 @@ struct PlacementNode: public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("placement"));
-
         VecArray affine_pos = alignment.output;
         VecArray pos        = output;
 
@@ -319,8 +316,6 @@ struct PlacementNode: public CoordNode
     }
 
     virtual void propagate_deriv() {
-      Timer timer(string("placement_deriv"));
-
       VecArray a_sens = alignment.sens;
       VecArray affine_pos = alignment.output;
 

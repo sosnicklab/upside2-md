@@ -5,7 +5,6 @@
 #include "h5_support.h"
 #include <initializer_list>
 #include <memory>
-#include "timing.h"
 
 struct SingleLogger {
     virtual void collect_samples() = 0;
@@ -82,7 +81,6 @@ struct H5Logger {
     {}
 
     void collect_samples() {
-        Timer timer(std::string("logger"));
         for(auto &sl: state_loggers) 
             sl->collect_samples();
 

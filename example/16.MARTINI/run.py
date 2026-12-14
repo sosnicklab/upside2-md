@@ -148,7 +148,6 @@ if job_stage == "prep":
         "--eq-66-nsteps", str(eq_66_nsteps),
         "--prod-70-burnin-nsteps", str(burnin_70_nsteps),
         "--prod-70-nsteps", str(BELT_GATE_PRODUCTION_STEPS),
-        "--prod-70-npt-enable", "0",
         "--eq-time-step", str(eq_time_step),
         "--prod-time-step", str(prod_time_step),
         "--eq-frame-steps", str(eq_frame_steps),

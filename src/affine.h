@@ -65,27 +65,6 @@ UPSIDE_HD inline void axis_angle_to_rot(
 
 
 
-//! \brief Compute the relative rotation between two reference frames (U1^{-1}*U2)
-//!
-//! The relative rotation of two rotations with respect to a common reference frame
-//! is the result of undoing rotation U1 then apply rotation U2, hence V=U1^{-1}*U2.
-UPSIDE_HD inline void relative_rotation(
-        float* restrict V,
-        const float* U1,
-        const float* U2) // V = transpose(U1) * U2
-{
-
-    V[0] = U1[0]*U2[0] + U1[3]*U2[3] + U1[6]*U2[6];
-    V[1] = U1[0]*U2[1] + U1[3]*U2[4] + U1[6]*U2[7];
-    V[2] = U1[0]*U2[2] + U1[3]*U2[5] + U1[6]*U2[8];
-    V[3] = U1[1]*U2[0] + U1[4]*U2[3] + U1[7]*U2[6];
-    V[4] = U1[1]*U2[1] + U1[4]*U2[4] + U1[7]*U2[7];
-    V[5] = U1[1]*U2[2] + U1[4]*U2[5] + U1[7]*U2[8];
-    V[6] = U1[2]*U2[0] + U1[5]*U2[3] + U1[8]*U2[6];
-    V[7] = U1[2]*U2[1] + U1[5]*U2[4] + U1[8]*U2[7];
-    V[8] = U1[2]*U2[2] + U1[5]*U2[5] + U1[8]*U2[8];
-}
-
 //! \brief Convert rotation from unit quaternion representation to 3x3 matrix
 //!
 //! The unit quaternion representation of rotations is a 4-dimensional unit
@@ -105,21 +84,6 @@ quat_to_rot(
     U[0*3+0] = a*a+b*b-c*c-d*d; U[0*3+1] = 2.f*b*c-2.f*a*d; U[0*3+2] = 2.f*b*d+2.f*a*c;
     U[1*3+0] = 2.f*b*c+2.f*a*d; U[1*3+1] = a*a-b*b+c*c-d*d; U[1*3+2] = 2.f*c*d-2.f*a*b;
     U[2*3+0] = 2.f*b*d-2.f*a*c; U[2*3+1] = 2.f*c*d+2.f*a*b; U[2*3+2] = a*a-b*b-c*c+d*d;
-}
-
-//! \brief Compute the relative rotation between two reference frames for quaternions
-//!
-//! The relative rotation of two rotations with respect to a common reference frame
-//! is the result of undoing rotation q1 then apply rotation q2, hence ret=q1^{-1}*q2.
-//! The inverse rotation for a quaternion is its quaternion complex-conjugate.
-UPSIDE_HD inline void
-relative_quat(float* restrict ret, const float* q1, const float* q2)
-// ret = conjugate(p) * q  -- it takes you from the right reference frame to the left
-{
-    ret[0] =  q1[0]*q2[0] + q1[1]*q2[1] + q1[2]*q2[2] + q1[3]*q2[3];
-    ret[1] = -q1[1]*q2[0] + q1[0]*q2[1] + q1[3]*q2[2] - q1[2]*q2[3];
-    ret[2] = -q1[2]*q2[0] - q1[3]*q2[1] + q1[0]*q2[2] + q1[1]*q2[3];
-    ret[3] = -q1[3]*q2[0] + q1[2]*q2[1] - q1[1]*q2[2] + q1[0]*q2[3];
 }
 
 #endif

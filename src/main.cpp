@@ -4,7 +4,6 @@
 #include "h5_support.h"
 #include <tclap/CmdLine.h>
 #include "deriv_engine.h"
-#include "timing.h"
 #include "thermostat.h"
 #include "device_engine.h"
 #include <chrono>
@@ -423,12 +422,6 @@ struct ReplicaExchange {
         }
     }
 
-    void reset_stats() {
-        for(auto& ss: swap_sets)
-            for(auto& sw: ss)
-                sw.n_success = sw.n_attempt = 0u;
-    }
-
     // The swap sets alternate by attempt number, which the caller counts from the round so that a restart
     // continues the alternation.
     void attempt_swaps(uint32_t seed, uint64_t round, uint64_t n_attempt, vector<System>& systems) {
@@ -509,8 +502,11 @@ static string curved_membrane_node(System& sys) {
 struct CurvatureChange {
     vector<CoordNode*> centers;   // the centre of curvature of each system
     vector<float> min_radius;     // the membrane's half-thickness, below which it has no inner leaflet
+    float relative_change;        // the largest step in log|R| of one attempt
 
-    CurvatureChange(vector<System>& systems) {
+    CurvatureChange(vector<System>& systems):
+        relative_change(0.05f)
+    {
         for(auto& sys: systems) {
             CoordNode* center = nullptr;
             for(auto &n: sys.engine.nodes)
@@ -530,7 +526,7 @@ struct CurvatureChange {
         }
     }
 
-    void attempt_change(uint32_t seed, uint64_t round, int ns, System& sys, float relative_change) {
+    void attempt_change(uint32_t seed, uint64_t round, int ns, System& sys) {
         RandomGenerator random(seed, CURVATURE_CHANGE_RANDOM_STREAM, 0u, round);
         float4 u = random.uniform_open_closed();
         VecArray center = centers[ns]->output;
@@ -556,44 +552,6 @@ struct CurvatureChange {
     }
 };
 
-
-vector<float> potential_deriv_agreement(DerivEngine& engine) {
-    vector<float> relative_error;
-    int n_atom = engine.pos->n_elem;
-    VecArray pos_array = engine.pos->output;
-
-    vector<float> input(n_atom*3);
-    for(int na=0; na<n_atom; ++na)
-        for(int d=0; d<3; ++d)
-            input[na*3+d] = pos_array(d,na);
-    std::vector<float> output(1);
-
-    auto do_compute = [&]() {
-        for(int na=0; na<n_atom; ++na)
-            for(int d=0; d<3; ++d)
-                pos_array(d,na) = input[na*3+d];
-        engine.compute(PotentialAndDerivMode);
-        output[0] = engine.potential;
-    };
-
-    for(auto &n: engine.nodes) {
-        if(n.computation->potential_term) {
-            auto &v = dynamic_cast<PotentialNode&>(*n.computation.get()).potential;
-            printf("%s: % 4.3f\n", n.name.c_str(), v);
-        }
-    }
-    printf("\n\n");
-
-    auto central_diff_jac = central_difference_deriviative(do_compute, input, output, 1e-3);
-    vector<float> deriv_array;
-    for(int na=0; na<n_atom; ++na)
-        for(int d=0; d<3; ++d)
-            deriv_array.push_back(engine.pos->sens(d,na));
-
-    relative_error.push_back(
-            relative_rms_deviation(central_diff_jac, deriv_array));
-    return relative_error;
-}
 
 int upside_main(int argc, const char* const * argv, int verbose=1)
 try {
@@ -651,10 +609,6 @@ try {
             "simulation time between applications of curvature change (0 means no curvature change, default 0.)", 
             false, 0., "float", cmd);
 
-    ValueArg<double> relative_curvature_radius_change_arg("", "relative-curvature-radius-change", 
-            "Maximum amount of curvature radius adjustment (default 0.05)", 
-            false, 0.05, "float", cmd);
-
     ValueArg<string> integrator_arg("", "integrator", 
             "Use this option to control which Integrator are used.  Available levels are v(verlet) or mv(multi-step verlet). "
             "Default is verlet.",
@@ -685,11 +639,6 @@ try {
             "Use this option to control which arrays are stored in /output.  Available levels are basic, detailed, "
             "or extensive.  Default is detailed.",
             false, "", "basic, detailed, extensive", cmd);
-    SwitchArg potential_deriv_agreement_arg("", "potential-deriv-agreement",
-            "(developer use only) check the agreement of the derivative with finite differences "
-            "of the potential for the initial structure.  This may give strange answers for native structures "
-            "(no steric clashes may given an agreement of NaN) or random structures (where bonds and angles are "
-            "exactly at their equilibrium values).  Interpret these results at your own risk.", cmd, false);
     SwitchArg record_momentum_arg("", "record-momentum",
             "record the momentum (so that the trajectory can be exactly restarted)"
             " the momentum will be recorded in output.mom ",
@@ -700,7 +649,6 @@ try {
             " To restart the trajectory, make sure to copy the end momentum of last run to input.mom (similar to the pos treatment when restarting):"
             " check examples for continue the simulation",
             cmd, false);
-    ValueArg<string> set_param_arg("", "set-param", "Developer use only", false, "", "param_arg", cmd);
     UnlabeledMultiArg<string> config_args("config_files","configuration .h5 files", true, "h5_files");
     cmd.add(config_args);
     cmd.parse(argc, argv);
@@ -710,20 +658,6 @@ try {
         std::string invocation(argv[0]);
         for(auto arg=argv+1; arg!=argv+argc; ++arg) invocation += string(" ") + *arg;
         if(verbose) printf("%s\n", invocation.c_str());
-
-        map<string,vector<float>> set_param_map;
-        if(set_param_arg.getValue().size()) {
-            auto param_file = h5_obj(H5Fclose, H5Fopen(set_param_arg.getValue().c_str(),
-                        H5F_ACC_RDONLY, H5P_DEFAULT));
-
-            for(const string& node_name: node_names_in_group(param_file.get(), ".")) {
-                set_param_map[node_name] = vector<float>();
-                auto& values = set_param_map[node_name];
-                traverse_dset<1,float>(param_file.get(), node_name.c_str(), [&](size_t i, float x) {
-                        values.push_back(x);});
-            }
-        }
-
 
         float dt = time_step_arg.getValue();
         if(!(dt > 0.f)) throw string("--time-step must be positive");
@@ -874,7 +808,6 @@ try {
         int curvature_changer_interval = 0;
         if(curvature_changer_interval_arg.getValue())
             curvature_changer_interval = max(1.,round(curvature_changer_interval_arg.getValue()/(inner_step*dt)));
-        float relative_curvature_radius_change = relative_curvature_radius_change_arg.getValue();
 
         // system 0 is the minimum temperature
         int n_system = systems.size();
@@ -993,16 +926,6 @@ try {
                     throw string("node ") + n.name + " must feed only fast-level terms of the multi-step integrator";
             }
 
-            // Override parameters as instructed by users
-            for(const auto& p: set_param_map) {
-                auto& computation = sys->engine.get(p.first).computation;
-                if(computation->get_param().size() != p.second.size())
-                    throw string("--set-param ") + p.first + ": expected " +
-                        to_string(computation->get_param().size()) + " parameters but got " + to_string(p.second.size());
-                computation->set_param(p.second);
-            }
-
-
             if (user_defined_input) 
                 traverse_dset<3,float>(sys->input.get(), "/input/pos", [&](size_t na, size_t d, size_t ns, float x) { 
                         sys->engine.pos->output(d,na) = x;});
@@ -1011,15 +934,6 @@ try {
                         sys->engine.pos->output(d,na) = x;});
 
             if(verbose) printf("%s\nn_atom %i\n\n", config_paths[ns].c_str(), sys->n_atom);
-
-            if(potential_deriv_agreement_arg.getValue()){
-                sys->engine.compute(PotentialAndDerivMode);
-                if(verbose) printf("Initial potential:\n");
-                auto relative_error = potential_deriv_agreement(sys->engine);
-                if(verbose) printf("overall potential relative error: ");
-                for(auto r: relative_error) printf(" %.5f", r);
-                if(verbose) printf("\n");
-            }
 
             sys->thermostat = OrnsteinUhlenbeckThermostat(
                     sys->random_seed,
@@ -1466,7 +1380,7 @@ try {
                                                                             restart_using_momentum_arg.getValue());
 
                         if(curvature_changer_interval && !(sys.round_num % curvature_changer_interval))
-                            curvature_changer->attempt_change(sys.random_seed, sys.round_num, ns, sys, relative_curvature_radius_change);
+                            curvature_changer->attempt_change(sys.random_seed, sys.round_num, ns, sys);
 
                         do_break = ends_block(nr);
                     }
@@ -1562,14 +1476,6 @@ try {
                 if(verbose)printf("\n");
             }
         } catch(...) {}  // stats reporting is optional
-
-#ifdef COLLECT_PROFILE
-        if(verbose) {
-            printf("\n");
-            global_time_keeper.print_report(inner_step*systems[0].round_num+1); //  FIXME inner_step
-            printf("\n");
-        }
-#endif
     } catch(const string &e) {
         fprintf(stderr, "\n\nERROR: %s\n", e.c_str());
         return 1;

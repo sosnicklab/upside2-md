@@ -53,8 +53,6 @@ def traj_from_upside(seq, time, pos, chain_first_residue, chain_counts, add_extr
     assert seq.shape == (n_res,)
 
     topo = md.Topology()
-    # ch = topo.add_chain()
-    # res = topo.add_residue((restype if restype!='CPR' else 'PRO'), ch[chain_idx], resSeq=i)
 
     # Main atoms
     expanded_pos_columns = []
@@ -76,9 +74,6 @@ def traj_from_upside(seq, time, pos, chain_first_residue, chain_counts, add_extr
             res_upper = n_res
 
         for nr in range(res_min, res_upper):
-            # if nr in chain_first_residue:
-            #     current_chain = topo.add_chain()
-
             try:
                 seq_r = str(seq[nr], 'utf-8')
             except TypeError:
@@ -244,31 +239,6 @@ def load_upside_ref(fname, add_atoms=True):
 
     return traj_from_upside(seq, time, xyz, chain_first_residue, chain_counts, add_extra_atoms=add_atoms)
 
-def ca_contact_pca(traj, n_pc, cutoff_angstroms=8., variance_scaled=True):
-    from sklearn.decomposition import TruncatedSVD
-    m =  (10.*md.compute_contacts(traj,scheme='ca')[0]<cutoff_angstroms)
-    m = m-m.mean(axis=0)
-    trunc_svd = TruncatedSVD(n_pc).fit(m)
-    pc = trunc_svd.transform(m) / (trunc_svd.explained_variance_ratio_ if variance_scaled else 1.)
-    del m
-    return pc
-
-
-def kmeans_cluster(pc, rmsd, n_clusters):
-    import sklearn.cluster
-    assert len(pc.shape) == 2
-    assert len(pc) == len(rmsd)
-
-    km = sklearn.cluster.KMeans(n_clusters=n_clusters).fit(pc)
-    n_labels = 1+np.max(km.labels_)
-    assert n_labels == n_clusters
-    label_rmsd = np.array([np.mean(rmsd[km.labels_==i]) for i in range(n_labels)])
-    label_order = np.argsort(label_rmsd)
-    # permute the labels so that they are in order of average RMSD
-    labels=np.choose(km.labels_[:],np.argsort(label_order)[:,None])
-    # label_rmsd = np.array([np.mean(r[labels==i]) for i in range(n_labels)])
-    return labels
-
 def extract_bb_pos_angstroms(traj):
     # extract N,CA,C positions for measurements
     bb_sele = traj.top.select("backbone")
@@ -277,113 +247,3 @@ def extract_bb_pos_angstroms(traj):
     pos = 10.*traj.atom_slice(bb_sele).xyz[:,np.array(bb_3)]
     assert pos.shape[1] == traj.n_residues*3
     return pos
-
-
-def compute_upside_values(config_path, traj, outputs=dict(), named_values=dict()):
-    import upside_engine as ue
-    pos = extract_bb_pos_angstroms(traj)
-
-    # dists = np.sqrt(np.sum((pos[:,1:]-pos[:,:-1])**2, axis=-1))
-    # print [(arr.mean(), np.std(arr)) for arr in (dists[:,0::3], dists[:,1::3], dists[:,2::3])]
-
-    ret = dict()
-    ret['energy'] = []
-    for nm in list(outputs)+list(named_values):
-        ret[nm] = []
-
-    if len(ret) != 1+len(outputs)+len(named_values):
-        raise RuntimeError('Some of the output or value names are repeated')
-
-    engine = ue.Upside(config_path)
-    assert engine.n_atom == pos.shape[1]
-    for x in pos:
-        # must compute energy before any other quantities
-        ret['energy'].append(engine.energy(x))
-
-        for nm, node_name in outputs.items():
-            ret[nm].append(engine.get_output(node_name))
-
-        for nm, (value_shape, node_name, log_name) in named_values.items():
-            ret[nm].append(
-                    engine.get_value_by_name(
-                        value_shape, node_name, log_name))
-    for k,v in ret.items():
-        ret[k] = np.stack(v, axis=0)
-
-    return ret
-
-def pick_representative_point(coord, sigma_fraction=0.2):
-    from sklearn.neighbors import KernelDensity
-    assert len(coord.shape) == 2
-    sigma = np.sqrt(np.var(coord,axis=0).mean(axis=0))
-    
-    # Now we will perform kernel density estimation at each data point.
-    # We will use a fairly large bandwidth, because we want the mode of the 
-    # gross structure of the probability, not dependent on the tiny but sharp
-    # clusters.
-    
-    kde = KernelDensity(bandwidth=sigma_fraction*sigma,rtol=1e-2)
-    density = np.exp(kde.fit(coord).score_samples(coord));
-    return np.argmax(density)
-
-def pick_all_representative_points(coord, labels, sigma_fraction=0.1):
-    assert len(labels.shape) == 1
-    assert coord.shape == (labels.shape[0],coord.shape[1])
-    n_label = 1+np.max(labels)
-    ret = []
-    for i in range(n_label):
-        good = labels==i
-        all_idx = np.arange(len(coord))[good]
-        ret.append(all_idx[pick_representative_point(coord[good])])
-    return np.array(ret)
-
-def select(traj, sel_text):
-    return traj.atom_slice(traj.topology.select(sel_text))
-
-class ca_interfacial_rmsd_angstroms:
-
-    def __init__(self, native, group1, group2, ca_cutoff_angstroms=10., verbose=True):
-        self.native = native[0]  # ensure only a single frame is passed
-
-        res_group1, res_group2 = [np.array(sorted(set([native.topology.atom(i).residue.index for i in g])))
-                for g in (group1,group2)]
-
-        contact_pairs = np.array([(i,j) for i in res_group1 for j in res_group2])
-        is_contact = (10.*md.compute_contacts(native,scheme='ca', contacts=contact_pairs)[0]<ca_cutoff_angstroms)[0]
-        contacts = contact_pairs[is_contact]
-                
-        interface_residues = sorted(set(contacts[:,0]).union(set(contacts[:,1])))
-        if verbose:
-            print ('%i interface residues (%i,%i)' % (
-                    len(interface_residues), len(set(contacts[:,0])), len(set(contacts[:,1]))))
-        self.interface_atom_indices = np.array([a.index for a in native.topology.atoms
-                                                   if  a.residue.index in interface_residues])
-
-    def compute_irmsd(self, traj):
-        return 10.*md.rmsd(traj, self.native, atom_indices=self.interface_atom_indices)
-    
-
-def ca_rmsd_angstroms(traj, native, cut_tails=False, verbose=True):
-    ''' Computes RMSD of the CA atoms in angstroms, rather than the MDTraj default of nanometers.  If 
-    cut_tails is True, the secondary structure of the native will be computed first, and all 
-    all residues before the first helix or sheet and all residues after the last helix or sheet will
-    be excluded from the RMSD.  This is convenient to avoid computing the RMSD of unstructured tails.
-    If verbose is True, the default, then the number of excluded residues on each end will be printed for
-    diagnostics.  You must pass full structures, not CA structures, to this function.'''
-    ca_traj = select(traj, 'name CA')
-    native_dssp = md.compute_dssp(native)[0]
-
-    first_residue = 0
-    last_residue = len(native_dssp)
-    if cut_tails:
-        while first_residue<len(native_dssp) and native_dssp[first_residue ] in ('C','NA'): 
-            first_residue += 1
-        while last_residue>=0                and native_dssp[last_residue-1] in ('C','NA'):
-            last_residue  -= 1
-        if verbose:
-            print ('RMSD excluded %i residues from N-terminus and %i residues from C-terminus, leaving %i residues'%(
-                    first_residue, len(native_dssp)-last_residue, last_residue-first_residue))
-
-    # convert RMSD to angstroms
-    sel = 'name CA and resid %i to %i'%(first_residue,last_residue-1)
-    return 10.*md.rmsd(select(traj, sel), select(native,sel))

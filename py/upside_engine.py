@@ -102,9 +102,6 @@ def in_process_upside(args, verbose=True):
     exec_args = ['python_library', '--re-raise-signal'] + args
     exec_c_strs = [ct.c_char_p(s.encode('utf-8')) for s in exec_args]
 
-    # c_str_length = 1+max(len(a) for a in args)
-    # print 'arg length %i' % c_str_length
-
     # build the strings into a char** for C
     c_arr_t = (ct.c_char_p * len(exec_args))
     c_arr = c_arr_t()
@@ -112,7 +109,6 @@ def in_process_upside(args, verbose=True):
         c_arr[i] = a
 
     calc.upside_main.restype  = ct.c_int
-    # calc.upside_main.argtypes = [ct.c_int, ct.POINTER(ct.c_char_p)]
     calc.upside_main.argtypes = [ct.c_int, c_arr_t, ct.c_int]
 
     retcode = calc.upside_main(len(exec_args), c_arr, int(verbose))

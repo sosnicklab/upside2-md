@@ -5,7 +5,6 @@
 #include "deriv_engine.h"
 #include "vector_math.h"
 #include "h5_support.h"
-#include "timing.h"
 #include <algorithm>
 #include "Float4.h"
 #include "edge_params.h"
@@ -49,7 +48,6 @@ struct PairlistComputation {
                 const float* aligned_pos1, const int pos1_stride, int* id1, 
                 const float* aligned_pos2, const int pos2_stride, int* id2)
         {
-            Timer t1("pairlist_cache_check");
             // Find maximum deviation from cached positions to determine if cache must be rebuilt
             auto max_dist_exceeded = Float4();
             auto id_changed = Int4();
@@ -80,15 +78,12 @@ struct PairlistComputation {
                     id_changed |= Int4(id2+i)!=Int4(cache_id2+i);
                 }
             }
-            t1.stop();
 
             // We don't do early bailout since the cache should be valid most of the time
             if(cache_valid && max_dist_exceeded.none() && id_changed.none()) return;
-            // printf("cache rebuild\n");
 
             // If we reach here, we must rebuild the cache
 
-            Timer t2("pairlist_cache_rebuild");
             // Store the new cache positions
             cache_cutoff = cutoff + cache_buffer;
 
@@ -160,7 +155,6 @@ struct PairlistComputation {
                 cache_edge_indices2[i] = cache_edge_indices2[i-i%4]; // just put something sane here
             }
             cache_valid = true;
-            // printf("found %i cache edges\n", cache_n_edge);
         }
 
     public:
@@ -196,11 +190,9 @@ struct PairlistComputation {
         void find_edges(float cutoff,
                         const float* aligned_pos1, const int pos1_stride, int* id1, 
                         const float* aligned_pos2, const int pos2_stride, int* id2) {
-            // Timer timer_total("find_edges");
             ensure_cache_valid<acceptable_id_pair>(cutoff,
                     aligned_pos1, pos1_stride, id1,
                     aligned_pos2, pos2_stride, id2);
-            // Timer timer("pairlist_refine");
 
             int ne=0;
             alignas(16) int32_t offset_v[4] = {0,1,2,3};
@@ -419,7 +411,6 @@ struct InteractionGraph{
                 cutoff = std::max(cutoff, IType::cutoff(interaction_param+(nt1*n_type2+nt2)*n_param));
         float new_buffer = 1.0f + 0.2f*cutoff;
         pairlist.change_cache_buffer(new_buffer);
-        // printf("using cache_buffer %.2f for %i %i %i\n", new_buffer, n_dim1, n_dim2, int(symmetric));
     }
 
     std::vector<float> get_param() const {
@@ -496,7 +487,6 @@ struct InteractionGraph{
                                 (symmetric?pos1:pos2).get(), n_dim2a, (symmetric?sequence_id1:sequence_id2).get());
             n_edge = pairlist.n_edge;
         }
-        // printf("n_edge for n_dim1 %i n_dim2 %i n_elem1 %i n_elem2 %i is %i\n", n_dim1, n_dim2, n_elem1, n_elem2, n_edge);
 
         // Compute edge values
         if(param_deriv) {

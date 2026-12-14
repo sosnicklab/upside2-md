@@ -215,59 +215,56 @@ def derive_lipid_net_charges(upside_home: Path, lipid_name: str) -> dict:
     return charges
 
 
-def parse_prepare_args(argv=None):
+def parse_prepare_args(argv):
     parser = argparse.ArgumentParser(
         description="Pack a protein into a CHARMM-GUI bilayer and convert it to an Upside hybrid stage input."
     )
     parser.add_argument("--pdb-id", required=True, help="Runtime PDB id for stage conversion")
     parser.add_argument("--runtime-pdb-output", required=True)
-    parser.add_argument("--prepare-structure", type=int, default=1, choices=[0, 1])
-    parser.add_argument("--stage", default=None, choices=sorted(STAGE_SOFT_CORE_LAMBDA),
+    parser.add_argument("--prepare-structure", type=int, required=True, choices=[0, 1])
+    parser.add_argument("--stage", choices=sorted(STAGE_SOFT_CORE_LAMBDA),
                         help="pair tables of the UPSIDE input conversion")
     parser.add_argument("--run-dir", required=True)
 
     parser.add_argument("--lipid-name", required=True,
                         help="Membrane lipid moleculetype name(s), comma-separated for a mixed bilayer "
                              "(e.g. DOPC or POPE,POPG); topology read from the input ITP files")
-    parser.add_argument("--membrane-pdb", default=None,
+    parser.add_argument("--membrane-pdb",
                         help="CHARMM-GUI membrane CG PDB (gromacs/step5_charmm2gmx.pdb); must carry a CRYST1 box")
-    parser.add_argument("--membrane-top", default=None,
+    parser.add_argument("--membrane-top",
                         help="CHARMM-GUI system.top for the lipid-count cross-check")
-    parser.add_argument("--protein-cg-pdb", default=None,
+    parser.add_argument("--protein-cg-pdb",
                         help="martinize MARTINI22 CG PDB of the protein (BB+SC envelope; prep-time geometric aid only)")
-    parser.add_argument("--opm-reference", default=None,
+    parser.add_argument("--opm-reference",
                         help="OPM membrane-oriented reference PDB for --protein-orientation-mode opm")
-    parser.add_argument("--protein-aa-pdb", default=None)
-    parser.add_argument("--hybrid-mapping-output", default=None)
-    parser.add_argument("--hybrid-bb-map-json-output", default=None)
+    parser.add_argument("--protein-aa-pdb")
+    parser.add_argument("--hybrid-mapping-output")
+    parser.add_argument("--hybrid-bb-map-json-output")
 
-    parser.add_argument("--xy-scale", type=float, default=1.0)
-    parser.add_argument("--box-padding-xy", type=float, default=0.0)
-    parser.add_argument("--box-padding-z", type=float, default=0.0)
-    parser.add_argument("--membrane-thickness-angstrom", type=float, default=0.0,
+    parser.add_argument("--xy-scale", type=float)
+    parser.add_argument("--box-padding-xy", type=float)
+    parser.add_argument("--box-padding-z", type=float)
+    parser.add_argument("--membrane-thickness-angstrom", type=float,
                         help="Equilibrated membrane P-P thickness for the ion count; 0 = measure it from the "
                              "packed lipids' PO4 beads (use the equilibrated dry-MARTINI value so production is 0.15 M)")
-    parser.add_argument("--salt-molar", type=float, default=0.15)
-    parser.add_argument("--explicit-ions", type=int, choices=[0, 1], default=1)
-    parser.add_argument("--ion-cutoff", type=float, default=4.0)
-    parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument("--salt-molar", type=float)
+    parser.add_argument("--ion-cutoff", type=float)
+    parser.add_argument("--seed", type=int)
 
-    parser.add_argument("--protein-lipid-cutoff", type=float, default=3.0)
+    parser.add_argument("--protein-lipid-cutoff", type=float)
     parser.add_argument(
         "--protein-orientation-mode",
         choices=["input", "lay-flat", "opm"],
-        default="input",
         help="input: keep the input orientation; lay-flat: PCA thinnest axis -> bilayer normal; "
              "opm: superpose onto an OPM membrane-oriented reference (--opm-reference).",
     )
     parser.add_argument(
         "--protein-pbc-margin",
         type=float,
-        default=15.0,
         help="Minimum solvent/lipid belt (Angstrom) added around the protein on each side so it "
              "does not interact with its periodic image (>= the dry-MARTINI nonbonded cutoff).",
     )
-    parser.add_argument("--summary-json", default=None)
+    parser.add_argument("--summary-json", required=True)
     return parser.parse_args(argv)
 
 
@@ -624,29 +621,22 @@ def prepare_mixed_structure(args, runtime_pdb):
 
     # Ions occupy the solvent-accessible volume only (implicit solvent): the box minus the membrane slab
     # and the protein outside it, and never inside the hydrophobic interior.
-    if int(args.explicit_ions):
-        salt_pairs = estimate_salt_pairs(
-            box_lengths=box_lengths,
-            salt_molar=float(args.salt_molar),
-            excluded_volume_a3=env_geometry["excluded_volume_a3"],
-        )
-        n_na = int(salt_pairs + max(0, -system_charge))
-        n_cl = int(salt_pairs + max(0, system_charge))
-        ion_atoms = place_ions(
-            atoms=packed_atoms,
-            box_lengths=box_lengths,
-            n_na=n_na,
-            n_cl=n_cl,
-            cutoff=float(args.ion_cutoff),
-            rng=np.random.default_rng(int(args.seed)),
-            reject=reject_inside_slab(*env_geometry.pop("membrane_z_range")),
-        )
-    else:
-        salt_pairs = 0
-        n_na = 0
-        n_cl = 0
-        ion_atoms = []
-        env_geometry.pop("membrane_z_range")
+    salt_pairs = estimate_salt_pairs(
+        box_lengths=box_lengths,
+        salt_molar=float(args.salt_molar),
+        excluded_volume_a3=env_geometry["excluded_volume_a3"],
+    )
+    n_na = int(salt_pairs + max(0, -system_charge))
+    n_cl = int(salt_pairs + max(0, system_charge))
+    ion_atoms = place_ions(
+        atoms=packed_atoms,
+        box_lengths=box_lengths,
+        n_na=n_na,
+        n_cl=n_cl,
+        cutoff=float(args.ion_cutoff),
+        rng=np.random.default_rng(int(args.seed)),
+        reject=reject_inside_slab(*env_geometry.pop("membrane_z_range")),
+    )
 
     protein_atoms, bb_entries = build_backbone_with_virtual_bb(
         protein_backbone_atoms, bb_type_by_residue, bb_secondary_by_residue
@@ -688,7 +678,6 @@ def prepare_mixed_structure(args, runtime_pdb):
         "box_angstrom": [float(v) for v in box_lengths],
         "protein_charge": int(protein_charge),
         "membrane_charge": int(membrane_charge),
-        "explicit_ions": int(args.explicit_ions),
         "salt_pairs_target": int(salt_pairs),
         "na_added": int(n_na),
         "cl_added": int(n_cl),
@@ -736,24 +725,10 @@ def run_prepare_command(argv):
         )
 
     if args.stage:
-        with temporary_env(
-            {
-                "UPSIDE_MARTINI_FF_DIR": os.environ.get(
-                    "UPSIDE_MARTINI_FF_DIR", str(REPO_ROOT / "example" / "16.MARTINI" / "dryMARTINI_itp")
-                ),
-                "UPSIDE_MARTINI_ENERGY_CONVERSION": os.environ.get(
-                    "UPSIDE_MARTINI_ENERGY_CONVERSION", str(DEFAULT_MARTINI_ENERGY_CONVERSION)
-                ),
-                "UPSIDE_MARTINI_LENGTH_CONVERSION": os.environ.get(
-                    "UPSIDE_MARTINI_LENGTH_CONVERSION", str(DEFAULT_MARTINI_LENGTH_CONVERSION)
-                ),
-            }
-        ):
-            convert_stage(pdb_id=args.pdb_id, stage=args.stage, run_dir=args.run_dir, runtime_pdb=runtime_pdb)
+        convert_stage(pdb_id=args.pdb_id, stage=args.stage, run_dir=args.run_dir, runtime_pdb=runtime_pdb)
         summary["upside_input"] = str(Path(args.run_dir).expanduser().resolve() / "test.input.up")
 
-    summary_path = (Path(args.summary_json).expanduser().resolve() if args.summary_json
-                    else runtime_pdb.with_suffix(".prep_summary.json"))
+    summary_path = Path(args.summary_json).expanduser().resolve()
     write_summary(summary_path, summary)
     print(f"Preparation summary written to: {summary_path}")
 
@@ -914,7 +889,6 @@ def prepare_workflow_hybrid_artifacts(args):
             "--protein-orientation-mode", args.protein_orientation_mode,
             "--protein-pbc-margin", str(args.protein_pbc_margin),
             "--salt-molar", str(args.salt_molar),
-            "--explicit-ions", str(args.explicit_ions),
             "--protein-lipid-cutoff", f"{float(args.protein_lipid_cutoff):.6g}",
             "--ion-cutoff", str(args.ion_cutoff),
             "--xy-scale", str(args.xy_scale),
@@ -979,7 +953,7 @@ def set_hybrid_control_mode(up_file: Path, activation_stage: str):
         grp.attrs["activation_stage"] = np.bytes_(activation_stage)
 
 
-def inject_protein_position_restraints(up_file: Path, spring_const: float = 10.0):
+def inject_protein_position_restraints(up_file: Path):
     """Hold the protein's N/CA/C carriers during the soft-core minimisation. The O and BB slots are derived
     sites the engine places, so they take no restraint."""
     import h5py
@@ -992,7 +966,7 @@ def inject_protein_position_restraints(up_file: Path, spring_const: float = 10.0
         grp.attrs["arguments"] = np.array([np.bytes_("pos")])
         grp.create_dataset("restraint_indices", data=carriers)
         grp.create_dataset("ref_pos", data=np.asarray(h5["/input/pos"][:][carriers, :, 0], dtype=np.float32))
-        grp.create_dataset("spring_const_xyz", data=np.full((len(carriers), 3), float(spring_const), dtype=np.float32))
+        grp.create_dataset("spring_const_xyz", data=np.full((len(carriers), 3), 10.0, dtype=np.float32))
 
 
 def remove_protein_position_restraints(up_file: Path):
@@ -1561,7 +1535,6 @@ def add_hybrid_workflow_arguments(parser):
                         help="OPM membrane-oriented reference PDB (for --protein-orientation-mode opm)")
     parser.add_argument("--extract-vtf-script", default=Config.text("EXTRACT_VTF_SCRIPT", str(PY_DIR / "martini_extract_vtf.py")))
     parser.add_argument("--salt-molar", type=float, default=Config.floating("SALT_MOLAR", 0.15))
-    parser.add_argument("--explicit-ions", type=int, choices=[0, 1], default=Config.integer("EXPLICIT_IONS", 1))
     parser.add_argument("--protein-lipid-cutoff", type=float, default=Config.floating("PROTEIN_LIPID_CUTOFF", 0.0))
     parser.add_argument("--ion-cutoff", type=float, default=Config.floating("ION_CUTOFF", 10.0))
     parser.add_argument("--xy-scale", type=float, default=Config.floating("XY_SCALE", 1.0))
@@ -1595,7 +1568,6 @@ def add_hybrid_workflow_arguments(parser):
     parser.add_argument("--prod-time-step", type=float, default=Config.floating("PROD_TIME_STEP", MARTINI_MD_TIME_STEP))
     parser.add_argument("--eq-frame-steps", type=int, default=Config.integer("EQ_FRAME_STEPS", 1000))
     parser.add_argument("--prod-frame-steps", type=int, default=Config.integer("PROD_FRAME_STEPS", 50))
-    parser.add_argument("--prod-70-npt-enable", type=int, default=Config.integer("PROD_70_NPT_ENABLE", 0))
     parser.add_argument("--prep-seed", default=os.environ.get("PREP_SEED"))
     parser.add_argument("--seed", default=os.environ.get("SEED"))
     parser.add_argument("--continue-stage-70-from", default=Config.text("CONTINUE_STAGE_70_FROM", ""))
@@ -1848,7 +1820,7 @@ def run_stage70_handoff(args, files, source_stage: Path):
     the 6.6 restraint, 10 kJ/mol/nm^2, already leaves the phosphates about 5 A of play); production holds the PO4
     heights for its first 150 rounds after the burn-in (`start_production_po4_hold`)."""
     stage_file = files["7.0"]
-    prepare_stage_file(args, stage_file, "hard", args.prod_70_npt_enable, 0, "production", "production_handoff")
+    prepare_stage_file(args, stage_file, "hard", 0, 0, "production", "production_handoff")
     handoff_initial_position(source_stage, stage_file)
     assert_hybrid_stage_active(stage_file, "production_handoff", "production")
     run_minimization_stage(args, "7.0", stage_file, args.min_70_max_iter)
@@ -1888,13 +1860,7 @@ def run_hybrid_workflow_command(argv):
 
 if __name__ == "__main__":
     argv = sys.argv[1:]
-    if argv and argv[0] == "prepare":
-        run_prepare_command(argv[1:])
-    elif argv and argv[0] == "run-hybrid-workflow":
+    if argv and argv[0] == "run-hybrid-workflow":
         run_hybrid_workflow_command(argv[1:])
     else:
-        raise SystemExit(
-            "Unsupported command. Use:\n"
-            "  martini_prepare_system.py prepare [options]\n"
-            "  martini_prepare_system.py run-hybrid-workflow [options]"
-        )
+        raise SystemExit("Unsupported command. Use:\n  martini_prepare_system.py run-hybrid-workflow [options]")

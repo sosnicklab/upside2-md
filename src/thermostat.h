@@ -31,8 +31,6 @@ struct OrnsteinUhlenbeckThermostat
                 update_parameters();
             }
 
-        OrnsteinUhlenbeckThermostat& set_timescale(float timescale_) {
-            timescale = timescale_; update_parameters(); return *this;}
         OrnsteinUhlenbeckThermostat& set_temp     (float temp_)      {
             temp      = temp_;      update_parameters(); return *this;}
         OrnsteinUhlenbeckThermostat& set_delta_t  (float delta_t_)   {

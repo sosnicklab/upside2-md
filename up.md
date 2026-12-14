@@ -164,7 +164,7 @@ pos
 
 | Node | Key datasets/attrs | Notes |
 |---|---|---|
-| `martini_potential` | `@cutoff`, `@n_points=1000`, `@optimized_format`, `@soft_core_lambda`, `@x_len/y_len/z_len`, `combined_energy_grids (n,1000)`, `combined_energy_end_slopes (n,2)` | Precomputed LJ+Coulomb spline table; per-bead-type-pair energy grid, fitted as a cubic spline clamped to the analytic dV/dr (E_up/A) at `@r_min_ang` and, from inside, at `@r_max_ang`, where the potential-shifted LJ keeps a force. `@soft_core_lambda` 0 is the published potential; 0.01 (stage 6.0 only) is its GROMACS soft core, (1-lambda) V(r_sc) with r_sc = (4 sigma^6 lambda^2 + r^6)^(1/6), as CHARMM-GUI's step 6.0 minimisation uses; the preparation's `inject_particles_table` builds the tables from it, and the engine reads only the tables |
+| `martini_potential` | `@cutoff`, `@n_points=1000`, `@soft_core_lambda`, `@x_len/y_len/z_len`, `combined_energy_grids (n,1000)`, `combined_energy_end_slopes (n,2)` | Precomputed LJ+Coulomb spline table; per-bead-type-pair energy grid, fitted as a cubic spline clamped to the analytic dV/dr (E_up/A) at `@r_min_ang` and, from inside, at `@r_max_ang`, where the potential-shifted LJ keeps a force. `@soft_core_lambda` 0 is the published potential; 0.01 (stage 6.0 only) is its GROMACS soft core, (1-lambda) V(r_sc) with r_sc = (4 sigma^6 lambda^2 + r^6)^(1/6), as CHARMM-GUI's step 6.0 minimisation uses; the preparation's `inject_particles_table` builds the tables from it, and the engine reads only the tables |
 | `martini_sc_table_1body` | `env_atom_index`, `env_target_index`, `row_*`, `grid_ang`, `theta_grid`, `rotamer_count`, `rotamer_full_energy_eup`, `@x_len/y_len/z_len`; optional `@cache_buffer` (default 1 A, not written by the preparation) | Side-chain/environment energy per rotamer row from the `/sc_table` of `martini.h5` (2.6): a clamped cubic spline in r and theta, cut off at the last radial node; each environment atom maps to the target of its bead type and charge |
 | `dist_spring` | `id (N,2)`, `equil_dist (N,)`, `spring_const (N,)`, `@x_len/y_len/z_len` | Intra-lipid bond springs, V = k/2 (r - r0)^2 from a canonical spline that spans every minimum-image length |
 | `angle_spring` | `id (N,3)` (vertex in the middle), `equil_angle_deg (N,)`, `spring_const (N,)`, `@x_len/y_len/z_len` | Intra-lipid angles, V = k/2 (cos(theta) - cos(theta0))^2 (GROMACS type 2) from a canonical spline in cos(theta) - cos(theta0) over [-2, 2] |
@@ -437,11 +437,8 @@ at 1.2 nm). Attrs: `@schema='martini_particles_combined'`, `@r_max_ang=12.0`,
 
 Side-chain/environment free-energy tables, one per (residue type, rotamer state, environment target), a target
 being a bead type with its topology charge (`Q0+1` is the PC choline bead; the type name alone does not
-fix the charge). Attrs document the derivation: `@schema='martini_sc_combined'`,
-`@runtime_representation='clamped_cubic_spline_r_theta'`,
-`@average='boltzmann_free_energy_over_conformers_and_azimuth'`, `@average_temperature_upside=0.8647`,
-`@nonbonded_cutoff_nm=1.2`, `@bead_reach_nm`, `@target_direction_count=2400`,
-`@sidechain_bead_frame_count=24`.
+fix the charge). Attrs: `@schema='martini_sc_combined'`, `@bead_reach_nm`,
+`@target_direction_count=2400`, `@sidechain_bead_frame_count=24`.
 
 A rotamer state's side chain is a set of conformers: ideal-geometry heavy atoms (the bond lengths, angles and
 dihedral offsets of master's `src/generate_from_rotamer.cpp`, with which the rotamer library was placed) built on
@@ -525,7 +522,7 @@ no difference, because NaN comparisons are False.
 |---|---|
 | `parameters/common/rama.dat` | ff2.1, as published. Shared, because ff2.1 never trained it |
 | `parameters/ff_3.0/rama.dat` | ff3.0's library, trained with the rest of ff3.0 (ff30_gdepth_dt009, 4): `common/rama.dat` with the **37 central-glycine coil maps (`GLY\|left\|X`, `GLY\|right\|X`) shifted by one trained depth pair**, alpha_R -0.1068 and alpha_L +0.5169 (findings 1.26-1.27). The sheet group, every `dimer_weight`, every other map and the pooled `GLY\|ALL` entry are NDRD's |
-| `parameters/common/rama31.dat` | The fixed library of the `ff30_bio` training (round 4), not ff3.0's: ff2.1's with the **central-glycine row, coil and sheet, fitted in Upside to BioEmu's plain-MD octapeptides** (amber ff99sb-ildn, 300 K; Zenodo 15641199): iterative Boltzmann inversion at T_up = 1 (the library convention, below) with ff2.1's other terms, on glycines at residues 2-5; pooled `GLY\|X` fitted on X-G-Y (249 glycines), `GLY\|left\|GLY` on G-G-Y (27), `GLY\|right\|GLY` on X-G-G (25), `GLY\|right\|PRO` on X-G-P (10). Fitted where the all-atom data have >= 10 frames per cell; elsewhere NDRD's own coil top with its barrier height above alpha_R kept (Upside never designed the transition region, findings 1.19). Glycine's coil and sheet entries are the same map. Each entry is stored with `rama_map_pot_ref` subtracted. In Upside on the octapeptides it reproduces BioEmu's X-G-Y glycine within 0.01 per basin (ln(aR/aL) -0.55 vs -0.535). Built 2026-10-05 (IBI pass-6 map; scripts and data in `/project/trsosnic/yinhan/checks/gly_bioemu_map/`); root attribute `glycine_row` records its origin. The previous content (AWH capped dipeptides, round 3's library, 2026-10-01) is in git history and `backup/rama31.dat.bak_pre_bioemu_20261005` |
+| `parameters/common/rama31.dat` | The fixed library of the `ff30_bio` training (round 4), not ff3.0's: ff2.1's with the **central-glycine row, coil and sheet, fitted in Upside to BioEmu's plain-MD octapeptides** (amber ff99sb-ildn, 300 K; Zenodo 15641199): iterative Boltzmann inversion at T_up = 1 (the library convention, below) with ff2.1's other terms, on glycines at residues 2-5; pooled `GLY\|X` fitted on X-G-Y (249 glycines), `GLY\|left\|GLY` on G-G-Y (27), `GLY\|right\|GLY` on X-G-G (25), `GLY\|right\|PRO` on X-G-P (10). Fitted where the all-atom data have >= 10 frames per cell; elsewhere NDRD's own coil top with its barrier height above alpha_R kept (Upside never designed the transition region, findings 1.19). Glycine's coil and sheet entries are the same map. Each entry is stored with `rama_map_pot_ref` subtracted. In Upside on the octapeptides it reproduces BioEmu's X-G-Y glycine within 0.01 per basin (ln(aR/aL) -0.55 vs -0.535). Built 2026-10-05 (IBI pass-6 map; scripts and data in `/project/trsosnic/yinhan/checks/gly_bioemu_map/`); root attribute `glycine_row` records its origin. The previous content (AWH capped dipeptides, round 3's library, 2026-10-01) is in git history |
 
 `rama31.dat` differs from `common/rama.dat` only in the central-GLY row of the coil and sheet
 groups. **Its GLY entries assume the reference correction**: every config path applies
@@ -660,8 +657,8 @@ Force-field files (read-only, never modified at runtime):
 converged at its 2026-10-09 gate, findings 1.26), trained from ff2.1 with ff2.1's own FF2
 dual-target workflow (`training/ConDiv.py`; the glycine depth pair by the run's `trainer/rama_basin.py`) and
 md5-identical to `$P/parameters/ff_3.0_gdepth`. Its `hbond.h5` has ff2.1's 12 entries, no glycine offsets.
-The two earlier versions, trained with a port of FF1's trainer, are in `backup/` (gitignored) and
-in git history (findings 9t-9v). Build configs from all six files with the default
+The two earlier versions, trained with a port of FF1's trainer, are in git history (findings 9t-9v). Build
+configs from all six files with the default
 `--environment-potential-type=1`, and take `membrane.h5` and `martini.h5` from `ff_2.1`. The
 examples take their parameter files as arguments, so a protein-only run on ff3.0 passes them explicitly; the hybrid
 preparation hard-codes ff_2.1's files and `common/rama.dat` (`martini_prepare_system.py`, `martini_prepare_system_lib.py`),

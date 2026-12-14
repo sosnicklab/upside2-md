@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 #include "vector_math.h"
 #include <iostream>

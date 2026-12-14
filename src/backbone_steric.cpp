@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "affine.h"
 #include <algorithm>
 #include "interaction_graph.h"
@@ -67,8 +66,6 @@ struct BackbonePairs : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("backbone_pairs"));
-
         float* pot = mode==PotentialAndDerivMode ? &potential : nullptr;
         VecArrayStorage coords(3,round_up(n_residue,4));
         vector<int>    ref_pos_atoms (n_residue);

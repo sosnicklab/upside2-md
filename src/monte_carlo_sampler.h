@@ -4,7 +4,6 @@
 #include "affine.h"
 #include "random.h"
 #include "h5_support.h"
-#include "timing.h"
 #include "deriv_engine.h"
 #include <algorithm>
 #include "state_logger.h"
@@ -16,8 +15,6 @@ struct MonteCarloSampler {
         MoveStats() { reset(); }
         void reset() { n_attempt = n_success = 0u; }
     };
-
-    void reset_stats() { move_stats.reset(); }
 
     MoveStats move_stats;
     std::string name;

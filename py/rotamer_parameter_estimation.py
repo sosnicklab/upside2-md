@@ -137,9 +137,9 @@ def unpack_params_vjp(lparam, d_rot, d_cov, d_hyd, d_hydpl, d_rotpos):
 # pack_param: find latent vector that reproduces given parameter arrays
 # ---------------------------------------------------------------------------
 
-def _logit(p, eps=1e-6):
+def _logit(p):
     """Inverse sigmoid, clamped to avoid inf."""
-    p = np.clip(p, eps, 1. - eps)
+    p = np.clip(p, 1e-6, 1. - 1e-6)
     return np.log(p / (1. - p))
 
 

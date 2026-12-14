@@ -1,6 +1,5 @@
 #include "deriv_engine.h"
 #include <string>
-#include "timing.h"
 #include "affine.h"
 #include <cmath>
 #include "h5_support.h"
@@ -88,8 +87,6 @@ struct MembraneCBPotential : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("cb_membrane_potential"));
-
         VecArray cb_pos       = res_pos.output;
         VecArray cb_pos_sens  = res_pos.sens;
         VecArray env_cov      = environment_coverage.output;
@@ -333,8 +330,6 @@ struct MembraneHBPotential : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("hb_membrane_potential"));
-
         VecArray hb_pos  = protein_hbond.output;
         VecArray hb_sens = protein_hbond.sens;
 
@@ -549,8 +544,6 @@ struct MembraneSurfCBPotential : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("cb_surf_membrane_potential"));
-
         VecArray cb_pos       = res_pos.output;
         VecArray cb_pos_sens  = res_pos.sens;
         VecArray env_cov      = environment_coverage.output;
@@ -823,8 +816,6 @@ struct MembraneSurfHBPotential : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("hb_membrane_potential"));
-
         VecArray hb_pos  = protein_hbond.output;
         VecArray hb_sens = protein_hbond.sens;
         VecArray surf    = surface.output;

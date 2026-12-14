@@ -104,14 +104,12 @@ def hybrid_frames(view_path, start, stride):
     return sources[0], pos[start::stride], box[start::stride]
 
 
-def tail_mask(is_lipid, atom_names, tail_names):
-    """Hydrophobic-tail beads, by explicit name or by the MARTINI apolar naming pattern."""
-    if tail_names:
-        return is_lipid & np.isin(atom_names, tail_names), "names " + ",".join(tail_names)
+def tail_mask(is_lipid, atom_names):
+    """Hydrophobic-tail beads, by the MARTINI apolar naming pattern."""
     # MARTINI names an apolar tail bead C<n> or D<n> (D marks the unsaturated one), optionally suffixed
     # with a chain letter: C1/C2/C3 for a single-tailed detergent, C1A..C4A/C1B..C5B and D3B for a
     # two-tailed lipid. Detecting the pattern rather than defaulting to one system's bead list keeps this
-    # usable for any lipid; a lipid that breaks the pattern is named with --tail-bead-names.
+    # usable for any lipid.
     pattern = re.compile(r"^[CD]\d[A-Z]?$")
     is_tail = is_lipid & np.array([bool(pattern.match(n)) for n in atom_names])
     return is_tail, "auto-detected " + ",".join(sorted(set(atom_names[is_tail])))
@@ -185,19 +183,12 @@ def main():
                         help="accessibility array path containing {replica}, the view's position in the list")
     parser.add_argument("hdx_views", nargs="+",
                         help="HDX views of every replica of the analysis (martini_hdx_project.py output)")
-    parser.add_argument("--lipid-class", default="LIPID", help="(default LIPID) particle_class of lipid beads")
-    parser.add_argument("--tail-bead-names", default="",
-                        help="comma-separated hydrophobic-tail bead names; by default they are detected "
-                             "from the trajectory as the MARTINI apolar naming pattern C<n>/D<n> with an "
-                             "optional chain letter (C1, C3 for a detergent; C1A, D3B, C5B for a "
-                             "two-tailed lipid)")
     parser.add_argument("--start", type=int, default=0, help="(default 0) initial frame (match get_protection_state)")
     parser.add_argument("--stride", type=int, default=1, help="(default 1) frame stride (match get_protection_state)")
     args = parser.parse_args()
 
     if "{replica}" not in args.output_pattern or not args.output_pattern.endswith(".npy"):
         raise ValueError("output_pattern must contain {replica} and end in .npy")
-    tail_names = [s.strip() for s in args.tail_bead_names.split(",") if s.strip()]
 
     with tb.open_file(args.hdx_topology, "r") as top:
         donor = top.root.input.potential.infer_H_O.donors.residue[:]
@@ -213,18 +204,18 @@ def main():
         if atom_map.shape != (n_residue, 4):
             raise ValueError("hybrid_bb_map has shape {} but the HDX topology has {} residues".format(
                 atom_map.shape, n_residue))
-        is_lipid = particle_class == args.lipid_class
-        is_tail, selected = tail_mask(is_lipid, atom_names, tail_names)
+        is_lipid = particle_class == "LIPID"
+        is_tail, selected = tail_mask(is_lipid, atom_names)
         tail_idx = np.where(is_tail)[0]
         if tail_idx.size == 0:
             raise ValueError(
-                "no lipid tail beads found (class {}, {}); lipid bead names present: {}".format(
-                    args.lipid_class, selected, ",".join(sorted(set(atom_names[is_lipid])))))
+                "no lipid tail beads (C<n>/D<n>) found; lipid bead names present: {}".format(
+                    ",".join(sorted(set(atom_names[is_lipid])))))
         ester_idx = np.where(is_lipid & np.isin(atom_names, ESTER_NAMES))[0]
         if ester_idx.size == 0:
             raise ValueError(
-                "no lipid ester beads {} found (class {}); the core test needs both leaflets' ester planes; "
-                "lipid bead names present: {}".format(",".join(ESTER_NAMES), args.lipid_class,
+                "no lipid ester beads {} found; the core test needs both leaflets' ester planes; "
+                "lipid bead names present: {}".format(",".join(ESTER_NAMES),
                                                       ",".join(sorted(set(atom_names[is_lipid])))))
         return pos, boxes, tail_idx, residue_ids[tail_idx], ester_idx, atom_map[donor, 0], selected
 

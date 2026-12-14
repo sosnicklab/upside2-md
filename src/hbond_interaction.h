@@ -141,9 +141,6 @@ struct HBondCoverageInteraction {
             const Vec<n_dim1,S> &hb_pos, const Vec<n_dim2,S> &sc_pos) {
         S one(1.f);
 
-        // print_vector("hb_pos[0]", hb_pos[0]);
-        // print_vector("sc_pos[0]", sc_pos[0]);
-        // print_vector("hbond_dist", mag(extract<0,3>(hb_pos)-extract<0,3>(sc_pos)));
         auto coverage = quadspline<n_knot_angular, n_knot>(d1,d2, inv_dtheta,inv_dx,p, hb_pos,sc_pos);
 
         auto prefactor = sqr(one-hb_pos[6]);

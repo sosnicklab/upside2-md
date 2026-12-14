@@ -30,34 +30,10 @@ deg=np.deg2rad(1)
 default_filter = tb.Filters(complib='zlib', complevel=5, fletcher32=True)
 n_bit_rotamer = 4
 
-backbone_group0 = { 'ALA': 0,  'ARG': 1,  'ASN': 2,  'ASP': 3,
-                    'CYS': 4,  'GLN': 5,  'GLU': 6,  'GLY': 7,
-                    'HIS': 8,  'ILE': 9,  'LEU': 10, 'LYS': 11,
-                    'MET': 12, 'PHE': 13, 'PRO': 19, 'SER': 14,
-                    'THR': 15, 'TRP': 16, 'TYR': 17, 'VAL': 18  }
-
-backbone_group1 = { 'ALA': 0,  'ARG': 0,  'ASN': 1,  'ASP': 1,
-                    'CYS': 0,  'GLN': 0,  'GLU': 0,  'GLY': 2,
-                    'HIS': 0,  'ILE': 3,  'LEU': 0,  'LYS': 0,
-                    'MET': 0,  'PHE': 0,  'PRO': 5,  'SER': 0,
-                    'THR': 4,  'TRP': 0,  'TYR': 0,  'VAL': 3  }
-
-backbone_group2 = { 'ALA': 0,  'ARG': 0,  'ASN': 1,  'ASP': 1,
-                    'CYS': 2,  'GLN': 0,  'GLU': 0,  'GLY': 3,
-                    'HIS': 0,  'ILE': 4,  'LEU': 0,  'LYS': 0,
-                    'MET': 2,  'PHE': 0,  'PRO': 7,  'SER': 5,
-                    'THR': 6,  'TRP': 2,  'TYR': 0,  'VAL': 4  }
-
 backbone_group4 = { 'ALA': 0,  'ARG': 0,  'ASN': 0,  'ASP': 0,
                     'CYS': 0,  'GLN': 0,  'GLU': 0,  'GLY': 1,
                     'HIS': 0,  'ILE': 0,  'LEU': 0,  'LYS': 0,
                     'MET': 0,  'PHE': 0,  'PRO': 2,  'SER': 0,
-                    'THR': 0,  'TRP': 0,  'TYR': 0,  'VAL': 0  }
-
-backbone_group5 = { 'ALA': 0,  'ARG': 0,  'ASN': 0,  'ASP': 0,
-                    'CYS': 0,  'GLN': 0,  'GLU': 0,  'GLY': 0,
-                    'HIS': 0,  'ILE': 0,  'LEU': 0,  'LYS': 0,
-                    'MET': 0,  'PHE': 0,  'PRO': 0,  'SER': 0,
                     'THR': 0,  'TRP': 0,  'TYR': 0,  'VAL': 0  }
 
 #---------------------------------------------------------------------------
@@ -203,41 +179,6 @@ def random_initial_config(n_res):
     return construct_equilibrium_structure(rama, angles, lengths)
 #-------------------------------------
 
-def compact_sigmoid(x, sharpness):
-    y = x*sharpness;
-    result = 0.25 * (y+2) * (y-1)**2
-    result = np.where((y< 1), result, np.zeros_like(result))
-    result = np.where((y>-1), result, np.ones_like (result))
-    return result
-
-def double_compact_sigmoid(x, half_width, sharpness):
-    return compact_sigmoid(x-half_width, sharpness) * compact_sigmoid(-x-half_width, sharpness)
-
-def angular_compact_double_sigmoid(theta, center, half_width, sharpness):
-    dev = theta-center
-    dev = np.where((dev< np.pi), dev, dev-2*np.pi)
-    dev = np.where((dev>-np.pi), dev, dev+2*np.pi)
-    return double_compact_sigmoid(dev, half_width, sharpness)
-
-def rama_box(rama, center, half_width, sharpness):
-
-    assert rama.shape[-1] == center.shape[-1] == half_width.shape[-1] == 2
-
-    s = center.shape[:-1]
-    if not s:
-        return (angular_compact_double_sigmoid(rama[...,0], rama, center, half_width, sharpness)*
-                angular_compact_double_sigmoid(rama[...,1], rama, center, half_width, sharpness))
-    else:
-        result = np.zeros(rama.shape[:-1] + center.shape[:-1])
-        for inds in np.indices(s).reshape((len(s),-1)).T:
-            inds = tuple(inds)
-            if len(inds) == 1: inds = inds[0]
-            value = (
-                    angular_compact_double_sigmoid(rama[...,0], center[inds,0], half_width[inds,0], sharpness)*
-                    angular_compact_double_sigmoid(rama[...,1], center[inds,1], half_width[inds,1], sharpness))
-            result[...,inds] = value
-        return result
-
 def read_fasta(file_obj):
     lines = list(file_obj)
     assert lines[0][0] == '>'
@@ -278,16 +219,6 @@ def parse_segments(s):
     ints = np.array(sorted(set(ints)))   # remove duplicates and sort
     return ints
 
-
-def parse_float_pair(s):
-    import argparse
-    import re
-
-    args = s.split(',')
-    if len(args) != 2:
-        raise argparse.ArgumentTypeError('must be in the form -2.0,-1.0 or similar (exactly 2 numbers)')
-
-    return (float(args[0]), float(args[1]))
 
 def chain_endpts(n_res, chain_first_residue, i):
     n_chains = chain_first_residue.size+1
@@ -1839,8 +1770,6 @@ def main():
             help='Angle spring constant in units of 1/dot_product (default 175)')
     parser.add_argument('--omega-stiffness', default=30., type=float,
             help='Omega angle spring constant in units of 1/dot_product (default 30)')
-    parser.add_argument('--debugging-only-disable-basic-springs', default=False, action='store_true',
-            help='Disable basic springs (like bond distance and angle).  Do not use this.')
 
     parser.add_argument('--intensive-memory', default=False, action='store_true',
             help='Avoid sparse matrices to significantly save memory consumption. This option is suitable for large ' +
@@ -2064,13 +1993,12 @@ def main():
 
     # bonded terms
 
-    if not args.debugging_only_disable_basic_springs:
-        write_dist_spring(args)
-        write_angle_spring(args)
-        if args.trans_cis:
-            write_omega_spring2(parser, args, fasta_seq_with_cpr, args.trans_cis)
-        else:
-            write_omega_spring1(args, fasta_seq_with_cpr)
+    write_dist_spring(args)
+    write_angle_spring(args)
+    if args.trans_cis:
+        write_omega_spring2(parser, args, fasta_seq_with_cpr, args.trans_cis)
+    else:
+        write_omega_spring1(args, fasta_seq_with_cpr)
 
     if args.rama_library:
         require_rama = True

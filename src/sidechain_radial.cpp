@@ -1,6 +1,5 @@
 #include "deriv_engine.h"
 #include <string>
-#include "timing.h"
 #include "affine.h"
 #include <cmath>
 #include <vector>
@@ -61,7 +60,6 @@ struct ContactEnergy : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("contact_energy"));
         VecArray pos  = bead_pos.output;
         VecArray sens = bead_pos.sens;
         potential = 0.f;

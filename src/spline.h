@@ -226,49 +226,6 @@ inline Vec<2> deBoor_value_and_deriv(const std::vector<float>& bspline_coeff, co
     return make_vec2(c3.w(), d3.w());
 }
 
-//! \brief Evaluate 2d polynomial in B-spline basis to get value and deriv (Float4)
-//!
-//! Uses the de Boor algorithm for splines in the B-spline representation.  The 
-//! value is returned in the zeroth component and the derivative is returned in the
-//! first and second components.  This function computes four spline evaluation at a time.
-inline Vec<3,Float4> deBoor2d_value_and_deriv(const int ny, const float* bspline_coeff[4],
-        const Float4& x, const Float4& y) {
-    // return array contains (value, dvalue/dx, dvalue/dy)
-
-    // First compute the x bins so I know where to pick out rows for the y deBoor
-    alignas(16) int x_bin[4]; x.truncate_to_int().store(x_bin);  // must be at least 1
-    alignas(16) int y_bin[4]; y.truncate_to_int().store(y_bin);  // must be at least 1
-    alignas(16) float x_excess[4]; (x - x.round<_MM_FROUND_TO_ZERO>()).store(x_excess);
-
-    Float4 val_coeff[4];
-    Float4  dx_coeff[4];
-
-    for(int i=0; i<4; ++i) {
-        const float* bspline_base = bspline_coeff[i] + (x_bin[i]-1)*ny + y_bin[i]-1;  // lower left corner of coeffs
-        Float4 c00(bspline_base + 0*ny, Alignment::unaligned);
-        Float4 c01(bspline_base + 1*ny, Alignment::unaligned);
-        Float4 c02(bspline_base + 2*ny, Alignment::unaligned);
-        Float4 c03(bspline_base + 3*ny, Alignment::unaligned);
-
-        // execute deBoor for all y columns simultaneously
-        auto v = uniform_deBoor_algorithm(c00,c01,c02,c03, Float4(x_excess[i]));
-        val_coeff[i] = v[0];
-        dx_coeff [i] = v[1];
-    }
-
-    // prepare for second round
-    transpose4(val_coeff[0],val_coeff[1],val_coeff[2],val_coeff[3]);
-    transpose4( dx_coeff[0], dx_coeff[1], dx_coeff[2], dx_coeff[3]);
-
-    Float4 y_excess = y - y.round<_MM_FROUND_TO_ZERO>();
-
-    auto val = uniform_deBoor_algorithm(val_coeff[0],val_coeff[1],val_coeff[2],val_coeff[3], y_excess);
-    auto dx  = uniform_deBoor_algorithm( dx_coeff[0], dx_coeff[1], dx_coeff[2], dx_coeff[3], y_excess);
-
-    return make_vec3(val[0],dx[0],val[1]);
-}
-
-
 //! \brief Evaluate 1d polynomial in B-spline basis to get value and deriv (Float4)
 //!
 //! Uses the de Boor algorithm for splines in the B-spline representation.  The 

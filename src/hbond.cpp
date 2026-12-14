@@ -1,6 +1,5 @@
 #include "deriv_engine.h"
 #include <string>
-#include "timing.h"
 #include <math.h>
 #include <map>
 #include <algorithm>
@@ -65,8 +64,6 @@ struct Infer_H_O : public CoordNode
 
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("infer_H_O"));
-
         VecArray posc  = pos.output;
         for(int nv=0; nv<n_virtual; ++nv) {
             // For output, first three components are position of H/O and second three are HN/OC bond direction
@@ -99,7 +96,6 @@ struct Infer_H_O : public CoordNode
     }
 
     virtual void propagate_deriv() override {
-        Timer timer(string("infer_H_O_deriv"));
         VecArray pos_sens = pos.sens;
 
         for(int nv=0; nv<n_virtual; ++nv) {
@@ -161,8 +157,6 @@ struct ProteinHBond : public CoordNode
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("protein_hbond"));
-
         int n_virtual = n_donor + n_acceptor;
         VecArray vs = output;
         VecArray ho = infer.output;
@@ -187,8 +181,6 @@ struct ProteinHBond : public CoordNode
     }
 
     virtual void propagate_deriv() override {
-        Timer timer(string("protein_hbond_deriv"));
-
         // we accumulated derivatives for z = 1-exp(-log(no_hb))
         // so we need to convert back with z_sens*(1.f-hb)
         for(int nv=0; nv<n_virtual; ++nv)
@@ -242,8 +234,6 @@ struct HBondCoverage : public CoordNode {
     } 
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("hbond_coverage"));
-
         // Compute coverage and its derivative
         igraph.compute_edges();
 
@@ -254,8 +244,6 @@ struct HBondCoverage : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer(string("hbond_coverage_deriv"));
-
         for(int ne: range(igraph.n_edge))
             igraph.edge_sensitivity[ne] = sens(0,igraph.edge_indices2[ne]);
         igraph.propagate_derivatives();
@@ -391,7 +379,6 @@ struct HBondEnergy : public HBondCounter
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("hbond_energy"));
         VecArray pp        = protein_hbond.output;
         VecArray pp_sens   = protein_hbond.sens;
         VecArray ramac     = rama.output;

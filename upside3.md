@@ -23,7 +23,7 @@
   included: 10.5.
   Speed, one GPU with 4 host cores against one 28-core broadwl node: the mdCATH panel's batches of 88-92 proteins 1.4-1.5
   times on a V100 and 2.0 on an A100; a protein REMD with 4 ladders on a V100 as fast as 14 broadwl cores; glpG's
-  48-replica REMD 14 times on a V100 and 18 on the A100 (findings 11g).
+  48-replica REMD 14 times on a V100 and 18 on the A100 (plan.md Phase 35).
 * Waiting on the user: the side-chain model and the starting parameters of the base force field (section 7), and the
   other decisions of section 11.
 * Proposed 10-29 (user): side-chain pair tables coarse-grained from an all-atom force field, with only a correction
@@ -1275,7 +1275,7 @@ direction d_O (`py/upside_config.py`):
 | large | L1 | the de novo benchmark and the base's run on it | | S4 | the base | open |
 | large | L2 | REMD free energies, globule against native | | S4 | the base | open |
 | large | L3 | 8.3's measurements repeated with ff3.1 | | S4 | ff3.1's validation | open |
-| large | L4 | decoys through a replay buffer | no negative design (8.3) | S5 | L1, L2 | open |
+| large | L4 | decoys through a replay buffer | no negative design (8.3); de novo states in training (8.6) | S5 | L1, L2 | open |
 | large | L5 | training past 150 residues on crops | the training range | S5 | L1, its pilot | open |
 | large | L6 | design changes D1-D4 | the trap | S5 | L2, L3 | open |
 | IDR | B0 | baseline under ff2.1, ff3.1 and the SARW | | S4 | | done 10-28 |
@@ -1285,10 +1285,13 @@ direction d_O (`py/upside_config.py`):
 | IDR | I1 | objective term, IDR size | residue specificity (B0) | S5 | B2; after HDX and large proteins | open |
 | IDR | I2 | the DSE target | not indicated by B0 | | | |
 | IDR | I3 | local backbone balance, with D3 | undecided (B0) | S5 | B1, B2 | open |
+| balance | N1 | baseline: the helix lean and what the checkpoint tests miss | | S4 | Peng's DONE; the temperature calibration | interim read 12-12 |
+| balance | N2 | class-balanced contrast | the helix lean (N1) | S5 | N1 at DONE; the user (11 item 19) | open |
+| balance | N3 | objective term, measured stabilities | the helix lean and the temperature scale (N1) | S5 | the temperature calibration; H4's data use; its cost | open |
 | other | | 8.5 | | S5 | a measured defect each | |
 
-Order within S5 is the user's priority: HDX, then large proteins, then IDRs. Inside large proteins, L2's branches set
-D1-D4's order (8.3). The trainer's gate (7.3) comes before any change that co-trains the trained tables.
+Order within S5 is the user's priority: HDX, then large proteins, then IDRs. The balance track (8.6) is not yet placed
+in it (11, item 19). Inside large proteins, L2's branches set D1-D4's order (8.3). The trainer's gate (7.3) comes before any change that co-trains the trained tables.
 
 ### 8.2 HDX
 
@@ -1620,22 +1623,47 @@ one.
    * Scored by nonlocal Q and a size-normalised RMSD (RMSD_100) or TM-score, from coil, with replica exchange; ladders
      as H3's condition 5.
    * The base's run on it is the baseline every later change is scored on.
-2. [ ] **L2. Replica exchange on RNase HI and the homeodomain.**
-   * Protocol: 16 replicas over T 0.80-1.00 (adjusted so the ladder spans each protein's transition, H3's condition 5),
-     from coil and native starts. About 5 h and 15 h on the Mac, or about 27 h on midway2.
-   * Force field: the base. If L2 runs before S3, it runs on ff3.1 and is read again on the base.
-   * Estimator: MBAR over the ladder gives the free energy of the native basin (Q at or above the panel's folded
-     cutoff) against the compact non-native basin (Rg within 1.3x native, nonlocal Q below 0.2), at T 0.80, with a
-     block bootstrap.
-   * Three branches:
-     * native favoured, its interval excluding zero: the funnel shape is the target, and D2 goes first;
+2. [ ] **L2. Replica exchange on RNase HI and the homeodomain** (running from 12-12 on f34_03 and ff2.1, the
+   tear-fixed engine; plan.md Phase 55, `upside3_validation/l2/README.md`).
+   * Protocol: from coil and native starts, on a ladder that spans each protein's transition (H3's condition 5).
+     * RNase HI: 16 replicas on 0.800-1.050 (the top raised from 1.00: ff2.1's native was only partly unfolded at 0.95
+       in 8.3.2, and f34_03 unfolds more slowly), 2 M tu an arm, about 1,800-2,700 SU an arm on midway2.
+     * The homeodomain: Phase 53's Peng arms (ladder 0.87-1.00, 3.1 M tu) stand in. The reason recorded against them,
+       native-start TM 0.19-0.31 at the bottom rung, was the old engine's. On the tear-fixed engine the native arms
+       hold (TM 0.52-0.54) and the de novo arms fold (0.49-0.53) under both force fields, so the ladder spans the
+       transition.
+   * Force field: the base. It is not chosen; f34_03 is the likely one, and ff2.1 runs beside it as on Phases 53-54.
+   * Estimator: MBAR over each arm's ladder gives dG = G_N - G_G at the bottom rung, with a bootstrap over 10 time
+     blocks of the second half.
+     * Native basin: TM-score at least 0.5. The panel's Q cutoff comes from an all-atom trajectory these proteins
+       lack, and the group judges folding by TM.
+     * Compact non-native basin: TM under 0.5, Rg within 1.3x native, nonlocal Q (|i-j| > 12) below 0.2.
+     * The homeodomain is read at 0.87. A native lead there carries to 0.80 while the globules' mean energy stays
+       above the native's, since d ln(P_N/P_G)/d(1/T) = <E>_G - <E>_N.
+   * Three branches, each needing both starts on the same side of zero:
+     * native favoured: the funnel shape is the target, and D2 goes first;
      * globules favoured: the energy ranking must change, and D1 goes first;
      * unresolved: sampling is extended, and no design change is chosen on it.
-   * Existing runs cannot stand in.
-     * The Peng benchmark's homeodomain arms have a ladder (0.87-1.00) above the transition: native-start TM-score
-       0.19-0.31 at the bottom rung.
-     * Ubiquitin under ff3.0 is the small-protein case of the same search failure: de novo never below 4.4 A in 7.2M
-       tu, while the native start refolds.
+   * Ubiquitin under ff3.0 was the small-protein case of the same search failure (de novo never below 4.4 A in 7.2 M
+     tu, while the native start refolds), on the old engine.
+   * **The homeodomain, read 14:05 12-12: native favoured under both force fields** (`l2/l2_homeodomain.txt`; dG at
+     T 0.87 in E_up, second half, 95% block interval):
+
+     | force field | native start | coil start | <E>_G - <E>_N (native / coil start) |
+     |---|---|---|---|
+     | ff2.1 | -4.03 [-4.34, -3.80] | -3.87 [-4.31, -3.44] | +10.1 / +14.7 |
+     | f34_03 | -4.21 [-4.41, -4.04] | -2.27 [-2.58, -2.04] | +12.8 / -1.3 |
+
+     * Both coil arms fold within their first tenth (bottom-rung native fraction 0.31-0.40 in the first block, then
+       0.56-0.78). Health: every frame finite, KE/1.5kT 1.000-1.015.
+     * Under ff2.1 the two starts agree and the misfolds sit 10-15 E_up above the native, so the lead carries to 0.80.
+     * Under f34_03 the starts disagree. From its first tenth on, the coil arm holds 0.56-0.63 native and 0.02-0.07
+       compact misfold (TM 0.32-0.39, native Rg, no native nonlocal contact), which the native arm never visits
+       (0.00-0.01). Those misfolds reach the native's energy (minimum -172 against -174; reweighted mean 1.3 below).
+       So the carry to 0.80 is not shown for that arm; extrapolating with a constant gap gives about -2.0 there.
+     * Reading: for the homeodomain the 8.3.2 failure was search at constant T, and replica exchange resolves it. That
+       f34_03 reaches low-energy misfolds that ff2.1 does not is one protein's post hoc observation (8.6, L4) and
+       decides nothing. A 0.80 arm is the user's call.
 3. [ ] **L3. Repeat 8.3.2 and 8.3.4 with ff3.1,** once its validation is in (plan.md Phase 30 item 4; user 10-27).
    * The same four proteins and protocol (`sim/landscape.py`: native x3, bulk x6, vectorial x6 at T 0.80, 60,000 tu,
      then quench), on the audited engine with configs from the current writer.
@@ -1656,8 +1684,18 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
    * **Basis.** This keeps ConDiv's objective and reduces the short-run bias Jumper 2018 names (free replicas started
      at the native explore only its well). It is the standard remedy in energy-based model training: persistent CD,
      Tieleman 2008; replay buffer, Du and Mordatch 2019; Nijkamp et al. 2020.
+   * **De novo.** L4 is how de novo folding enters training. A visit cannot fold a chain from coil (no training visit
+     of the crop pilot refolds within 8,000 tu, plan.md Phase 47 item 2), but its free phase can hold the states a coil
+     reaches, which findings 10.60 requires the force field to rank below the native and the native-started visit
+     never samples. ff32_pcd57's persistent chains (plan.md Phase 38 item 12) were not this test: they started at the
+     native and moved only from 2.41 to 2.74 A median CA-RMSD, while the backbone burial scale fell in 16 steps as far
+     as it had in 76 without them; read that scale every epoch here too. Decoys come only from the training proteins'
+     own collapses, never from validation runs (Peng's 16, the de novo mdCATH 30), which stay held out.
    * **Knob.** The share of buffer starts, set on held-out proteins.
-   * **Alternative form.** An explicit native-against-decoy gap term next to the SARW term (11, item 8).
+   * **Alternative form.** An explicit native-against-decoy gap term next to the SARW term (11, item 8). Its standard
+     form is the energy-landscape criterion: the native's gap below the decoys over their energy spread, delta E /
+     Delta E, which sets T_f / T_g (Goldstein, Luthey-Schulten and Wolynes 1992, PNAS 89:4918), as the contact
+     parameters of Papoian et al. 2004 were optimised.
    * **Targets.** The native-globule gap per residue; the globule's side-chain energy fraction (0.87-0.93); Rama plus
      desolvation favouring globules (24-47 E_up).
    * **Hypothesis, not tested.** findings 1.37's loss (training buys nothing on its own proteins while held-out folding
@@ -1752,12 +1790,13 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
       * Target, modest: the hydrophobic share of 0.57-0.62 against 0.61-0.70.
    4. **D3. Secondary-structure balance in compact states.** The order by type is right, but the offset toward
       strand/PPII is not.
-      * **Forms.** Either a nearest-neighbour term on consecutive residues' helix scores (the `hbond_energy` basin
-        sigmoids), a Lifson-Roig-like nucleation and propagation no current term can express; or per-type alpha/beta
-        energies through `hbond.h5`'s residue-class offsets, which the engine already reads (up.md 2.2) and no file
-        uses.
+      * **Form.** Per-type alpha/beta energies through `hbond.h5`'s residue-class offsets, which the engine already
+        reads (up.md 2.2) and no file uses. They depend only on the residue's type and its current phi/psi, as the
+        Rama map does. A nearest-neighbour term on consecutive residues' helix scores (Lifson-Roig-like nucleation and
+        propagation) is not taken: it rewards whatever helix is forming (findings 10.60; 8.6).
       * **Prerequisite step, D3a:** a reference for the right offset, taken before training. Either the helicity of
-        these proteins' isolated helix peptides, or all-atom compact states (mdCATH high-temperature frames).
+        these proteins' isolated helix peptides, all-atom compact states (mdCATH high-temperature frames), or the
+        temperature calibration's dG per design against experiment, by class (8.6, N1).
    5. **D4. Temperature-dependent burial.**
       * **Form.** A heat-capacity coefficient per type on the burial and pair energies.
       * **Reach.** It bears on the size dependence of T_m and on replica ladders (`lit/review.md` 1), less on the trap
@@ -2049,6 +2088,57 @@ How to rerun or extend B0 is in section 12.
   A105 deleted `membranelateral_potential` (a force with no energy): it would be a new energy, the integral of
   P(z) A(z) dz over the protein's cross-section (plan.md Phase 24 item 5.1).
 
+### 8.6 Secondary-structure balance and de novo folding
+
+ff3.4 `f34_03`'s full validation (plan.md Phase 53) found a lean toward helix that the checkpoint tests do not see.
+Every change here obeys findings 10.60: an energy may depend only on the sequence and the instantaneous conformation,
+and it must favour the native over the states a chain meets on its way from coil. So each is judged on a de novo test
+as well as the native panels.
+
+**N1. What was measured (S4).**
+* **Retraining leans toward helix.** On Peng's native arms (62 of 64 scored 12-12, interim, ubiquitin de novo
+  pending), f34_03's change against ff2.1 in the fraction of frames at TM > 0.5 follows each native's strand fraction
+  (DSSP of `ff3_benchmark/pdb`, NuG2 given protein G's): Spearman -0.55, p 0.03. Strand-containing proteins lose
+  (protein L 1.00 to 0.67, protein G 0.90 to 0.60, NuG2 0.98 to 0.76, gpW 0.48 to 0.11, WW domain 0.15 to 0.04) and
+  helical ones gain (BBL 0.25 to 0.71, lambda 0.06 to 0.17). Post hoc, one run per arm. The same lean was measured in
+  ff3.2, ff3x_u3r and ff3x_u3p (findings 1.44, 1.48, 1.49). Its measured causes (1.47, 1.48): the NSE strengthens
+  E_alpha; the DSE weakens E_beta against an H-bond-free SARW; the sheet mixing rose 139% on the NSE alone; and
+  sheet-poor training proteins outvote sheet-rich ones about 4 to 1.
+* **The checkpoint tests cannot see it.** Test 1 and mdCATH contain no small beta proteins, and test 1 does not
+  predict Peng's native arms (Spearman -0.40, findings 1.43). The checkpoint rule has no de novo test, so f34_03 was
+  chosen without one.
+* **De novo folding fails at 57-100 residues too,** under both force fields: on the de novo mdCATH domains 22 of 30
+  stay under mean TM 0.3 in each (plan.md Phase 53 item 5). In Peng's arms cspA, protein L and (under ff2.1) protein G
+  hold the native from a native start but never reach it from coil; NTL9 and lambda are unstable even from the native.
+  f34_03's de novo arms gain on alpha3d (+0.28 TM), top7 (+0.19) and BBL (+0.10) and lose on gpW (-0.11) and the WW
+  domain (-0.06), interim mean +0.038 over 15.
+* **Read at DONE:** the class split on all 64 arms; the temperature calibration's dG(298 K) per design against
+  experiment, by class (HHH against EHEE, HEEH and EEHEE, plan.md Phase 54), which says whether f34_03's helical
+  designs are too stable relative to its beta designs.
+
+**Changes (S5).**
+* **N2. A class-balanced contrast.** Each training protein's contribution is weighted by the inverse frequency of its
+  structural class, or beta-rich proteins are added from the expanded set (plan.md Phase 45). The energy function is
+  unchanged; only the values training settles on move. Target: N1's class split at zero with no loss on helical
+  proteins.
+* **N3. Measured stabilities as a target.** dDeltaG/dtheta = <dE/dtheta>_native - <dE/dtheta>_non-native, from
+  replica exchange started from coil and reweighted, against measured DeltaG (Tsuboyama et al. 2023: about 480 natural
+  and designed domains of 40-72 residues and their single mutants; their use is H4's decision). The non-native side
+  is every visited state outside the native basin, compact misfolds included, so the term ranks the native above
+  what a coil reaches. It is H5's global-stability contrast taken out as its own term. Unlike the DSE, which can only
+  weaken H-bonds (findings 1.47), it has a measured zero; it supplies D3a; and the mutants give the side-chain tables
+  a physical signal against their random walk (findings 1.40). The temperature calibration's pipeline (plan.md Phase
+  54) is its measurement. Its cost is the open problem: the 26 full melts take about 29,800 SU, so a training step
+  needs short runs near each domain's T_m, or replicas carried between steps.
+* **L4 is the route for de novo folding into training** (8.3.5), and **D3** keeps only its per-type form.
+
+**Not taken.** An H-bond cooperativity term with separate helix (consecutive i->i+4) and sheet (ladder-neighbour)
+couplings, proposed 12-12 for the HDX and TM4 misfits. It rewards whatever run is forming, and BBA's helical misfold
+already carries more H-bonds than its native (36.4 against 24.0, findings 1.48). User 12-12: "if it depends on
+secondary structure, it might make de-novo impossible" (findings 10.60). The weak cooperativity it aimed at (8.3.3
+item 4; findings 5.3b) stays open; D1, which couples each NH/CO to its burial without reference to type, is the
+nearest allowed form.
+
 ## 9. Validation, calibration and release (S6, S7)
 
 ### 9.1 Validation
@@ -2303,6 +2393,8 @@ Measured 10-29 (findings 11g); the user's GPUs are midway2 `gpu2` and midway3 `g
 | 15 | | the channel membrane potential: keep, smooth, or retire | 4.5 |
 | 16 | S3 or S5 | the bottom-up side-chain pair tables: the route; the reference condition (water everywhere, or two limits mixed by burial); the diagnostic's threshold; the stage; the parent, all-atom, dry MARTINI or both (user 11-02) | 7.4 |
 | 17 | S3 or S5 | the carbonyl O: placed, as in Jumper's loop, or integrated (proposed 11-02; after its check) | 7.5 |
+| 18 | S5 | the checkpoint rule's tests: small beta proteins' native stability (NuG2, protein G, protein L, WW domain, gpW; plan.md Phase 38 item 23) and a de novo test on Peng arms ff2.1 folds from coil (for example protein B, homeodomain, gpW, NuG2; about 1,000 SU an arm on average, plan.md Phase 42 item 9) | 8.6 |
+| 19 | S5 | the balance track: N2 and N3, and their place in S5's order; N3's data use goes with item 9 | 8.6 |
 
 ## 12. Records and files
 

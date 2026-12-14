@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 #include "spline.h"
 #include "interaction_graph.h"
@@ -62,8 +61,6 @@ struct EnvironmentCoverage : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("environment_coverage"));
-
         igraph.compute_edges();
         fill(output, 0.f);
 
@@ -77,8 +74,6 @@ struct EnvironmentCoverage : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer(string("d_environment_coverage"));
-
         for(int ne: range(igraph.n_edge)) {
             int indices1 = igraph.edge_indices1[ne];
             int id2      = igraph.id2[igraph.edge_indices2[ne]];
@@ -120,7 +115,6 @@ struct HbondEnvironmentCoverage : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("hbond_environment_coverage"));
         igraph.compute_edges();
         fill(output, 0.f);
         for(int ne=0; ne<igraph.n_edge; ++ne)  // accumulate for each cb
@@ -128,8 +122,6 @@ struct HbondEnvironmentCoverage : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer(string("d_hbond_environment_coverage"));
-
         for(int ne: range(igraph.n_edge))
             igraph.edge_sensitivity[ne] = sens(0,igraph.edge_indices1[ne]);
         igraph.propagate_derivatives();
@@ -166,7 +158,6 @@ struct HbondBackBoneCoverage : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("hbond_backbone_coverage"));
         igraph.compute_edges();
         fill(output, 0.f);
         for(int ne=0; ne<igraph.n_edge; ++ne)  // accumulate for each cb
@@ -174,8 +165,6 @@ struct HbondBackBoneCoverage : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer(string("d_hbond_backbone_coverage"));
-
         for(int ne: range(igraph.n_edge))
             igraph.edge_sensitivity[ne] = sens(0,igraph.edge_indices1[ne]);
         igraph.propagate_derivatives();
@@ -221,8 +210,6 @@ struct WeightedPos : public CoordNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("weighted_pos");
-
         for(int ne=0; ne<n_elem; ++ne) {
             auto p = params[ne];
             output(0,ne) = pos.output(0,p.index_pos);
@@ -233,8 +220,6 @@ struct WeightedPos : public CoordNode {
     }
 
     virtual void propagate_deriv() override {
-        Timer timer("d_weighted_pos");
-
         for(int ne=0; ne<n_elem; ++ne) {
             auto p = params[ne];
             pos.sens(0,p.index_pos) += sens(0,ne);
@@ -307,8 +292,6 @@ struct NonlinearCoupling : public PotentialNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("nonlinear_coupling");
-
         float pot = 0.f;
         for(int nr: range(n_res)) {
             wnumber[nr] = 0.0;
@@ -455,8 +438,6 @@ struct SigmoidCoupling : public PotentialNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("sigmoid_coupling");
-
         float pot = 0.f;
         for(int nr: range(n_residue)) {
             wnumber[nr] = 0.0;
@@ -603,7 +584,6 @@ struct BackboneSigmoidCoupling : public PotentialNode {
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer("backbone_sigmoid_coupling");
         float pot = 0.f;
         for(int nr: range(n_bb)) {
             float bl = 0.0;

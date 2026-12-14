@@ -20,12 +20,6 @@ deg=np.deg2rad(1)
 default_filter = tb.Filters(complib='zlib', complevel=5, fletcher32=True)
 n_bit_rotamer = 4
 
-def eprint(*args, **kwargs):
-    print(*args, file=sys.stderr, **kwargs)
-
-def bstring(string):
-    return bytes(string, encoding="ascii")
-
 def highlight_residues(name, fasta, residues_to_highlight):
     fasta_one_letter = [one_letter_aa[x.decode('ASCII')] for x in fasta]
     residues_to_highlight = set(residues_to_highlight)
@@ -961,17 +955,6 @@ def parse_segments(s):
     ints = np.concatenate([parse_seg(a) for a in s.split(',')])
     ints = np.array(sorted(set(ints)))   # remove duplicates and sort
     return ints
-
-
-def parse_float_pair(s):
-    import argparse
-    import re
-
-    args = s.split(',')
-    if len(args) != 2:
-        raise argparse.ArgumentTypeError('must be in the form -2.0,-1.0 or similar (exactly 2 numbers)')
-
-    return (float(args[0]), float(args[1]))
 
 
 def main():

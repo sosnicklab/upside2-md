@@ -43,8 +43,6 @@ static std::unique_ptr<T[]> new_aligned(int n_elem, int alignment_elems=default_
     // round up allocation to ensure that you can also read to the end without
     //   overstepping the array, if needed
     T* ptr = new T[round_up(n_elem, alignment_elems)];
-    // printf("aligning %i elements at %p\n", round_up(n_elem, alignment_elems), (void*)ptr);
-    // if((unsigned long)(ptr)%(unsigned long)(alignment_elems*sizeof(T))) throw "bad alignment on string";
     return std::unique_ptr<T[]>(ptr);
 }
 
@@ -53,8 +51,6 @@ static std::unique_ptr<T[]> new_aligned(long long n_elem, long long alignment_el
     // round up allocation to ensure that you can also read to the end without
     //   overstepping the array, if needed
     T* ptr = new T[round_up(n_elem, alignment_elems)];
-    // printf("aligning %i elements at %p\n", round_up(n_elem, alignment_elems), (void*)ptr);
-    // if((unsigned long)(ptr)%(unsigned long)(alignment_elems*sizeof(T))) throw "bad alignment on string";
     return std::unique_ptr<T[]>(ptr);
 }
 
@@ -196,14 +192,6 @@ typedef Vec<4,float> float4;
 typedef Vec<3,  int>   int3;
 #endif
 
-// template <int D>
-// inline Vec<D,float> load_vec(const VecArray& a, int idx) {
-//     Vec<D,float> r;
-//     #pragma unroll
-//     for(int d=0; d<D; ++d) r[d] = a(d,idx);
-//     return r;
-// }
-
 template <int D>
 UPSIDE_HD inline Vec<D,float> load_vec(const VecArray& a, int idx) {
     Vec<D,float> r;
@@ -252,11 +240,6 @@ inline void store_vec(float* a, const Vec<D,Float4>& r, Alignment align=Alignmen
     for(int d=0; d<D; ++d) r[d].store(a+4*d, align);
 }
 
-template <int D, typename multype>
-UPSIDE_HD inline void update_vec_scale(VecArray a, int idx, const multype &r) {
-    store_vec(a,idx, load_vec<D>(a,idx) * r);
-}
-
 template <int D, typename VArray>
 UPSIDE_HD inline void update_vec(VArray& a, int idx, const Vec<D> &r) {
     store_vec(a,idx, load_vec<D>(a,idx) + r);
@@ -273,13 +256,11 @@ UPSIDE_HD inline void update_vec(float* a, const Vec<D> &r) {
 static constexpr float M_PI_F   = 3.141592653589793f;   //!< value of pi as float
 static constexpr float M_1_PI_F = 0.3183098861837907f;  //!< value of 1/pi as float
 
-UPSIDE_HD inline float approx_rsqrt(float x) {return 1.f/sqrtf(x);}  //!< reciprocal square root at lower accuracy
 #ifndef __CUDACC__  // CUDA has its own rsqrt(float): rsqrtf on the device
 UPSIDE_HD inline float rsqrt(float x) {return 1.f/sqrtf(x);}  //!< reciprocal square root (1/sqrt(x))
 #endif
 template <typename D> constexpr UPSIDE_HD inline D sqr(D x) {return x*x;}  //!< square a number (x^2)
 UPSIDE_HD inline float rcp       (float x) {return 1.f/x;}  //!< reciprocal of number
-UPSIDE_HD inline float approx_rcp(float x) {return 1.f/x;}  //!< reciprocal of number
 UPSIDE_HD inline float ternary(bool b, float x, float y) {return b ? x : y;}
 UPSIDE_HD inline float extract_float(float x) {return x;}  //!< scalar counterpart of extract_float(Float4)
 
@@ -290,13 +271,6 @@ UPSIDE_HD inline Vec<D,S> vec_rcp(const Vec<D,S>& x) {
     return y;
 }
 
-template <int D, typename S>
-UPSIDE_HD inline Vec<D,S> approx_vec_rcp(const Vec<D,S>& x) {
-    Vec<D,S> y;
-    for(int i=0; i<D; ++i) y[i] = approx_rcp(x[i]);
-    return y;
-}
-
 template <int D, typename S> 
 UPSIDE_HD inline Vec<D, int> vec_floor(const Vec<D,S>& x) {
     Vec<D, int> y;
@@ -304,31 +278,7 @@ UPSIDE_HD inline Vec<D, int> vec_floor(const Vec<D,S>& x) {
     return y;
 }
 
-template <int D, typename S> 
-UPSIDE_HD inline Vec<D, int> vec_round(const Vec<D,S>& x) {
-    Vec<D, int> y;
-    for(int i=0; i<D; ++i) y[i] = round(x[i]);
-    return y;
-}
 
-template <int D, typename S> 
-UPSIDE_HD inline Vec<D, int> vec_ceil(const Vec<D,S>& x) {
-    Vec<D, int> y;
-    for(int i=0; i<D; ++i) y[i] = ceil(x[i]);
-    return y;
-}
-
-
-// FIXME more general blendv needed
-template <int D>
-UPSIDE_HD inline Vec<D,float> blendv(bool which, const Vec<D,float>& a, const Vec<D,float>& b) {
-    return which ? a : b;
-}
-
-
-
-
-template<typename S> UPSIDE_HD inline Vec<1,S> make_vec1(const S& x                                    ) {Vec<1,S> a; a[0]=x;                         return a;}
 template<typename S> UPSIDE_HD inline Vec<2,S> make_vec2(const S& x, const S& y                        ) {Vec<2,S> a; a[0]=x; a[1]=y;                 return a;}
 template<typename S> UPSIDE_HD inline Vec<3,S> make_vec3(const S& x, const S& y, const S& z            ) {Vec<3,S> a; a[0]=x; a[1]=y; a[2]=z;         return a;}
 template<typename S> UPSIDE_HD inline Vec<4,S> make_vec4(const S& x, const S& y, const S& z, const S& w) {Vec<4,S> a; a[0]=x; a[1]=y; a[2]=z; a[3]=w; return a;}
@@ -528,13 +478,6 @@ UPSIDE_HD inline Vec<D,S> make_zero() {
     return ret;
 }
 
-template <int D, typename S = float>
-UPSIDE_HD inline Vec<D,S> make_one () {
-    Vec<D,S> ret;
-    for(int i=0; i<D; ++i) ret[i] = one <S>();
-    return ret;
-}
-
 
 
 template<int start_loc, int stop_loc, int D, typename S>
@@ -558,14 +501,6 @@ UPSIDE_HD inline void store(Vec<D,S>& x, const Vec<stop_loc-start_loc,S> &y) {
     #pragma unroll
     for(int i=0; i<stop_loc-start_loc; ++i) x[i+start_loc] = y[i];
 }
-
-// template <int D, typename S>
-// inline S mag2(const Vec<D,S>& a) {
-//     S m = zero<S>();
-//     #pragma unroll
-//     for(int i=0; i<D; ++i) m += sqr(a[i]);
-//     return m;
-// }
 
 UPSIDE_HD inline float fmadd(float a, float b, float c) {
     return a*b+c;
@@ -603,22 +538,6 @@ UPSIDE_HD inline S sum(const Vec<D,S>& a) {
     return m;
 }
 
-// derivative of (v/v_mag), which is otherwise know as a hat vector
-template<typename S>
-UPSIDE_HD inline void
-hat_deriv(
-        const Vec<3,S>& v_hat, const S& v_invmag, 
-        Vec<3,S> &col0, Vec<3,S> &col1, Vec<3,S> &col2) // matrix is symmetric, so these are rows or cols
-{
-    auto s = v_invmag;
-    auto one = S(1.f);
-
-    col0 = make_vec3(s*(one-v_hat.x()*v_hat.x()), s*    -v_hat.y()*v_hat.x() , s*    -v_hat.z()*v_hat.x() );
-    col1 = make_vec3(s*    -v_hat.x()*v_hat.y() , s*(one-v_hat.y()*v_hat.y()), s*    -v_hat.z()*v_hat.y() );
-    col2 = make_vec3(s*    -v_hat.x()*v_hat.z() , s*    -v_hat.y()*v_hat.z() , s*(one-v_hat.z()*v_hat.z()));
-}
-
-
 //! cross-product of the vectors a and b
 template <typename S>
 UPSIDE_HD inline Vec<3,S> cross(const Vec<3,S>& a, const Vec<3,S>& b){
@@ -633,12 +552,6 @@ template <int D, typename S>
 UPSIDE_HD inline Vec<D,S> normalized(const Vec<D,S>& a) { return a*inv_mag(a); }
 
 template <int D, typename S>
-UPSIDE_HD inline Vec<D,S> approx_normalized(const Vec<D,S>& a) {return a*approx_rsqrt(mag2(a)); }
-
-template <int D, typename S>
-UPSIDE_HD inline Vec<D,S> prob_normalized(const Vec<D,S>& a) { return a*rcp(sum(a)); }
-
-template <int D, typename S>
 UPSIDE_HD inline S dot(const Vec<D,S>& a, const Vec<D,S>& b){
     S c = a[0]*b[0];
     #pragma unroll
@@ -646,30 +559,6 @@ UPSIDE_HD inline S dot(const Vec<D,S>& a, const Vec<D,S>& b){
     return c;
 }
 
-
-template <int D, typename S>
-UPSIDE_HD Vec<D,S> left_multiply_matrix(Vec<D*D,S> m, Vec<D,S> v) {
-    Vec<D,S> mv;
-    for(int i=0; i<D; ++i) {
-        auto x = m[i*D+0]*v[0];
-        for(int j=1; j<D; ++j)
-            x = fmadd(m[i*D+j],v[j], x);
-        mv[i] = x;
-    }
-    return mv;
-}
-
-template <int D, typename S>
-UPSIDE_HD Vec<D,S> right_multiply_matrix(Vec<D,S> v, Vec<D*D,S> m) {
-    Vec<D,S> vm;
-    for(int j=0; j<D; ++j) {
-        auto x = v[0]*m[0*D+j];
-        for(int i=1; i<D; ++i)
-            x = fmadd(v[i],m[i*D+j], x);
-        vm[j] = x;
-    }
-    return vm;
-}
 
 template <int D, typename S>
 UPSIDE_HD S min(Vec<D,S> y) {
@@ -736,35 +625,6 @@ UPSIDE_HD inline float compact_sigmoid_cutoff(float sharpness) {
 }
 
 
-//! Sigmoid-like function that has zero derivative outside the two intervals (-half_width-1/sharpness,-half_width+1/sharpness)
-//! and (half_width-1/sharpness,half_width+1/sharpness).  The function is the product of opposing half-sigmoids.
-template <typename S>
-UPSIDE_HD inline Vec<2,S> compact_double_sigmoid(const S& x, const S& half_width, const S& sharpness) {
-    Vec<2,S> v1 = compact_sigmoid( x-half_width, sharpness);
-    Vec<2,S> v2 = compact_sigmoid(-x-half_width, sharpness);
-    return make_vec2(v1.x()*v2.x(), v1.y()*v2.x()-v1.x()*v2.y());
-}
-
-
-//! compact_double_sigmoid that also handles periodicity
-//! note that both theta and center must be in the range (-PI,PI)
-template <typename S>
-UPSIDE_HD inline Vec<2,S> angular_compact_double_sigmoid(const S& theta, const S& center, const S& half_width, const S& sharpness) {
-    S dev = theta - center;
-    dev = blendv((dev <-M_PI_F), dev + S(2.f*M_PI_F), dev);
-    dev = blendv((dev > M_PI_F), dev - S(2.f*M_PI_F), dev);
-    return compact_double_sigmoid(dev, half_width, sharpness);
-}
-
-//! order is value, then dvalue/dphi, dvalue/dpsi
-template <typename S>
-UPSIDE_HD inline Vec<3,S> rama_box(const Vec<2,S>& rama, const Vec<2,S>& center, const Vec<2,S>& half_width, const S& sharpness) {
-    Vec<2,S> phi = angular_compact_double_sigmoid(rama.x(), center.x(), half_width.x(), sharpness);
-    Vec<2,S> psi = angular_compact_double_sigmoid(rama.y(), center.y(), half_width.y(), sharpness);
-    return make_vec3(phi.x()*psi.x(), phi.y()*psi.x(), phi.x()*psi.y());
-}
-
-
 //! Compute a dihedral angle and its derivative from four positions
 
 //! The angle is always in the range [-pi,pi].  If the arguments are NaN or Inf, the result is undefined.
@@ -805,15 +665,6 @@ UPSIDE_HD static typename V::scalar_t dihedral_germ(
 }
 
 
-static void print(const VecArray &a, int n_dim, int n_elem, const char* txt) {
-    for(int ne: range(n_elem)) {
-        printf("%s% 4i  ", txt, ne);
-        for(int nd: range(n_dim)) printf(" % .2f", a(nd,ne));
-        printf("\n");
-    }
-}
-
-
 template<int D>
 inline Vec<D,Float4> aligned_gather_vec(const float* data, const Int4& offsets) {
     Vec<D,Float4> ret;
@@ -840,35 +691,6 @@ inline Vec<D,Float4> aligned_gather_vec(const float* data, const Int4& offsets) 
     }
 
     return ret;
-}
-
-
-template<int D>
-inline void aligned_scatter_store_vec_destructive(float* data, const Int4& offsets, Vec<D,Float4>& v) {
-    // note that this function changes the vector v
-
-    float* p0 = data+offsets.x();
-    float* p1 = data+offsets.y();
-    float* p2 = data+offsets.z();
-    float* p3 = data+offsets.w();
-
-    Float4 extra[3]; // scratch space to do the transpose
-
-    #pragma unroll
-    for(int d=0; d<D; d+=4) {
-        transpose4(
-                v[d  ],
-                (d+1<D ? v[d+1] : extra[0]),
-                (d+2<D ? v[d+2] : extra[1]),
-                (d+3<D ? v[d+3] : extra[2]));
-
-        // this writes must be done sequentially in case some of the 
-        // offsets are equal (and hence point to the same memory location)
-        v[d  ]                     .store(p0+d);
-        (d+1<D ? v[d+1] : extra[0]).store(p1+d);
-        (d+2<D ? v[d+2] : extra[1]).store(p2+d);
-        (d+3<D ? v[d+3] : extra[2]).store(p3+d);
-    }
 }
 
 

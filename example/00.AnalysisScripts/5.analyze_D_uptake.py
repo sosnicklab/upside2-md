@@ -245,34 +245,6 @@ def main():
         print('no sim peptide uptake outputs, skipping comparison')
         sys.exit(0)
     
-    # identifiers for Upside peptides
-    #pep_starts = np.array([])
-    #pep_ends = np.array([])
-    #pep_ids = np.array([])
-    #for p, (pdb_id, result_dir) in enumerate(zip(pdb_ids, result_dirs)):
-        #with open('{}/{}_pep_ids.csv'.format(result_dir, pdb_id), 'r', encoding='utf-8-sig') as f:
-            #rows = csv.reader(f)
-    
-            #start_row = []
-            #end_row = []
-            #pep_row = []
-            #for i, row in enumerate(rows):
-                #if i == 0:
-                    #start_row = row
-    
-                #elif i == 1:
-                    #end_row = row
-    
-                #elif i == 2:
-                    #pep_row = row
-    
-                #else:
-                    #break
-    
-        #pep_starts = np.concatenate([pep_starts, np.array(start_row)])
-        #pep_ends = np.concatenate([pep_ends, np.array(end_row)])
-        #pep_ids = np.concatenate([pep_ids, np.array(pep_row)])
-    
     fasta = np.loadtxt('{}/inputs/{}.fasta'.format(work_dir, primary_pdb_id), skiprows = 1, dtype=str)
     
     if np.size(fasta) == 1:
@@ -300,10 +272,6 @@ def main():
     # build dataframe of D uptakes for experimental peptides
     HXMS = {"peps": peps_HXMS, "d_norms_HXMS": d_norms_HXMS, "d_theor_HXMS": d_norm_theor_HXMS.tolist()}
     HXMS_df = pd.DataFrame(HXMS)
-    
-    # build dataframe of computational start and stop indices for peptides
-    #pep_ind = {"peps": pep_ids, "pep_starts": pep_starts, "pep_ends": pep_ends}
-    #pep_ind_df = pd.DataFrame(pep_ind)
     
     # build dataframe of D uptakes and COFs for computational peptides
     Up_dfs = []
@@ -462,54 +430,8 @@ def main():
     if not plotted_compare:
         print('no peptide comparison plots generated')
     
-    # plot bar charts and histograms of COFs
-    
     # plot COFs for HX-MS vs. Upside
     pdf_cof = pdf.PdfPages(fig_dir + '/COF_{}.pdf'.format(primary_pdb_id))
-    
-    # plot bar chart of COF integrals
-    #fig, axes = plt.subplots(1, 2, figsize=(15, 5))
-    #plt.rcParams['font.family'] = 'sans-serif'
-    #plt.rcParams['font.sans-serif'] = sans_serif_fonts
-    
-    #axes[0].bar(range(1, np.size(integrals_pep_HXMS) + 1), integrals_pep_HXMS, edgecolor='black')
-    #axes[0].set_xlabel('Fit Number')
-    #axes[0].set_ylabel('Integral of Squared Derivative')
-    #axes[0].set_title('COFs of HX-MS Peptides')
-    #axes[0].grid(axis='y')
-    
-    #axes[1].bar(range(1, np.size(integrals_seq_Upside) + 1), integrals_seq_Upside, edgecolor='black')
-    #axes[1].set_xlabel('Fit Number')
-    #axes[1].set_ylabel('Integral of Squared Derivative')
-    #axes[1].set_title('COFs of Upside Peptides')
-    #axes[1].grid(axis='y')
-    
-    #plt.tight_layout()
-    #pdf_cof.savefig(fig, dpi=300, bbox_inches = 'tight')
-    #plt.close()
-    
-    # plot histogram of COF integrals
-    #fig, axes = plt.subplots(1, 2, figsize=(15, 5))
-    #plt.rcParams['font.family'] = 'sans-serif'
-    #plt.rcParams['font.sans-serif'] = sans_serif_fonts
-    
-    #axes[0].hist(integrals_pep_HXMS, bins=40, edgecolor='black', density=True)
-    #axes[0].set_xlim(0, np.nanmax(integrals_pep_HXMS))
-    #axes[0].set_xlabel('Cooperativity Factor')
-    #axes[0].set_ylabel('Normalized Frequency')
-    #axes[0].set_title('COFs of HX-MS Peptides')
-    #axes[0].grid(True)
-    
-    #axes[1].hist(integrals_seq_Upside, bins=40, edgecolor='black', density=True)
-    #axes[1].set_xlim(0, np.nanmax(integrals_seq_Upside))
-    #axes[1].set_xlabel('Cooperativity Factor')
-    #axes[1].set_ylabel('Normalized Frequency')
-    #axes[1].set_title('COFs of Upside Peptides')
-    #axes[1].grid(True)
-    
-    #plt.tight_layout()
-    #pdf_cof.savefig(fig, bbox_inches = 'tight')
-    #plt.close()
     
     # plot peptide plots across protein
     
@@ -646,9 +568,7 @@ def main():
             pdf_cof.savefig(fig, dpi=300, bbox_inches = 'tight')
             plt.close()
     
-    #peptide_plot(merge_df, heights_HXMS, colors_HXMS_quant)
     peptide_plot(merge_dfs, heights_HXMS, np.asarray(colors_HXMS))
-    #peptide_plot(merge_dfs, heights_Upside, colors_Upside_quant)
     peptide_plot(merge_dfs, heights_Upside, np.asarray(colors_Upside))
     
     def reg_plot(HXMS_value, Up_value, reg_method):

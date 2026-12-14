@@ -18,7 +18,7 @@ be clear enough to figure out.
   * Scipy (sometimes needed for `upside_config.py`, depending on options)
   * PyTables (needed for reading HDF5 files from Python)
   * Prody (needed for reading .pdb files)
-  * Pandas (needed for `predict_chi1.py`)
+  * Pandas (needed for the HDX analysis scripts in `example/00.AnalysisScripts`)
   * H5py (needed for `generate_restart_config.py`)
   * MDTraj (optional but capable of loading and analyzing Upside trajectories)
   * Pymbar (optional but capable of doing mbar reweighting for REMD simulations)

@@ -2,7 +2,6 @@
 #include "martini_interaction.h"
 #include "device_nodes.h"
 #include "deriv_engine.h"
-#include "timing.h"
 #include "spline.h"
 #include <cmath>
 #include <cstdint>
@@ -120,7 +119,6 @@ struct MartiniPotential : public PotentialNode
     }
 
     void rebuild_pairlist(const VecArray& pos1) {
-        Timer timer(string("martini_pairlist_rebuild"));
         float active_cutoff = pairlist_cutoff + std::max(0.f, cache_buffer);
         float active_cutoff2 = sqr(active_cutoff);
 
@@ -239,9 +237,6 @@ struct MartiniPotential : public PotentialNode
             throw string("martini_potential requires a positive periodic box");
 
         auto n_pair = get_dset_size(2, grp, "pairs")[0];
-        
-        if(read_attribute<int>(grp, ".", "optimized_format", 0) == 0)
-            throw string("martini_potential requires optimized coefficient_indices format");
 
         std::vector<array<float,4>> unique_coeff;
 
@@ -341,17 +336,6 @@ struct MartiniPotential : public PotentialNode
                 float sig = c[1];
                 float qq  = c[2] * c[3];
                 auto it = h5_index.find(std::make_tuple(eps, sig, qq));
-                if (it == h5_index.end()) {
-                    // Fallback: nearest match within tolerance
-                    for (size_t i = 0; i < n_triples; ++i) {
-                        if (std::fabs(h5_eps[i] - eps) < 1e-5f &&
-                            std::fabs(h5_sig[i] - sig) < 1e-3f &&
-                            std::fabs(h5_qq[i] - qq) < 1e-5f) {
-                            it = h5_index.find({h5_eps[i], h5_sig[i], h5_qq[i]});
-                            break;
-                        }
-                    }
-                }
                 if (it == h5_index.end())
                     throw string("Combined params (" + to_string(eps) + ", " + to_string(sig) + ", " + to_string(qq) + ") not found in martini table");
 
@@ -429,8 +413,6 @@ struct MartiniPotential : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("martini_potential"));
-        
         VecArray pos1      = pos.output;
         VecArray pos1_sens = pos.sens;
         auto hybrid_state = martini_hybrid::get_state_for_coord(pos);
@@ -605,7 +587,6 @@ struct MartiniScTableOneBody : public CoordNode
     }
 
     void rebuild_active_contacts(const VecArray& posc, const VecArray& cbc) {
-        Timer timer(string("martini_sc_env_pairlist_rebuild"));
         float active_cutoff = cutoff_ang + std::max(0.f, cache_buffer);
         float active_cutoff2 = sqr(active_cutoff);
 
@@ -821,7 +802,6 @@ struct MartiniScTableOneBody : public CoordNode
 
     virtual void compute_value(ComputeMode mode) override {
         (void)mode;
-        Timer timer(string("martini_sc_table_1body"));
         fill(output, 0.f);
 
         auto hybrid_state = martini_hybrid::get_state_for_coord(pos);
@@ -863,8 +843,6 @@ struct MartiniScTableOneBody : public CoordNode
     }
 
     virtual void propagate_deriv() override {
-        Timer timer(string("d_martini_sc_table_1body"));
-
         auto hybrid_state = martini_hybrid::get_state_for_coord(pos);
         if(!hybrid_state || !hybrid_state->active) return;
 
@@ -1043,8 +1021,6 @@ struct DistSpring : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("dist_spring"));
-
         VecArray posc = pos.output;
         VecArray pos_sens = pos.sens;
         auto hybrid_state = martini_hybrid::get_state_for_coord(pos);
@@ -1165,8 +1141,6 @@ struct AngleSpring : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("angle_spring"));
-
         VecArray posc = pos.output;
         VecArray pos_sens = pos.sens;
         auto hybrid_state = martini_hybrid::get_state_for_coord(pos);
@@ -1328,8 +1302,6 @@ struct DihedralSpring : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("dihedral_spring"));
-
         VecArray posc = pos.output;
         VecArray pos_sens = pos.sens;
         auto hybrid_state = martini_hybrid::get_state_for_coord(pos);
@@ -1427,8 +1399,6 @@ struct PositionRestraint : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("position_restraint"));
-
         VecArray posc = pos.output;
         VecArray pos_sens = pos.sens;
         float* pot = mode==PotentialAndDerivMode ? &potential : nullptr;

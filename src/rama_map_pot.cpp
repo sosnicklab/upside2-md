@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "spline.h"
 #include "state_logger.h"
 #include "device_nodes.h"
@@ -62,8 +61,6 @@ struct RamaMapPot : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("rama_map_pot"));
-
         float* pot = mode==PotentialAndDerivMode ? &potential : nullptr;
         VecArray ramac     = rama.output;
         VecArray rama_sens = rama.sens;
@@ -179,8 +176,6 @@ struct RamaMapPot2 : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) override {
-        Timer timer(string("rama_map_pot"));
-
         float* pot = mode==PotentialAndDerivMode ? &potential : nullptr;
         VecArray ramac     = rama.output;
         VecArray rama_sens = rama.sens;

@@ -1,5 +1,4 @@
 #include "deriv_engine.h"
-#include "timing.h"
 #include "state_logger.h"
 #include <iostream>
 
@@ -49,7 +48,6 @@ struct SigmoidEnergy : public PotentialNode
     }
 
     virtual void compute_value(ComputeMode mode) {
-        Timer timer(string("sigmoid_energy"));
         VecArray posc = pos.output;
         VecArray pos_sens = pos.sens;
 
