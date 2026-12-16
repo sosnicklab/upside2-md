@@ -1182,6 +1182,13 @@ full validation set for it"; scope "Full suite + ff2.1 refs". Session checklist:
    (`denovo/denovo_f34_03.txt`, 60 of 60, KE/1.5kT 1.002-1.008): mean TM 0.274 against 0.271, paired +0.003 [-0.014,
    +0.020] p 0.37; second half +0.008 [-0.012, +0.028]. No resolved difference, and both stay unfolded (22 of 30
    domains under mean TM 0.3 in each), so it says little about folding.
+6. [ ] De novo 44-domain panel, beside the rule (user 12-15 at the next deck's domain panels: "We probably need de novo
+   for it", then "All 44, 1 M tu"; `checks/ff34_fullval_20261204/denovo44/README.md`): step 5's design on all 44 Charron
+   domains (50-76 residues), both force fields, 88 arms, at 1 M tu, half step 5's length, for the allocation (2 M tu
+   would cost about 48,400 SU against about 40,800 free). Cost about 24,200 SU, from sacct of step 5's 60 arms (10.7 SU
+   per residue per arm at 2 M tu, less 138). Read rule fixed before any result, as step 5's. Login-node sandbox and
+   `submit.sh plan` (88 of 88 `--test-only`) passed 12-15. **Submitted 21:27 12-15** at the user's go (50422591-50422678,
+   remote_jobs.md); read when all 88 are COMPLETE.
 
 ### Phase 54 - ff3.4's temperature calibration by Peng's method (STARTED 2026-12-10, user)
 User 12-10: "look into Peng's previous work on how he did the temperature scaling for trained ff and actual unit, and do

@@ -369,3 +369,10 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   source.sh backups, texput.log, backup/'s two rama31.dat copies (git commits e2732eb, 1ccd45f), obj/'s three
   libupside.dylib.bak files; Hugging Face facebook/esmfold_v1 (7.9 GB) and its venv in an ended session's scratchpad
   (0.8 GB), from the 12-10 ESMFold models of the designed proteins.
+
+## 2026-12-15
+* De novo 44-domain panel (plan.md Phase 53 step 6; user: "We probably need de novo for it", then "All 44, 1 M tu",
+  then "Submit all 88 now"). `checks/ff34_fullval_20261204/denovo44/` built from `denovo/` (paths, job prefix `d44_`,
+  target 1 M tu); 44 starts made; login-node sandbox on 4hwiB01 passed (continuity over 3 chunks, finite, KE/1.5kT
+  0.89-1.12, scoring); 88 of 88 `--test-only`; submitted 21:27 (50422591-50422678, remote_jobs.md). Cost about 24,200
+  SU from a sacct fit of `denovo/`'s 60 arms (45,637 SU, 10.7 SU per residue per arm at 2 M tu).
