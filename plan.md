@@ -903,13 +903,20 @@ silently run BP). Files `/project/trsosnic/yinhan/checks/sc_u3_20261124/` (READM
    [-0.007, +0.003]) and above nobp (+0.032, +0.039); every retrained arm below released ff2.1, p < 1e-4. **Result:**
    Upside 2's verdict holds on Upside 3.
 8. [x] Records 11-27: findings 1.21, upside3.md 7.1.
-9. [ ] Peng's benchmark for the three arms and released ff2.1 at A241 (user 11-27: "Continue in them anyway", then
+9. [x] Peng's benchmark for the three arms and released ff2.1 at A241 (user 11-27: "Continue in them anyway", then
    "Arms + ff2.1 on A241"). Files `/project/trsosnic/yinhan/upside3_validation/peng_sc/` (README); jobs and state in
    remote_jobs.md "Line 1". Force fields staged as `ff_2.1_ctrlu3`, `ff_2.1_nobpu3` (validation tree) and
    `ff_2.1_bpmaxu3` (only in `upside3-bpmax/parameters/`; elsewhere it runs as BP). 126 arms and the collector
    submitted 11-27 (writes `peng_sc.txt` ending DONE).
-   * [ ] Read when `peng_sc.txt` is DONE: every arm's final frames first (finite, KE/1.5kT; bpmax 1-2% hot by design),
-     then the rule.
+   * [x] **Read 12-15** (`peng_sc.txt` DONE 18:37 12-12, 128 of 128). Health first: every arm's final frames finite;
+     KE/1.5kT on the last chunk ctrl 0.999-1.011, ff2.1 0.997-1.010, bpmax 1.008-1.041 (its by-design range); the six
+     nobp arms that ended a frame short (BBA, WW domain, homeodomain, both starts) read on `output_previous_0`,
+     1.003-1.008. Rule: nobp - ctrl native -0.053 [-0.096, -0.004] p 0.021, de novo -0.042 [-0.082, -0.004] p 0.083,
+     below 0 on both starts; bpmax - ctrl de novo +0.005 [-0.030, +0.040], level, but native -0.026 [-0.057, -0.00005]
+     p 0.16, whose interval ends below 0 by 5e-5 (reproduced to five decimals with the scorer's seed). So by the rule's
+     letter Peng agrees on the deterministic side chain and disagrees on bpmax, which reads lower than ctrl on the
+     native start. Every Upside 3 arm is below released ff2.1 on both starts (ctrl native -0.069 [-0.117, -0.031], de
+     novo -0.066 [-0.128, -0.022]). Chunks before 00:35 12-09 ran `--seed 1` (findings 10.86).
    * Rule, fixed before the data (`compare_sc.py`): mean TM at the bottom rung, native and de novo apart, paired over
      16 proteins, 95% bootstrap interval, Wilcoxon p; an interval holding 0 reads level. The panels' verdict holds on
      Peng if nobp's interval against ctrl lies below 0 on either start and bpmax is level with ctrl; otherwise Peng
@@ -1133,8 +1140,12 @@ full validation set for it"; scope "Full suite + ff2.1 refs". Session checklist:
 3. [x] h: the Upside 3 port (`h/README.md`, through ff3.4's own trainer: native-basin wall only, SARW reweighted to the
    unfolded rungs), checked on 3a02 at 1000 tu (no assert, finite, KE/1.5kT 0.986-1.026, SARW weights bitwise the
    trainer's); both force fields submitted 22:42 12-04.
-4. [ ] Read by the rule: mdCATH passes and h fails; Peng waits for its collector's DONE (about 12-14). Then every arm's
-   final-frame health, the rule, and the records (todo file "Resume here").
+4. [x] Read by the rule, complete 12-15: mdCATH and Peng pass, h fails, so f34_03 fails the rule on h alone; the
+   release is the user's.
+   * **Peng, read 12-15** (`peng_f34_03.txt` DONE 09:58 12-14, 64 of 64 scored). Health first: every arm's final
+     frames finite, KE/1.5kT on the last chunk 0.999-1.016. Rule: native -0.009 [-0.037, +0.020] p 0.71 (f34_03 0.548,
+     ff2.1 0.556, lower in 8 of 16), de novo +0.036 [-0.005, +0.084] p 0.19 (0.418, 0.382); neither interval lies
+     wholly under 0, so Peng passes. The native arms ran `--seed 1` in every chunk (next item).
    * **Peng's seeding changed mid-run, 01:18 12-09** (user: "do make sure you randomize the seeds", then "go with your
      recommendation"; findings 10.86; the check dir's README "Corrections"). Every chunk had run `--seed 1` from round
      0, replaying the first chunk's noise; peng_core's `bench_run.py` now draws a fresh seed per chunk. The native arms
