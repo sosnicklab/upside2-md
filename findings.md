@@ -3512,6 +3512,56 @@ copies down to 41 at 112 (4 Cascade Lake cores 181); the 1rkl hybrid 1.56 ms at 
 glpG at 4 replicas: V100 4.2 ms against 50 ms on 4 broadwl cores. mdCATH batches against 28 broadwl cores: 1.40-1.49x
 on a V100, 2.04x on an A100.
 
+## 11h. The implicit membrane model: how ff2.1's was trained, and what the engine can train (2026-12-16)
+
+**Lineage.** Peng's 2022 membrane trainer is `~/Documents/Train` (also OneDrive `Train(1).zip`). ff2.1's
+`membrane.h5` (md5 `a1d154d3`) is `param3` = `CD-channel2/epoch_04_minibatch_01/membrane.h5`, after
+`param0 -> CD-channel0 -> param1 -> CD-channel1 -> param2 -> CD-channel2`: 32 Adam steps at 0.05 on the `ff_2.1` core,
+with 1,000-1,500 tu visits. `CD-channel3` (0.02, 2,000 tu, from param3) and `CD-channel-dimer3` (from param0 on
+`ff_2.2`) were not released. How `param0` was made is not recorded: its tables equal `old/param0c`, and the
+statistical-potential scripts there (`get_potential_3d.py`, -ln of per-residue z densities) write an older left/right
+format.
+* **The method**: NSE only, <dE/da>_restrained - <dE/da>_free with the restrained replica (pairwise springs, k = 1/9, on
+  every residue) and one free replica, both at T 0.8, in 8 replicas 0.80-0.92 that exchange among the free ones; dt
+  0.01, `--disable-z-recentering`, the last 75% analysed (CD-channel3 90%); free replicas restarted from the native
+  each step. The channel model throughout (`--surface`, cb/icb/hb/ihb all trained).
+* **The set** `pdb_list2`: 45 OPM-oriented alpha-helical channels (K, Na, Ca, TRP, P2X/ASIC, K2P, AmtB) of 444-1,157
+  residues (median 734, 34,413 in all), every one multi-chain or gapped; `.thickness` = 2x OPM's half-thickness
+  REMARK, DUM atoms at +-half within 0.05 A. 4y7j failed every visit (a one-residue fragment between breaks 931 932).
+  The older `pdb_list` (60 proteins, 132-650 residues, diverse) has several natives 25-39 A off the slab centre and
+  shares only 3ug9 and 4twk.
+* **Restrained RMSD 1.0-1.2 A, free 3.8-4.9 A** at every step of every run; the logged "Median COM" is not meaningful
+  (column 1 from the native, column 2 from the restrained replica).
+
+**What the Upside 3 engine can train** (`src/membrane_potential.cpp`; node_fd fixtures `1qhj_memb`, `1rkl_*`).
+* The regular model, `cb_membrane_potential` (720 coefficients, (type x bin) x 18) and `hb_membrane_potential` (72),
+  has get/set/get_param_deriv, node_fd-clean (median error 4e-6 and 1e-3). Energy: CB, sum over burial bins of
+  bl_score (compact sigmoids of the environment coverage around `bl_nodes`) times the depth spline, the two leaflets
+  blended over +-dz at z = 0; H/O, (1-p)^2 unpaired + (1-(1-p)^2) paired, p the H-bond probability. The splines are
+  clamped and flat beyond their end knots, so unless c0 = c2 and c17 = c15 the force jumps at the end depths (M3).
+* **ff2.1's tables are not zero in bulk water.** The first knot of `cb_energy` lies 15 A outside the bilayer surface
+  and that of `hb_energy` 30 A outside, and every residue beyond them gets the first knot's value, -0.97 to 2.10 E_up
+  (cb) and -0.96 to -0.25 (hb). The burial weights sum to 1, as do the H-bond weights, so a constant per type is
+  inert; the differences act. In water ff2.1 favours an exposed asparagine over a buried one by 1.16 E_up and a
+  buried cysteine over an exposed one by 1.12, and moves an H-bond's donor and acceptor terms by +0.28 and -0.53. 16%
+  of the 45 channels' residues (34,416) lie beyond the cb water knot, over 45% in seven of them (3h9v 74%), so
+  training those values would retrain the core's burial balance on extramembrane domains. The Upside 3 trainer
+  holds them at zero (plan.md Phase 56).
+* The channel model cannot be trained as it stands: `coeff_inner` (icb, ihb) is outside the parameter interface; the
+  surface score has no derivative (`upside3.md` 4.5); and two inconsistencies found 12-16: in `cb_surf` burial bin 0
+  skips the +-half_thickness switch (`membrane_potential.cpp:610`), so outside the slab bin 0 runs on `coeff_inner`
+  (the surface score is 0 there, `surface.cpp:178-201`); `hb_surf` blends outer/inner by `cs(bl - 2.5, 2.0)` with both
+  numbers hard-coded (:845), not read from `bl_nodes`. up.md's channel row says the reverse of the first.
+* `upside_engine.py`'s `clamped_spline_solve`/`clamped_spline_value` were deleted in `1dc5142a` (10-23); the C++
+  solver `solve_clamped_1d_spline_for_bsplines` (c0 = c2, c[N+1] = c[N-1], values at knots 1..N) remains.
+
+**The Upside 3 run's native replica is looser than Peng's, by design.** It keeps the core trainer's basin wall
+(native CA contacts with |i-j| >= 4 and d0 < 8 A, one-sided at 1.2 d0), not Peng's springs on every residue. In a
+local 2,000 tu visit of 4uuj on f34_03 with ff2.1's membrane, the restrained RMSD was 3.3 A (free 4.4 A): the two
+104-residue segments sat at 2.0-2.6 A and the four 7-residue fragments, which have few native contacts to hold
+them, at 6-13 A. Restrained RMSDs near Peng's 1.0-1.2 A are therefore not expected. The slab held: 86-89% of CA
+inside +-half-thickness, the CA centre at z +3.4 A against the native's +1.5 A.
+
 ## 12. Claims that turned out to be wrong
 
 Each: what was believed, what is true, where corrected, and the lesson where there is one.

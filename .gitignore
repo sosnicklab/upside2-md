@@ -38,5 +38,6 @@ training/*
 !training/*.sh
 !training/*.sbatch
 !training/sets/
+!training/membrane/
 
 *.bak_*

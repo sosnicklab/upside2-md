@@ -376,3 +376,19 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   target 1 M tu); 44 starts made; login-node sandbox on 4hwiB01 passed (continuity over 3 chunks, finite, KE/1.5kT
   0.89-1.12, scoring); 88 of 88 `--test-only`; submitted 21:27 (50422591-50422678, remote_jobs.md). Cost about 24,200
   SU from a sacct fit of `denovo/`'s 60 arms (45,637 SU, 10.7 SU per residue per arm at 2 M tu).
+
+## 2026-12-16
+* Implicit membrane model for Upside 3 (plan.md Phase 56; user: "start its training now"; answers: f34_03 base,
+  Peng's 45 channels, 2,000 tu, the model "with best result"). Found Peng's trainer and lineage (findings 11h): ff2.1's
+  `membrane.h5` is his channel run `CD-channel2` e4 m1. The engine can train only the regular model; the channel
+  model has no score derivative, inner tables outside the parameter interface, and two new inconsistencies.
+* Files: `training/membrane/` (ConDivMembrane.py, build_inputs.py, build_run.sh, relax.sbatch, train_chain.sbatch,
+  pdb_list, README.md), `training/README.md` (pointer), `.gitignore` (the folder), `py/PDB_to_initial_structure.py`
+  (`LYR` read as LYS). The Mac's `obj/` rebuilt from HEAD (old binaries `.bak_20261216`).
+* Tests: tied-end refit and FD of the folded derivative; local 2,000 tu visit of 4uuj healthy (finite, KE/1.5kT
+  1.00-1.01, no tears); local pipeline of relax + 2 steps. Cluster: inputs and trainer in `upside3-train-core`;
+  sandbox passed (relax + 2 steps of 4uuj at 200 tu).
+* Found ff2.1's membrane tables nonzero in bulk water, where 16% of the set's residues lie (findings 11h). Held the
+  queued relax and chain, pinned both tables to zero energy and slope at the water knot (`tie_matrix` in
+  ConDivMembrane.py; start = ff2.1 less its water values), retested (adjoint, refit, local pipeline), rebuilt the run
+  directory and resubmitted at 15:03 (remote_jobs.md `memb`).

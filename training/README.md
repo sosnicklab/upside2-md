@@ -25,6 +25,7 @@ The repo holds code and protein lists only. Structures, prepared inputs, run dir
 | `env.sh` | this tree's `.venv`, `py/` and `obj/`; a cluster adds its module loads to the run directory's copy |
 | `sets/upside456/` | the original training set |
 | `sets/expanded/` | the enlarged training set with AlphaFold structures (plan.md Phase 45) |
+| `membrane/` | the implicit membrane model's trainer, which imports this trainer's native-state visit (its README) |
 
 ## The two training sets
 

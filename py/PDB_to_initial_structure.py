@@ -25,6 +25,7 @@ nonstandard_restype_conversion = dict(
         HID='HIS', HIE='HIS', HIP='HIS',  # AMBER histidine protonation states
         CYX='CYS', CYM='CYS',             # AMBER disulfide-bonded and deprotonated cysteine
         ASH='ASP', GLH='GLU', LYN='LYS',  # AMBER neutral aspartate, glutamate and lysine
+        LYR='LYS',                        # lysine bound to retinal (rhodopsins)
         )
 
 aa_num = dict([(k,i) for i,k in enumerate(sorted(three_letter_aa.values()))])
