@@ -474,6 +474,15 @@ native by the rule's letter, every Upside 3 arm below released ff2.1. Notes kept
   +0.084] p 0.19; the native arms ran `--seed 1` in every chunk. So f34_03 fails the rule on h alone (plan.md Phase 53
   step 4). The group-meeting deck: the 12-07 MacBook update (`checks/ff34_deck_20261207/`, `figs/ff34/`) never reached
   the Mac Studio; the deck was rebuilt there 12-15 (`GroupMeetings/next/plan.md`).
+- **Matched glpG TM4 runs for the ff3.0 paper** (user 12-16: "you can run more simulation for TM4", "I do insist we put
+  that as a point in the paper"; submitted 12:55 12-16 by the ff3_paper session). Released ff2.1 against `f34_03` on
+  upside3-core (engine 11-30) over test 4's four seeded releases (prep_seed 2025 + s, randomseed s), four REMD blocks
+  each, frame_interval 20 for every new block (positions only; disk about 120 G, /project 3.231 T of 3.488 T at
+  submission). ff2.1: new `upside3_validation/glpg_uc_ff21_s1-4` (prep 50426339/42/45/48, then REMD chains
+  50426340/43/46/49). ff3.0: `glpg_ff34_f34_03_s1-4` extended in place from block 1 (run.py backed up as
+  `run.py.bak_pre_block4_20261216`; blocks 2-4 from 50426341/44/47/50). Script and log
+  `checks/tm4_matched_20261216/` (`submit_tm4_matched.sh`, `submitted.log`). Read each block of every run at T 0.70 with
+  `glpg/glpg_u3_block1.py` (TM4 135-151 DSSP alpha); compare per seed and block. About 36 h per block.
 - **Retired, deleted 11-30** (user: "we know that ff3.3 did not work, so we can free some space from its files. Also we
   can completely remove old ff3.0/ff3.1 training", then ff3.2 too): the ff3.0-ff3.3 trainings and the Upside 3 ff3.3
   retrains (`ff3x_u3`, `ff3x_u3r`, `ff3x_u3p`; findings 1.47-1.49, 1.53); what is kept is under "Finished runs" and
