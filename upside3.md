@@ -45,8 +45,9 @@ Files are listed in section 12.
 martini-dev is Upside 3, a new version that branches off master (user, 10-19). Master is the record of Upside 2 and
 the coding-style reference; it is not a parity target and is not changed.
 
-* **A new release, not a patch series on ff2.1** (user, 10-19). No list of fixed defects and their effects on ff2.1 is
-  published, so no fix is measured against ff2.1 or master for attribution. Each fix is still proven correct (2.1);
+* **A new release, not a patch series on ff2.1** (user, 10-19). No fix is measured against ff2.1 or master for
+  attribution. The list of changes, without per-fix effects, is published in the ff3.0 paper's SI (user 12-16; 1.5).
+  Each fix is still proven correct (2.1);
   the debug as a whole is validated on ff2.1 runs (4.4), and Upside 3 as a whole at stage S6 (9.1). Master and ff2.1
   stay as released.
 * **Clean slate.** No legacy layers, deprecated wrappers or options kept only for compatibility (CLAUDE.md).
@@ -131,6 +132,38 @@ pair tables if 7.4 goes ahead.
 **Terms.** An *energy term* is a node of the potential, evaluated from spline tables. An *objective term* is a part of
 ConDiv's training objective: the native-state contrast (NSE), the denatured-state contrast (DSE), and the ones section
 8 proposes.
+
+### 1.5 Changes from Upside 2
+
+User 12-16: the ff3.0 paper's SI (section S1, `~/Documents/ff3paper/si.tex`) lists the changes briefly, by kind, not
+defect by defect. This is the same list with ledger ids (`findings.md` 3.14 unless named). Upside 2 is master
+(`288d1fe`); Upside 3 is the engine ff3.0 trained and was tested on, A1-A242 (`upside3-train-core`, upside `20850f77`).
+
+* **Count.** 242 ledger rows plus two found just before the audit (findings 3.12, 3.13): 244, of which 163 are in code
+  master also has (161 rows marked "yes", 3.12, 3.13).
+* **Added beside master.** The dry-MARTINI hybrid (MARTINI potential, g-JF, box and barostat, preparation, analysis);
+  the GPU engine (`src/device_*`, section 10; deployment to the cluster trees open, plan.md Phase 35); the trainer in
+  `training/` (plan.md Phase 46).
+* **Energies and forces.** 3.13, backbone desolvation's covering types: before A242 the one term that moves on the E_up
+  scale at fixed coordinates (median 0.20, max 1.05 E_up; every other term within 6e-3 over 16 Peng proteins x 11
+  frames; BBA's random start 6.3 E_up in `backbone_pairs`, open, 4.4). A242, the side-chain core singularity
+  (findings 3.17). BP: A34 (floors before normalising), A20 and A95 (stop test). Smaller: A27 and A108 (alignment), A33
+  and A82 (angular splines), A101, A238 and A240 (H-bond), A138 (`mag`).
+* **Parameter derivatives.** 3.12 (pair angular gradient mixed the residues), A29 (backbone desolvation weights), A30
+  (H-bond entries 4-11), A31 and A87 (coverage zeros), A98, A99. Every derivative exact or raising (2.1). A150 and
+  A181: the Rama maps are parameters.
+* **Sampling.** A7 and A148 (REMD momenta move with the coordinates, scaled by sqrt(T_dest/T_src)); A4, A77 and A147
+  (swap schedule and labels); A149 (thermostat); A43 (MC momenta); A156 and A158 (jump and pivot moves); A11 and A42
+  (random streams per seed, continuations bitwise); A44, A45 (annealing end, first thermalization).
+* **Config writer and trainer.** A25 (restraint pairs within a residue), A116 (random initial structures), A16, A17,
+  A53, A94 and A231 (chain breaks), A13, A51 and A52 (trans-cis), A14 and A119 (`--fix-rotamer`); A193 (SARW as the SI
+  defines it), A204 (closed-form numpy, older checkpoints refused), A194, A195, A199.
+* **Build and I/O** (A28 and A241 branch-only). A28 (Mac NaN tests compiled out), A241 (flush-to-zero in every
+  process), A176 (silent HDF5 conversion).
+* **The rest.** The hybrid, which the paper uses only for test 4 (A46-A47, A56, A67-A76, A79, A83, A102-A103,
+  A139-A143, A159-A163, A183-A188, A190-A192, A226, A232-A236). Not in the paper's runs: membrane terms (A2, A10,
+  A35-A39, A105, A164-A172), HDX and analysis scripts (A61-A65, A80-A81, A200-A203, A214-A221). Input preconditions,
+  deleted dead code (A32, A48, A55, A60, A84, A89-A90, A97, A104, A124, A131, A154, A180, A189, A229), docs.
 
 ## 2. Standards for every step
 
@@ -2380,6 +2413,7 @@ Measured 10-29 (findings 11g); the user's GPUs are midway2 `gpu2` and midway3 `g
 * 10-30: sites only "if more than 1 bead can make it more accurate and faster" (user). On the steric proxy a bead with
   a frame (F4) is more accurate than sites for ARG, LYS, TRP, TYR and PHE and costs less on CA II, so one bead stays
   (7.4). No implicit-water model can be the all-atom reference.
+* 12-16: the ff3.0 paper's SI lists the changes from Upside 2 briefly, by kind (1.5).
 
 **Open, by stage.**
 
