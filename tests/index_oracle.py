@@ -719,19 +719,13 @@ def check_membrane(pot, L, args, lib):
         compare(node, 'hb_type (by slot)', (rows >= len(donors)).astype(int), g['hb_type'][:])
         if 'hb_res' in g:
             compare(node, 'hb_res', sites[rows], g['hb_res'][:])
-    if 'cat_pos_bb_cb' in pot:
-        # surface.cpp:185-219: row 3nr+j of its input is residue nr's N, CA, C and row index_cb[nr] its CB
-        g = pot['cat_pos_bb_cb']
-        compare('cat_pos_bb_cb', 'index_pos1 (N, CA, C of each residue)', np.column_stack((L.N, L.CA, L.C)).ravel(),
-                g['index_pos1'][:])
-        compare('cat_pos_bb_cb', 'index_pos2 (CB rows)', np.arange(L.n_res), g['index_pos2'][:])
     if 'surface' in pot:
+        # surface.cpp: index holds the rows of placement_fixed_point_only_CB, one per residue, that take part
         g = pot['surface']
-        compare('surface', 'index_cb (cat_pos_bb_cb row of each CB)', 3*L.n_res + np.arange(L.n_res), g['index_cb'][:])
+        compare('surface', 'arguments', ['placement_fixed_point_only_CB'], [x.decode() for x in g.attrs['arguments']])
         inc = arg_list(args, 'surface_included_residues')
-        compare('surface', 'exclusion (1 with an included list)', int(bool(inc)), int(g.attrs['exclusion']))
-        if inc:
-            compare('surface', 'included_list', np.array(sorted(inc)), g['included_list'][:])
+        compare('surface', 'index (included residues, or every residue)',
+                np.array(sorted(inc)) if inc else np.arange(L.n_res), g['index'][:])
     if 'hbbb_coverage' in pot:
         # environment.cpp:286-305 with HbondEnvironmentCoverageInteraction2: group 1 the donor rows of infer_H_O,
         # group 2 the backbone atoms of pos; ids are residues (exclusion |sequence_id1-sequence_id2| > 2)

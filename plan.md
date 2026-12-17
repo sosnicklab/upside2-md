@@ -1290,80 +1290,85 @@ branches set D1-D4's order (8.3) and how urgent L4 is (8.6).
    arm never visits, so the carry to 0.80 is not shown for f34_03. A 0.80 arm is the user's call.
 3. [ ] RNase HI read when the four arms are COMPLETE; recorded in `upside3.md` 8.3.5, findings and remote_jobs.md.
 
-### Phase 56 - the Upside 3 implicit membrane model: train it (STARTED 2026-12-16, user)
-User 12-16: "We still need implicit membrane model for upside 3. You should start its training now." Answers the
-same day: base f34_03; Peng's 45 channels; 2,000 tu a visit; the model "Use the method with best result. Do not
-consider the cost." This closes `upside3.md` 8.5's membrane item and decides item 15 by measurement.
+### Phase 56 - the Upside 3 implicit membrane model: Peng's, retrained on ff3 (STARTED 2026-12-16, user)
+User 12-16: "We still need implicit membrane model for upside 3. You should start its training now" (base f34_03,
+Peng's 45 channels, 2,000 tu), then "complete implicit set from Peng work that worked for ff2.1 should be re-trained
+for ff3 and make it work", and the correction that governs the phase: "we just need to make an equivalent of Peng's
+implicit membrane model on upside3, no new design, just make it work on ff3" (findings 10.88). Settings: his run
+CD-channel3, from ff2.1's `membrane.h5` as released (user's answer 12-16).
 
-**What exists** (findings 11h). ff2.1's `membrane.h5` is Peng's channel-model run `CD-channel2` epoch 4 minibatch 1
-(md5-equal; `~/Documents/Train`, 32 steps at Adam 0.05 from `param0` on `ff_2.1`): NSE only, restrained native
-against one free replica at T 0.8, 8 replicas 0.80-0.92, 2,000 tu, 45 OPM-oriented alpha-helical channels of 444-1,157
-residues (`pdb_list2`, OPM thicknesses), 3 minibatches of 15.
+**What exists** (findings 11h). ff2.1's `membrane.h5` is step 14 (epoch 4 minibatch 1) of Peng's channel-model run
+CD-channel2 (1,500 tu, 150 frames, first 25% dropped, Adam 0.05, `ff_2.1` core); CD-channel3 continued from it at
+2,000 tu, 200 frames, first 10% dropped, Adam 0.02, for 17 steps, until every worker failed at the 18th. Both: 8
+replicas at T 0.80-0.92, replica 0 held by a restraint group (spring 1/9), the contrast replica 0 against replica 1
+under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatches of 15.
 
 **Decisions.**
-* **Best model by measurement.** Two models trained the same way on the same set, the better kept by a rule fixed
-  before either result is read: (A) the regular model now, the only one the engine can train today; (B) the channel
-  model once it has a derivative (item 3). Each is one complete training run (the 11-21 release rule).
-* **Trainer** `training/membrane/`: the core trainer's NSE visit (native-basin wall, 12 persistent free replicas on
-  T 0.8-1.1, the three coldest reweighted to T0 and mixed 0.6/0.3/0.1, dt 0.009, the relaxation visit, Adam, Polyak
-  averaging per epoch) imported from `training/ConDiv.py`, so the protocol has one source. No SARW and no DSE (Peng's
-  membrane trainer had none; an unfolded reference in a membrane is not defined), so 13 systems a protein. Soluble
-  force field frozen; only the membrane tables train. CPU only (the device engine has no membrane node).
-* **Visit** 2,000 tu (user), the second half analysed, `--disable-z-recentering` (the membrane is fixed in z). No
-  `rama_param_deriv`: its sheet-derivative maps made each config 414 MB at 444 residues (13 MB without), for the
-  fixed core's parameters; energies and membrane derivatives bitwise equal without it.
-* **Gap tethers**: each pair of segments of one PDB chain split by m unresolved residues carries a one-sided wall
-  (1 E_up/A^2) at 3.8 (m + 1) A between its end C-alphas, in every replica, so persistent free chains cannot separate
-  what the missing residues join.
-* **Model A parameters**: `cb_energy` (20 x 2 burial bins x 18) and `hb_energy` (2 x 2 x 18), each trained as 15
-  B-spline coefficients with c0 = c2, c1 = -c2/2 and c17 = c15: zero energy and slope at the water knot (15 A outside
-  the surface for cb, 30 A for hb), zero slope at the deep knot (M3 fixed by construction). Revised 12-16 before any
-  step ran: the first build tied only the slopes and kept ff2.1's water values, which act on every soluble domain
-  (16% of the set's residues lie in bulk water, and ff2.1's favour e.g. an exposed over a buried asparagine by 1.2
-  E_up), so training would have made the membrane tables a correction of the frozen core on extramembrane domains.
-  The start is ff2.1's tables less their water values, refitted through the knots (the same depth profile, measured
-  from water). Adam 0.02 (Peng's final rate), no prior.
-* **Set**: Peng's 45, inputs regenerated from his OPM PDBs by Upside 3's `PDB_to_initial_structure.py` (chain breaks
-  recorded, no recentering), thickness from OPM. 3 minibatches of 15, size-sorted, walked in order; 10 epochs.
-* **Cost** (findings 1.51 visit fit, extrapolated past 394 residues): about 780 SU an epoch, 8,600 SU with the
-  relaxation visit. Balance 41,298 SU at 13:30 12-16, about 33,000 committed to running chains (remote_jobs.md).
-  Model B's run does not fit what is left; it waits for the user's word on allocation when it is ready.
+* **Peng's model and trainer, the core swapped, the code modernised** (user 12-16). `training/membrane/ConDivMembrane.py`
+  is his CD-channel3 `ConDiv.py` in Python 3 on Upside 3; its docstring lists each modernisation: Upside 3's
+  interfaces (restraint group from `advanced_config`, `--chain-break-from-file`, the spline tie in numpy); no lookahead
+  (his Adam's `update_for_d_obj` returned zero); seeded shuffles; a failed worker fails the step (NO GUARDS; Peng's
+  stepped past it); `rama_param_deriv` off; recorded health in place of his histogram COM.
+* **Engine**: the channel nodes report `coeff_inner`'s derivative after `coeff`'s, as Peng's training engine must
+  have, since his trainer reads both from one call; master's nodes report `coeff` alone.
+* **The channel score's defect is fixed** (user 12-16: "Fix it", after "If there is not too much work to validate it,
+  I tend to fix it"). Peng's voxel score has no derivative, so its steps changed the energy without a force
+  (upside3.md 4.5, item 15); in ff2.1's tables the lipid-facing less protein-facing energy inside the bilayer is up to
+  0.7-3.0 E_up per residue type (cb) and 2.5 (unpaired backbone H), as large as the depth term (findings 11h), and MD
+  felt none of it. The fix: the smooth lipid-facing score built 12-16 (fit to the voxel score over the 45 channels)
+  and the slab switch at +-half_thickness made a compact sigmoid over +-2 A; Peng's tie, trainer and settings are
+  unchanged. Built and trained in a new cluster tree; `upside3-train-memb` keeps the voxel engine for the validation's
+  reference arm.
+* **Validation** (user 12-16: "The trained ff does not need to be better than Peng's"): `training/membrane/validate.py`.
+  The new force field (f34_03, retrained tables) against Peng's (ff2.1 core and tables) on 54 held-out membrane
+  proteins (`val_list`: Peng's earlier 60-protein list and glpG, less 7 sharing a chain of 30% or more identity with a
+  training chain), Peng's production protocol (example 08 `1.channel.run.py`: native start, T 0.80, 4 copies x
+  10,000 tu, no exchange, engine dt, bilayer fixed). Observables per protein after 2,000 tu: TM-score, slab fraction,
+  depth offset, tilt of the membrane normal. Pass: for each, the paired 95% bootstrap interval of new less reference
+  stays inside its margin on the worse side (TM-score 0.05, slab fraction 0.05, depth 2 A, tilt 5 degrees), and every
+  run of both is finite with no peptide C-N beyond 2.5 A. Margins approved by the user 12-16; the rule binds.
+* **Dropped 12-16, never run**: the regular "Model A" run (cancelled in the queue), the switch deletion, the water pin, gap tethers, persistent free replicas, Polyak averaging, and the A/B comparison rule.
 
 **Steps.**
 1. [x] Inputs (`training/membrane/build_inputs.py`, 12-16): 43 of 45 coordinate-equal to Peng's to 0.01 A; 6eid and
    7l1e now keep their retinal lysine (`LYR` read as LYS in `PDB_to_initial_structure.py`); 4y7j's lone C-terminal
-   D243 removed (a one-residue segment, which Upside refuses; Peng's runs failed 4y7j at every visit). 5wuf matches
-   Peng's. Every protein's in-slab C-alphas centre within 3.5 A of z = 0.
-2. [x] Model A trainer, job scripts, README (`training/membrane/`). Checks: tied-end fit keeps the knot values exactly
-   and zeroes both end slopes; the folded derivative against fourth-order FD on the node energy, relative error 5e-5
-   (CB) and 3e-3 (H/O, float32). Local 2,000 tu visit of 4uuj (616 s on the M3 Max): all finite, KE/1.5kT
-   1.001-1.010 on 13 replicas, largest peptide C-N 2.0 A, 86-89% of slab residues stay in the slab; restrained RMSD
-   3.3 A, from four 7-residue fragments the gaps cut off (6-13 A, too few native contacts for the basin wall), the
-   main segments 2.0-2.6 A. Local pipeline (relax + 2 steps at 200 tu): updates, persistence and averaging right.
-   Cluster sandbox (4uuj, relax + 2 steps at 200 tu) passed. After the water pin: zero water value and end slopes in
-   every file written, exact adjoint, the local pipeline rerun. Relaxation visit and the 30-step chain submitted 15:03
-   12-16 (remote_jobs.md `memb`).
-3. [ ] Model B: the channel score made differentiable, `coeff_inner` in the parameter interface, the hard switch at
-   +-half_thickness made smooth, burial bin 0's missing switch and `hb_surf`'s hard-coded 2.5/2.0 resolved
-   (findings 11h); node_fd and a regress compare (Deliberate Departures Only). Then trained as A.
-4. [ ] The comparison rule, drafted 12-16 before any training step ran; it binds once the user approves it, and
-   the user chooses the release on its result.
-   * **Held-out set**: Peng's older `pdb_list` (60 membrane proteins of 132-650 residues; findings 11h) and glpG,
-     less every protein with 30% or more sequence identity to any chain of the training set (that removes at least
-     the shared 3ug9 and 4twk, and 1ors, KvAP's voltage sensor beside the training set's 1orq). Inputs regenerated
-     from current OPM entries by `build_inputs.py`, as the training set's were, since several of the old natives sit
-     25-39 A from the slab centre.
-   * **Runs**, the selection panel's protocol (`ff3_selection/panel.py`): each protein from its native, T0 0.8, 4
-     seeds x 10,000 tu, dt 0.009, the trainer's anneal, f34_03 with the model's last averaged `membrane.h5`, OPM
-     thickness, no z recentering. Three models: A, B, and the start (ff2.1's tables less their water values, regular
-     model). ff2.1's own channel model is run beside and decides nothing.
-   * **Decision**: per protein, the mean TM-score to the native over seeds and the second half of each run; B - A
-     paired over proteins, 95% bootstrap interval (2,000 resamples). B is kept only if its interval lies wholly
-     above 0, since it carries the surface machinery; otherwise A. A model whose interval against the start lies
-     wholly below 0 fails: training made it worse.
-   * **Beside, deciding nothing**: Ca-RMSD; the fraction of native slab residues still in the slab; the TM bundle's
-     depth and tilt against OPM; glpG's own numbers. Health first: every run finite, KE/1.5kT near 1.
-   * Cost from the visit fit (findings 1.51): about 560 SU a model, about 2,300 SU for the four.
+   D243 removed (a one-residue segment, which Upside refuses; Peng's runs failed 4y7j at every visit). Every
+   protein's in-slab C-alphas centre within 3.5 A of z = 0. Cluster copy: `upside3-train-core/training/membrane_inputs`.
+2. [x] Engine (12-16): `coeff_inner` in `get_param`, `set_param` and `get_param_deriv` of `cb_surf_membrane_potential`
+   and `hb_surf_membrane_potential`. node_fd bad 0 on both nodes' forces and parameter derivatives (`1rkl_channel`,
+   `1rkl_channel_m0`); regress compare against HEAD (9055708f): only the 12 channel `param_deriv` arrays change, by the
+   added inner part, their `coeff` part bitwise for hb and within 1 ulp for cb (-ffast-math reassociation); every
+   force, energy and output bitwise. `rotamer.cpp` gains `<unordered_map>`, which gcc needs since bafa4e6d removed
+   timing.h (no regress array changes).
+3. [x] Trainer port, local checks (12-16): its tie equals Peng's code on master's C spline helpers to 9e-7, and
+   ff2.1's tables are a fixed point of it (3.5e-7). Pipeline of 3 steps at 200 tu on 4uuj and 4bw5 across an epoch
+   boundary: each visit on the previous step's tables, every written file tied to 1e-15 with zero end slopes, outer
+   steps 0.02 (inner up to 0.06, the tie carrying the outer change through the solve), the raw state kept as Peng's.
+   One full step on 4uuj (2,000 tu, 691 s on 8 cores of the MacBook Pro): KE/1.5kT 1.006-1.012 on every replica,
+   peptide C-N at most 1.92 A, 93-96% of the native's slab residues in the slab, restrained RMSD 1.06 A (Peng's
+   1.0-1.2), free 4.8-5.4 A (his 3.8-4.9); the free ensemble's CB membrane energy 30.7 E_up below the native's, the
+   bias of ff2.1's tables on f34_03 that the training contrasts. The 45-protein initialize gives 3 minibatches of
+   11,065-12,035 residues, each with one protein of 1,140-1,156 residues.
+4. [x] Cluster, voxel engine: `upside3-train-memb` re-synced and rebuilt, its regress record against
+   `upside3-train-core` queued; it now carries the validation's reference arm. The training moves to the fixed engine
+   (step 5). Originally: a sandbox step on the full settings, then the chain (`build_run.sh` from f34_03, ff2.1's `membrane.h5` and
+   `membrane_inputs`). Cost from the sandbox's step wall (15 tasks x 8 cores); the length of the run, near Peng's
+   14-17 steps, and its SU wait for the user's word.
+5. [ ] The score fix (decision above). Mac, done 12-16 (findings 11h): the smooth score in `surface.cpp` and its
+   writer (CB occluders, tube 6 A, occlusion 0.6; refit after the first fit used other occluders, lesson 10.90), the
+   switch over +-2 A in both channel nodes. node_fd bad 0; regress against the voxel build moves only the channel
+   fixtures and the score; the channel term's force-less energy 0.046/0.14/0.45 E_up at 1/100/1,000 frames, below
+   the Rama control; agreement with the voxel score rms 0.185 (88% same side); one 200 tu trainer visit of 4uuj
+   healthy, 20% slower. Docstring, README, up.md, upside3.md updated. Cluster: `upside3-train-memb-smooth` built 12-16,
+   its regress record against the voxel tree and a full-settings sandbox step queued (remote_jobs.md); then the
+   chain on the user's word on SU.
+6. [ ] Validation (decision above). Set up 12-16: `heldout.py`, `val_list`, `validate.py` (run, compare),
+   `validate.sbatch`; inputs from current OPM files by `build_inputs.py` (4xp9's ligand 1WE and 3wmg's macrocyclic
+   peptide chain B removed from the copies read). Local checks: TM-score equal to the validated reference code at
+   stride 1 and within 3e-5 at the stride used; the trainer's refactored config writer gives a config equal to the old
+   one; 2XOV at 600 tu under Peng's model and under f34_03 with ff2.1's tables healthy, compare end to end. The
+   reference arm runs on `upside3-train-memb/validation` (remote_jobs.md memb-val). The new arm runs once training
+   ends.
 
 ## Known Errors / Blockers
 

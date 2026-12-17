@@ -100,7 +100,7 @@ build('1rkl_curv', rkl, use_curvature=True, curvature_radius=120., curvature_sig
 build('1rkl_scales', rkl, hb_scale=0.8, env_scale=1.2, rot_scale=0.9, memb_scale=1.1, **membrane)
 build('1rkl_surface', rkl, surface=True, membrane_exclude_residues='0-2,28-30', **membrane)
 build('1rkl_channel', rkl, surface=True, channel_membrane_potential=ff_dir + 'membrane.h5', membrane_thickness=24.8)
-build('1rkl_channel_m0', rkl, surface=True, surface_method=0, surface_included_residues='4-26', zbuffer=2.,
+build('1rkl_channel_included', rkl, surface=True, surface_included_residues='4-26',
       channel_membrane_potential=ff_dir + 'membrane.h5', membrane_thickness=24.8,
       membrane_exclude_residues='0-2', hbond_exclude_residues='29-30')
 

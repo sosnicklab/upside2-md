@@ -75,9 +75,7 @@ def upside_config(fasta,
                   use_heavy_atom_coverage='',
 
                   surface=None,
-                  surface_method=None,
                   surface_included_residues=[],
-                  zbuffer=None,
                   membrane_potential='',
                   channel_membrane_potential='',
                   membrane_thickness=0.,
@@ -155,16 +153,12 @@ def upside_config(fasta,
 
     if surface:
         args.append('--surface')
-    if surface_method is not None:
-        args.append('--surface-method=%i'%surface_method)
     if surface_included_residues:
         args.append('--surface-included-residues=%s'%surface_included_residues)
-    if zbuffer is not None:
-        args.append('--zbuffer=%f'%zbuffer)
 
-    if surface or channel_membrane_potential or membrane_potential:
+    if channel_membrane_potential or membrane_potential:
         if not membrane_thickness:
-            raise ValueError('Must supply membrane_thickness if using surface, channel_membrane_potential or membrane_potential')
+            raise ValueError('Must supply membrane_thickness if using channel_membrane_potential or membrane_potential')
         args.append('--membrane-thickness=%f'%membrane_thickness)
 
     if channel_membrane_potential:

@@ -392,3 +392,43 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   queued relax and chain, pinned both tables to zero energy and slope at the water knot (`tie_matrix` in
   ConDivMembrane.py; start = ff2.1 less its water values), retested (adjoint, refit, local pipeline), rebuilt the run
   directory and resubmitted at 15:03 (remote_jobs.md `memb`).
+* Model B (a smooth surface score, the switch deleted, Peng's tie as a parametrization) was built and checked, then
+  dropped unrun at the user's correction: "we just need to make an equivalent of Peng's implicit membrane model on
+  upside3, no new design, just make it work on ff3" (findings 10.88). The four queued membrane jobs were cancelled
+  before they started; the engine and writer sources went back to HEAD.
+* Peng's CD-channel3 trainer ported (plan.md Phase 56, user's answer: CD-channel3's settings from ff2.1's tables):
+  the channel nodes report `coeff_inner` after `coeff` in their parameter interface; `ConDivMembrane.py` is his
+  trainer in Python 3 (8 replicas, restraint group, 2,000 tu, Adam 0.02 on all four tables, his inner-table tie,
+  random minibatches); `relax.sbatch` deleted; `build_run.sh`, `train_chain.sbatch` (8 cores a task), README.
+* Files: `src/membrane_potential.cpp`, `src/rotamer.cpp` (`<unordered_map>`; gcc needs it since bafa4e6d),
+  `training/membrane/`, `up.md`, `upside3.md` (4.5, 8.5, item 15), `findings.md` 11h and 10.89, `plan.md` Phase 56,
+  `remote_jobs.md`. Mac `obj/` is this build (from `obj_peng/`; pre-change binaries `obj/*.bak_pre_memb`).
+* Tests: node_fd bad 0 on both channel nodes; regress against HEAD moves only the 12 channel `param_deriv` arrays
+  (their `coeff` part bitwise for hb, within 1 ulp for cb); the tie equals Peng's code on master's C helpers to 9e-7
+  and ff2.1 is its fixed point; a 3-step pipeline at 200 tu across an epoch (visits on the previous step's tables,
+  every file tied, steps 0.02, raw state as Peng's); one full 2,000 tu step on 4uuj healthy (KE/1.5kT 1.006-1.012,
+  C-N at most 1.92 A, restrained RMSD 1.06 A, 691 s). Mac `obj/` reconfigured for `eigen@3` (its cache named Eigen
+  5) and rebuilt; it reproduces the verified record on all 4,064 arrays. Cluster tree `upside3-train-memb` re-synced
+  and rebuilt; its regress record and a full-settings sandbox step queued (remote_jobs.md).
+* Slip: `git rm --cached` staged a deletion; the index entry was restored at once and nothing committed (findings
+  10.89).
+* Membrane validation set up (plan.md Phase 56 step 6; user: "Do set up the validation. The trained ff does not need
+  to be better than Peng's"): `heldout.py` (identity filter), `val_list` (54 proteins), `validate.py` (`run`,
+  `compare`: non-inferiority against Peng's ff2.1 model), `validate.sbatch`; the trainer's config writer and file
+  reading factored into `write_config`, `core_files`, `read_target` so both use one source. README section.
+* Tests: TM-score equal to the validated reference code; the refactored writer gives an identical config; one 200 tu
+  training step after the refactor healthy (rmsd 1.00/2.76, KE/1.5kT 1.016); 2XOV at 600 tu under two models and the
+  compare end to end. Cluster: `upside3-train-memb/validation` built, the reference arm submitted (remote_jobs.md).
+* The channel score's defect sized from ff2.1's tables (findings 11h): the lipid-versus-protein energy MD never feels
+  is up to 3 E_up per residue, as large as the depth term.
+* The defect fixed (user: "Fix it"; plan.md Phase 56 step 5): `surface.cpp` computes a smooth lipid-facing score
+  with derivatives; both channel nodes switch over +-2 A at the bilayer edge (`switch_sharpness`); the writer drops
+  `cat_pos_bb_cb`, `--surface-method` and `--zbuffer`. Files: `src/surface.cpp`, `src/membrane_potential.cpp`,
+  `py/upside_config.py`, `py/run_upside.py`, `tests/fixtures.py` (`1rkl_channel_included`), `tests/index_oracle.py`,
+  `training/membrane/` docstring and README, `up.md`, `upside3.md`, `findings.md` 11h and 10.90. Mac `obj/` is this
+  build (voxel binaries `obj/*.bak_voxel`).
+* Tests: node_fd bad 0; regress against the voxel build moves only the channel fixtures and the score; the channel
+  term's force-less energy 0.046/0.14/0.45 E_up at 1/100/1,000 frames (voxel 0.24/0.87/1.55); the score against
+  the voxel score rms 0.185 over the 45 channels; one 200 tu visit of 4uuj healthy (KE/1.5kT 1.019, C-N 1.92 A).
+* Slip: the first fit of the score's constants used C-alpha and CB occluders, the engine CBs only (engine rms 0.245
+  against the fit's 0.195); refit for CB occluders (findings 11h, lesson 10.90).

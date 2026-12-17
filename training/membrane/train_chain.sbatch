@@ -1,20 +1,20 @@
 #!/bin/bash
 #SBATCH --job-name=memb-condiv
 #SBATCH --ntasks=15
-#SBATCH --cpus-per-task=13
+#SBATCH --cpus-per-task=8
 #SBATCH --mem-per-cpu=2000M
 #SBATCH --time=36:00:00
 #SBATCH --no-requeue
 #SBATCH --output=%x_%j.out
 
-# Self-chaining membrane ConDiv training (ConDivMembrane.py, README.md). Its first link runs after relax.sbatch (the
-# relaxation visit) succeeds; its successor is this copy.
+# Self-chaining membrane ConDiv training (ConDivMembrane.py, README.md). The first link is submitted by hand after
+# build_run.sh; its successor is this copy.
 #
 #   sbatch $(cat <run_dir>/slurm.args) <run_dir>/train_chain.sbatch <run_dir> <target_steps>
 #
 # <run_dir>/slurm.args holds the cluster's flags (partition, account, excluded nodes). They are given on the command
 # line of every submission, first link and successor alike, because a site's submit filter can remap #SBATCH partition
-# directives. --ntasks is the minibatch size (15) and --cpus-per-task the systems per protein (13), the #SBATCH lines
+# directives. --ntasks is the minibatch size (15) and --cpus-per-task the replicas per protein (8), the #SBATCH lines
 # here; each task is one protein worker dispatched by srun.
 #
 # A link runs the steps that remain and stops on time: the driver starts no step unless 1.5 times its longest step

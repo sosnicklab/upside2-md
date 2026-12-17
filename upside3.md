@@ -337,7 +337,7 @@ S1's gate is in section 3.
 | U2 | `sse2neon.h` is an unpinned Homebrew header whose defaults set the Mac's `_mm_rcp_ps` accuracy | Mac builds' reproducibility | same |
 | U4 | the g-JF round evaluates the forces once more than it needs, about 20% of a hybrid's cost; skipping it needs to know that nothing moved the coordinates since the last evaluation | performance only; after correctness work | same || cluster tree | the Upside 3 tree carries A231, A234 and A235; A236 (`dihedral_spring`) and A237 are local only | S2 | `remote_jobs.md` |
 | BBA | 6.3 E_up in `backbone_pairs` on one random start | S1's gate if it bears on the de novo gap | 4.4 |
-| channel potential | energy steps with no force (below) | the decision of 11, item 15 | findings 3.14, after the ledger |
+| channel potential | DONE 12-16 (item 15): the energy steps with no force (below) removed by a smooth score and a smooth slab switch | the membrane retraining (plan.md Phase 56) | findings 3.14, after the ledger; findings 11h |
 | container | A213 deleted `.devcontainer/`; a container for Upside 3 is written when there is a runtime to test it on | nothing | plan.md Phase 24 |
 
 **Items of the running Upside 2 campaign that await a NO GUARDS ruling** (11, item 13):
@@ -347,10 +347,11 @@ S1's gate is in section 3.
 * Three checks in the hybrid code.
 
 **The channel membrane potential** (`--channel-membrane-potential`).
-* **Cause.** Its `surface` score counts the orientations, of 20 about the membrane normal, in which a residue's CB
-  faces the lipid. The score has no derivative (`Surface::propagate_deriv` in `surface.cpp` is empty), so
-  `cb_surf_membrane_potential` and `hb_surf_membrane_potential` change their energy with no force behind the change.
-  MD feels none of it, while the logged energy, pivot MC and replica exchange read it, the mirror of A105.
+* **Cause** (master's voxel score, replaced 12-16). Its `surface` score counted the orientations, of 20 about the
+  membrane normal, in which a residue's CB faces the lipid, on voxels. The score had no derivative (master's
+  `Surface::propagate_deriv` is empty), so `cb_surf_membrane_potential` and `hb_surf_membrane_potential` changed
+  their energy with no force behind the change. MD felt none of it, while the logged energy, pivot MC and replica
+  exchange read it, the mirror of A105.
 * **Along each CB placement parameter** on 1rkl_channel: 88-149 steps over node_fd's stencil range, single steps up to
   1.4 E_up. With the steps removed the energy line-integrates to noise, so the derivatives are right.
 * **In dynamics** (10-29; 1rkl_channel at T 0.85, dt 0.009, 180 time units, positions every step):
@@ -361,8 +362,18 @@ S1's gate is in section 3.
     same lags.
   * The energy is exactly invariant under xy translation, as a flat membrane's must be.
   * One fixture at one temperature (`channel_steps.py`, `channel_simpson.py`, section 12).
-* **Options for the user:** keep it as master's model; give the score a smooth form with a derivative; or retire it
-  with the membrane retraining (8.5).
+  * Again 12-16 on the MacBook Pro, a frame every 3-step round, each term's force-less part by the trapezoid rule:
+    0.24, 0.87 and 1.55 E_up accumulated over 1, 100 and 1,000 frames, against 0.13-0.14, 0.52-0.53 and 1.4-1.9 for
+    `rama_map_pot` on the same frames.
+* **Decided 12-16: smooth** (item 15; user: "Fix it"). `surface.cpp`'s score is now smooth, fit to the voxel score
+  over the 45 membrane training channels (rms 0.185 over in-slab residues, the same side of 0.5 for 88%), and the
+  channel nodes' switch at +-half_thickness is a compact sigmoid over +-2 A, the knot spacing of `cb_energy`, so away
+  from the slab's faces the model is Peng's. node_fd bad 0 on both channel nodes, the score's path into the CB
+  placement included; regress against the voxel build moves only the channel fixtures and the score; on
+  1rkl_channel the channel term's force-less part is 0.046, 0.14 and 0.45 E_up over 1, 100 and 1,000 frames (voxel
+  score 0.24, 0.87, 1.55), below the smooth Rama control's 0.13, 0.57 and 1.72; turning a protein about z moves its
+  channel energy by at most 0.02 E_up. The voxel engine survives only in the cluster tree that runs the membrane
+  validation's reference arm.
 
 ## 5. Foundations (S2): units and the training tree
 
@@ -2079,12 +2090,10 @@ How to rerun or extend B0 is in section 12.
     alpha_L, under every round-4 candidate. ff3.0 holds TM4.
   * `architecture.md` predates Upside 3 (10-07; it still requires master parity).
 * **The side-chain model's own parameters,** which follow the choice of 7.1, and the bottom-up pair tables of 7.4.
-* **The implicit membrane model.** A173 left two properties of the trained membrane tables for an Upside 3 membrane
-  retraining that no plan yet contains:
-  * the hard channel switch at +-half_thickness;
-  * the end slopes of `cb_energy` and `hb_energy`.
-
-  The channel potential's decision (4.5) belongs with it. So does a lateral-pressure term, if one is wanted after
+* **The implicit membrane model** is retrained in plan.md Phase 56 (12-16) as Peng's channel model with his trainer,
+  on f34_03 (user: "no new design, just make it work on ff3"), with the channel score's missing derivative fixed
+  (4.5, item 15: a smooth score, and the switch at +-half_thickness spread over +-2 A). The end slopes of `cb_energy`
+  and `hb_energy`, which A173 left to a retraining, are Peng's and stay. A lateral-pressure term is still open, if one is wanted after
   A105 deleted `membranelateral_potential` (a force with no energy): it would be a new energy, the integral of
   P(z) A(z) dz over the protein's cross-section (plan.md Phase 24 item 5.1).
 
@@ -2390,7 +2399,7 @@ Measured 10-29 (findings 11g); the user's GPUs are midway2 `gpu2` and midway3 `g
 | 12 | G | answered 10-29: b with c, built (10.3); GPUs midway2 `gpu2` and midway3 `gpu` under pi-trsosnic, not beagle3; the hybrid in scope; the `hbond_energy` exact-zero test removed (A238) | 10 |
 | 13 | | the items of the running Upside 2 campaign that await a NO GUARDS ruling | 4.5 |
 | 14 | | the hybrid's scope: a product goal, or a validation case | 1.3 |
-| 15 | | the channel membrane potential: keep, smooth, or retire | 4.5 |
+| 15 | | answered 12-16: smooth (user: "Fix it"); the score fit to Peng's voxel score and the slab switch spread over +-2 A, Peng's tables and trainer kept (plan.md Phase 56) | 4.5 |
 | 16 | S3 or S5 | the bottom-up side-chain pair tables: the route; the reference condition (water everywhere, or two limits mixed by burial); the diagnostic's threshold; the stage; the parent, all-atom, dry MARTINI or both (user 11-02) | 7.4 |
 | 17 | S3 or S5 | the carbonyl O: placed, as in Jumper's loop, or integrated (proposed 11-02; after its check) | 7.5 |
 | 18 | S5 | the checkpoint rule's tests: small beta proteins' native stability (NuG2, protein G, protein L, WW domain, gpW; plan.md Phase 38 item 23) and a de novo test on Peng arms ff2.1 folds from coil (for example protein B, homeodomain, gpW, NuG2; about 1,000 SU an arm on average, plan.md Phase 42 item 9) | 8.6 |

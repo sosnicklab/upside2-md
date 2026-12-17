@@ -9,6 +9,7 @@
 #include "state_logger.h"
 #include <tuple>
 #include <set>
+#include <unordered_map>
 #include "Float4.h"
 #include <functional>
 #include "device_nodes.h"

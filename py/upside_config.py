@@ -1427,66 +1427,28 @@ def write_bb_environment(fasta, environment_library, sc_node_name, bb_env_fn, us
 #                               membrane
 #---------------------------------------------------------------------------
 
-def write_surface_coord(fasta_seq, method, thickness, included_list=[], zbuffer=0.0 ):
-
+def write_surface_coord(fasta_seq, included_list=[]):
+    # The lipid-facing score of each residue for the channel potential (surface.cpp): the fraction of 20
+    # orientations about the membrane normal in which its CB is outermost along one of the four in-plane axes, each
+    # "outermost" a smooth line-of-sight exposure among the CBs of its layer.  The layer's half height is the layer of
+    # Peng's voxel algorithm; the tube radius and the occlusion strength fit his voxel score over the 45 channels of
+    # the membrane training set, rms 0.185 over their in-slab residues (repo plan.md Phase 56).  The residues of
+    # included_list, or every residue, take part as candidates and as occluders.
     n_res = len(fasta_seq)
+    if len(included_list) > 0 and max(included_list) >= n_res:
+        raise ValueError('--surface-included-residues names residue %i but there are only %i residues'
+                         % (max(included_list), n_res))
 
-    # cat the bb and cb atoms together
-    pgrp = t.create_group(potential, 'cat_pos_bb_cb')
-    pgrp._v_attrs.arguments = np.array([b'pos', b'placement_fixed_point_only_CB'])
-    pgrp._v_attrs.n_dim = 3
-    index_bb = np.arange(n_res*3)
-    index_cb = np.arange(n_res)
-    create_array(pgrp, 'index_pos1', index_bb)
-    create_array(pgrp, 'index_pos2', index_cb)
-
-    # the auxiliary points are used to fill the surface
-    auxiliary_point = [ [ 0.000,  1.000],
-                        [ 0.000,  0.500],
-                        [ 0.866,  0.500],
-                        [ 0.433,  0.250],
-                        [ 0.866, -0.500],
-                        [ 0.433, -0.250],
-                        [ 0.000, -1.000],
-                        [ 0.000, -0.500],
-                        [-0.866, -0.500],
-                        [-0.433, -0.250],
-                        [-0.866,  0.500],
-                        [-0.433,  0.250],
-                        [ 0.433,  0.750],
-                        [ 0.866,  0.000],
-                        [ 0.433, -0.750],
-                        [-0.433, -0.750],
-                        [-0.866,  0.000],
-                        [-0.433,  0.750] ]
-
-    # surface node
     grp = t.create_group(t.root.input.potential, 'surface')
-    grp._v_attrs.arguments = np.array([b'cat_pos_bb_cb' ])
-    grp._v_attrs.n_rotation = 20
-    grp._v_attrs.half_thickness = thickness*0.5
-    grp._v_attrs.zbuffer = zbuffer
-    grp._v_attrs.exclusion = 0
-
-    grp._v_attrs.len_gridx = 3.0
-    grp._v_attrs.len_gridy = 3.0
-    grp._v_attrs.n_gridz = 6
-    grp._v_attrs.n_smallgridx = 1
-    grp._v_attrs.n_smallgridy = 1
-    grp._v_attrs.n_smallgridz = 2
-    grp._v_attrs.atom_radius = 1.6
-
-    grp._v_attrs.method_type = method
-
-    if len(included_list) > 0:
-        if max(included_list) >= n_res:
-            raise ValueError('--surface-included-residues names residue %i but there are only %i residues'
-                             % (max(included_list), n_res))
-        grp._v_attrs.exclusion = 1
-        create_array(grp, 'included_list', np.array(included_list))
-
-    create_array( grp, 'index_cb',        index_cb+n_res*3 )
-    create_array( grp, 'auxiliary_point', np.array(auxiliary_point) )
+    grp._v_attrs.arguments          = np.array([b'placement_fixed_point_only_CB'])
+    grp._v_attrs.n_rotation         = 20
+    grp._v_attrs.tube_radius        = 6.0
+    grp._v_attrs.tube_sharpness     = 0.5
+    grp._v_attrs.layer_half_height  = 4.5
+    grp._v_attrs.layer_sharpness    = 1.0
+    grp._v_attrs.ahead_sharpness    = 1.0
+    grp._v_attrs.occlusion_strength = 0.6
+    create_array(grp, 'index', np.array(included_list) if len(included_list) > 0 else np.arange(n_res))
 
 def write_membrane_potential3(fasta_seq, membrane_potential_fpath, membrane_thickness, membrane_exclude_residues, use_curvature=False, curvature_radius=200, curvature_sign=1):
 
@@ -1583,9 +1545,12 @@ def write_membrane_potential3(fasta_seq, membrane_potential_fpath, membrane_thic
     create_array(grp,    'coeff', hb_energy)
 
 def write_membrane_potential4(fasta_seq, membrane_potential_fpath, membrane_thickness, membrane_exclude_residues):
-    # the channel potential: a flat membrane only, since the surface node finds its residues in a flat slab
+    # the channel potential: a flat membrane only, since the surface node turns the protein about the z axis.  Inside
+    # the slab a residue's tables mix by its lipid-facing score; the switch to the outside rule spreads over
+    # +-1/switch_sharpness = +-2 A about +-half_thickness, the knot spacing of cb_energy, so the energy stays smooth.
 
-    half_thickness = membrane_thickness * 0.5
+    half_thickness   = membrane_thickness * 0.5
+    switch_sharpness = 0.5
 
     with tb.open_file(membrane_potential_fpath) as lib:
         resnames       = lib.root.names[:]
@@ -1624,6 +1589,7 @@ def write_membrane_potential4(fasta_seq, membrane_potential_fpath, membrane_thic
     grp._v_attrs.left_right_node      = 0.0
     grp._v_attrs.left_right_sharpness = 1./cb_dz
     grp._v_attrs.half_thickness       = half_thickness
+    grp._v_attrs.switch_sharpness     = switch_sharpness
 
     n_res = len(fasta_seq)
     used_res = []
@@ -1663,6 +1629,7 @@ def write_membrane_potential4(fasta_seq, membrane_potential_fpath, membrane_thic
     grp._v_attrs.left_right_node      = 0.0
     grp._v_attrs.left_right_sharpness = 1./hb_dz
     grp._v_attrs.half_thickness       = half_thickness
+    grp._v_attrs.switch_sharpness     = switch_sharpness
 
     # the backbone H and O of the excluded residues leave the membrane potential with their CB
     infer_group = t.get_node('/input/potential/infer_H_O')
@@ -1846,18 +1813,11 @@ def main():
     parser.add_argument('--use-heavy-atom-coverage', default=False, action='store_true',
             help='include heavy atoms on backbone when count the coverage for H/O')
 
-    parser.add_argument('--surface', default=False, action='store_true', help='surface')
-    parser.add_argument('--surface-method', default=1, type=int, choices=[0, 1], help='surface finding method. 0: fast method; 1: lipid diffusion algorithm.')
+    parser.add_argument('--surface', default=False, action='store_true',
+            help='the lipid-facing score of each residue, which --channel-membrane-potential reads')
     parser.add_argument('--surface-included-residues', default=[], type=parse_segments,
-            help='List of residues in the protein.  The residue list should be of a form like ' +
-            '--restraint-group 10-13,17,19-21 and that list would specify all the atoms in '+
-            'residues 10,11,12,13,17,19,20,21. '+
-            'Each atom in the specified residues will be randomly connected to atoms in other residues by ' +
-            'springs with equilibrium distance given by the distance of the atoms in the initial structure.  ' +
-            'Multiple restraint groups may be specified by giving the --restraint-group flag multiple times '
-            'with different residue lists.  The strength of the restraint is given by --restraint-spring-constant')
-    parser.add_argument('--zbuffer', default=None, type=float, help='buffer region to determine the residue ' +
-            'list which is subject to the membrane force field.')
+            help='residues that take part in the lipid-facing score, as candidates and as occluders, in a form like '
+            '10-13,17,19-21; the default is every residue')
 
     parser.add_argument('--membrane-thickness', default=None, type=float,
             help='Thickness of the membrane in angstroms for use with --membrane-potential.')
@@ -2081,14 +2041,12 @@ def main():
             parser.error('--use-curvature needs --membrane-thickness and a --curvature-radius above half of it, '
                          'where the membrane has both leaflets')
         if args.surface:
-            parser.error('--surface finds the lipid-facing residues in a flat slab, so it cannot serve --use-curvature')
+            parser.error('--surface turns the protein about the z axis, a flat membrane\'s normal, so it cannot serve '
+                         '--use-curvature')
 
     if args.surface:
-        if args.membrane_thickness is None:
-            parser.error('--surface requires --membrane-thickness')
         require_backbone_point = True
-        write_surface_coord(fasta_seq, args.surface_method, args.membrane_thickness,
-                            args.surface_included_residues, args.zbuffer or 0.)
+        write_surface_coord(fasta_seq, args.surface_included_residues)
 
     if args.channel_membrane_potential:
         if args.membrane_thickness is None:
