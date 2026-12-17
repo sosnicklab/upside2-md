@@ -9,9 +9,9 @@
 #                   in it is ever edited in place
 # PDB_LIST          the training set, first line 'prot'
 #
-# The run gets this folder's trainer and train_chain.sbatch, and training/env.sh. It also needs RUN_DIR/slurm.args (on
-# midway2 a link to the partition and node law) and, on a cluster, the engine's module loads at the top of
-# RUN_DIR/env.sh. RUN_DIR must lie inside an Upside tree, whose py/ and obj/ the run uses.
+# The run gets this folder's trainer and train_chain.sbatch, and training/env.sh, which on a cluster tree loads the
+# modules and the Python. It also needs RUN_DIR/slurm.args, a link to the cluster's flags (beagle3.args or midway2.args
+# in /project/trsosnic/yinhan/slurm). RUN_DIR must lie inside an Upside tree, whose py/ and obj/ the run uses.
 # Runs on a login node: initialize reads the inputs and writes the checkpoint, nothing is simulated.
 set -euo pipefail
 [ $# -eq 5 ] || { sed -n '2,15p' "$0" >&2; exit 1; }

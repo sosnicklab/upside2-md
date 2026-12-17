@@ -160,16 +160,17 @@ def expand_param(params, orig_file, new_file):
 # ---------------------------------------------------------------------------
 
 def run_workers(worker_path, files, direc, minibatch):
-    """The minibatch's visits in direc, one worker a protein: all at once under Slurm, each srun on its own cores, and
-    Config.local_workers at a time without it. A worker whose srun never started is launched again, up to twice; one
-    that ran and failed is not. Returns every protein's return code."""
+    """The minibatch's visits in direc, one worker a protein: all at once under Slurm, each srun on its own cores
+    (--exact: without it Slurm 20.11, midway3's, gives a step every CPU of the job on its node and starts the next step
+    only when that one ends), and Config.local_workers at a time without Slurm. A worker whose srun never started is
+    launched again, up to twice; one that ran and failed is not. Returns every protein's return code."""
     has_slurm = shutil.which('srun') is not None
 
     def launch(nm, t):
         payload = b64encode(cp.dumps(dict(files=files, code=nm, target=t))).decode('ascii')
         args = [sys.executable, worker_path, 'worker', direc, payload]
         if has_slurm:
-            args = ['srun', '--nodes=1', '--ntasks=1', '--cpus-per-task=%i' % n_threads,
+            args = ['srun', '--nodes=1', '--ntasks=1', '--cpus-per-task=%i' % n_threads, '--exact',
                     '--output=%s/%s.output_worker' % (direc, nm)] + args
             return sp.Popen(args, close_fds=True, stderr=open('%s/%s.srun' % (direc, nm), 'w'))
         return sp.Popen(args, close_fds=True, stdout=open('%s/%s.output_worker' % (direc, nm), 'w'),

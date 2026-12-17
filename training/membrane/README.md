@@ -55,8 +55,9 @@ It removes, and prints, any residue that would be a chain segment of its own; in
 
 ```bash
 bash training/membrane/build_run.sh RUN_DIR CORE_FF_DIR parameters/ff_2.1/membrane.h5 UPSIDE_INPUT_DIR training/membrane/pdb_list
-# then in RUN_DIR: slurm.args (on midway2: ln -s /project/trsosnic/yinhan/slurm/midway2.args slurm.args); the
-# cluster's module loads in env.sh
+# then in RUN_DIR: slurm.args, a link to the cluster's flags (beagle3, submitted from midway3:
+# ln -s /project/trsosnic/yinhan/slurm/beagle3.args slurm.args; midway2: .../slurm/midway2.args); env.sh is the tree's
+# training/env.sh, which on the cluster trees loads the modules and the portable runtime
 sbatch $(cat RUN_DIR/slurm.args) RUN_DIR/train_chain.sbatch RUN_DIR <target_steps>
 ```
 

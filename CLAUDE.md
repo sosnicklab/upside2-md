@@ -274,7 +274,7 @@ Training artifacts under `SC-training/` stay in native dry-MARTINI units.
 
 **Unless the user explicitly specifies otherwise, all remote jobs go to midway2 (broadwl partition), not midway3.**
 
-Midway3 (caslake) has very long Priority queue times and should only be used when midway2 is unavailable or when a job requires midway3-specific resources. Submitting from the midway3 login node routes jobs to caslake even if the script requests broadwl, so always submit training and simulation jobs through the **midway2 SSH socket** (`~/.ssh/cm-mdw2.sock`). Never send CPU work to a GPU partition (`amd`, `beagle3`) because it accepts the job: that bills the group's GPU allocation. midway3's login node may be used to move or read files on the shared `/project` and `/beagle3`.
+Midway3 (caslake) has very long Priority queue times and should only be used when midway2 is unavailable or when a job requires midway3-specific resources. Submitting from the midway3 login node routes jobs to caslake even if the script requests broadwl, so always submit training and simulation jobs through the **midway2 SSH socket** (`~/.ssh/cm-mdw2.sock`). Never send CPU work to a GPU partition (`amd`, `gpu`) because it accepts the job: that bills the group's GPU allocation. beagle3 is the exception the user names: it consumes no SUs, and runs the membrane training line's CPU jobs (user 2026-12-17; other CPU work only at the user's word). Submit those from the midway3 login node with `sbatch $(cat /project/trsosnic/yinhan/slurm/beagle3.args) ...`, and keep every file of theirs on `/project`: `/beagle3` has a group cap of 1.39 M files. midway3's login node may be used to move or read files on the shared `/project` and `/beagle3`.
 
 ```bash
 # Submit to midway2:

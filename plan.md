@@ -1016,7 +1016,7 @@ of a protein up to about 260 residues, so trimming saves nothing). Crop visits N
 
 ### Phase 48 - the ConDiv trainer on the GPU (STARTED 2026-11-30, user)
 State: validated, and cleared on the tear-fixed engine (item 14); not used for production by the 12-02 decision (item
-13); beagle3 production waits on D6 (item 11). Moving ff3.4's training to the GPU is the user's decision.
+13); beagle3 consumes no SUs (D6, item 11). Moving ff3.4's training to the GPU is the user's decision.
 
 User 11-30: "the trained ff should work on both GPU and CPU, without a separate version for CPU and GPU". Plan
 `~/.claude/plans/cozy-sparking-sundae.md`. **Revised decision** (upside3.md 10.2 said training stays on the CPU): a
@@ -1042,9 +1042,13 @@ sampling about a third.
 10. [ ] D5 epoch 0 on the GPU (11-30 to 12-01): no ladder over 1,000 E_up; parameters stay close to ff3x_u3p's; node
     parity passes; REMD `mean` passes, `dist` fails as fixed on one WWdomain decile (one native contact apart). The
     rule is not changed after the result; deferred with item 13's replication.
-11. [ ] D6 beagle3 billing and QOS, read and reported before any beagle3 training. Read 11-30: QOS `beagle3` 32 GPUs,
-    256 CPUs, 8 nodes a user, 2-day wall, at most 4 GPUs a job (midway3 `gpu` allows 16); billed as on midway3 `gpu`
-    (`billing=4` for 1 GPU, 4 CPUs, 32 G). The posted SU rate is pending.
+11. [x] D6 beagle3 billing and QOS, read and reported before any beagle3 training (reported 12-17). QOS `beagle3` 32
+    GPUs, 256 CPUs, 8 nodes a user, 2-day wall, at most 4 GPUs a job (midway3 `gpu` allows 16); `beagle3-long` 128 CPUs,
+    4 days. beagle3 consumes no SUs: RCC's allocations page lists it among the private partitions that "do not consume
+    service units", and the 32 beagle3 jobs of 11-30 (`pi-trsosnic`, QOS `beagle3-prio`, 1,273 SU at their Slurm
+    `billing` weight) are absent from the account's 2026-2027 usage, which lists `gpu` and `gpu2`. Slurm still records
+    the usage (UsageFactor 1), so it can weigh on fairshare. The partition takes group accounts (`pi-trsosnic`), not
+    `beagle3-users`.
 12. [x] A step over several beagle3 jobs' GPUs (user 11-30: "proceed"): a Slurm heterogeneous job, `slurm.args` listing
     up to 8 components of 1 node and 4 A100s joined by ` : `; `ConDiv.py` `gpu_slots` gives each group's srun
     `--het-group=k`; `train_chain.sbatch` takes the deadline from the earliest component's end. All components start
@@ -1327,6 +1331,11 @@ under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatche
   depth offset, tilt of the membrane normal. Pass: for each, the paired 95% bootstrap interval of new less reference
   stays inside its margin on the worse side (TM-score 0.05, slab fraction 0.05, depth 2 A, tilt 5 degrees), and every
   run of both is finite with no peptide C-N beyond 2.5 A. Margins approved by the user 12-16; the rule binds.
+* **Compute: beagle3 CPUs, files on `/project`** (user 12-17: the CPU training as recommended, then "Use beagle3 CPU,
+  but avoid their harddisk"; 17 steps, CD-channel3's length). The membrane line (sandbox, regress gate, validation
+  arms, training chain) runs on beagle3, which consumes no SUs; tcal, l2, d44 and tg stay on broadwl. Both membrane
+  trees use the GPU tree's portable runtime (`env.sh`, `pyrt` and `.venv` on `/project`, byte-identical to the midway2
+  training venv), and `/beagle3`, capped at 1.39 M files for the group, holds none of the line's files.
 * **Dropped 12-16, never run**: the regular "Model A" run (cancelled in the queue), the switch deletion, the water pin, gap tethers, persistent free replicas, Polyak averaging, and the A/B comparison rule.
 
 **Steps.**
@@ -1350,30 +1359,34 @@ under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatche
    bias of ff2.1's tables on f34_03 that the training contrasts. The 45-protein initialize gives 3 minibatches of
    11,065-12,035 residues, each with one protein of 1,140-1,156 residues.
 4. [x] Cluster, voxel engine: `upside3-train-memb` re-synced and rebuilt, its regress record against
-   `upside3-train-core` queued; it now carries the validation's reference arm. The training moves to the fixed engine
-   (step 5). Originally: a sandbox step on the full settings, then the chain (`build_run.sh` from f34_03, ff2.1's `membrane.h5` and
-   `membrane_inputs`). Cost from the sandbox's step wall (15 tasks x 8 cores); the length of the run, near Peng's
-   14-17 steps, and its SU wait for the user's word.
+   `upside3-train-core` passed 12-17 (only the 12 channel `param_deriv` arrays change, as on the Mac; remote_jobs.md
+   §1 note); it now carries the validation's reference arm. The training moves to the fixed engine
+   (step 5).
 5. [ ] The score fix (decision above). Mac, done 12-16 (findings 11h): the smooth score in `surface.cpp` and its
    writer (CB occluders, tube 6 A, occlusion 0.6; refit after the first fit used other occluders, lesson 10.90), the
    switch over +-2 A in both channel nodes. node_fd bad 0; regress against the voxel build moves only the channel
    fixtures and the score; the channel term's force-less energy 0.046/0.14/0.45 E_up at 1/100/1,000 frames, below
    the Rama control; agreement with the voxel score rms 0.185 (88% same side); one 200 tu trainer visit of 4uuj
-   healthy, 20% slower. Docstring, README, up.md, upside3.md updated. Cluster: `upside3-train-memb-smooth` built 12-16,
-   its regress record against the voxel tree and a full-settings sandbox step queued (remote_jobs.md); then the
-   chain on the user's word on SU.
+   healthy, 20% slower. Docstring, README, up.md, upside3.md updated. Cluster: `upside3-train-memb-smooth` built 12-16.
+   On beagle3 from 12-17 (decision above): its regress gate against the voxel tree (`memb-regress-b3`) and the
+   full-settings sandbox step, then the chain of 17 steps in `training/memb_channel_f34` (remote_jobs.md). The trees
+   lacked the five structures `tests/fixtures.py` reads under `example/`, copied from the repo 12-17. The trainer's
+   worker srun gained `--exact` 12-17 (findings 10.91): without it midway3's Slurm 20.11 ran the workers one at a
+   time. Regress gate on beagle3 passed 12-17 (remote_jobs.md). The sandbox step passed 12-17 (KE/1.5kT 1.009-1.012,
+   C-N at most 2.02 A, restrained RMSD 1.04-1.39 A, slab fractions 0.91-0.98; 1.94 h, set by 4y7j), and the chain
+   was submitted 10:33 12-17: 17 steps of about 1.9 h, done about 12-18 night.
 6. [ ] Validation (decision above). Set up 12-16: `heldout.py`, `val_list`, `validate.py` (run, compare),
    `validate.sbatch`; inputs from current OPM files by `build_inputs.py` (4xp9's ligand 1WE and 3wmg's macrocyclic
    peptide chain B removed from the copies read). Local checks: TM-score equal to the validated reference code at
    stride 1 and within 3e-5 at the stride used; the trainer's refactored config writer gives a config equal to the old
    one; 2XOV at 600 tu under Peng's model and under f34_03 with ff2.1's tables healthy, compare end to end. The
-   reference arm runs on `upside3-train-memb/validation` (remote_jobs.md memb-val). The new arm runs once training
+   reference arm runs on `upside3-train-memb/validation`, on beagle3 from 12-17 (remote_jobs.md memb-val). The new arm runs once training
    ends.
 
 ## Known Errors / Blockers
 
-* **The GPU trainer waits only on D6 for production** (Phase 48 items 11, 14): CPU and GPU agree on the tear-fixed
-  engine; beagle3's posted SU rate is unread. Moving ff3.4's training to the GPU is the user's decision.
+* **The GPU trainer is cleared for production** (Phase 48 items 11, 14): CPU and GPU agree on the tear-fixed engine,
+  and beagle3 consumes no SUs (D6, 12-17). Moving ff3.4's training to the GPU is the user's decision.
 * **Pending job, not started (user 11-25):** a JCTC article on the Rama map story, released with Upside 3 once the
   ff3.x training and its validation are done; start only when the user asks (memory `rama-map-jctc-paper`).
 * **Upside 3 protein runs do not conserve energy without the thermostat** (11-02, Phase 35 item 11; findings 11g):
@@ -1429,9 +1442,11 @@ under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatche
 * **The cluster's `training/` keeps the pre-10-02 layout.** Do not sync the repo's `training/` over it.
 * **`run_remd.py` rolls back NaN replicas and continues**, which the NO GUARDS rule forbids; kept unchanged so glpG
   stays comparable across campaigns. Whether to remove it is the user's call.
-* **CPU work runs on midway2 broadwl** unless the user names midway3 caslake: no `amd`, `beagle3` or GPU partitions,
-  and not `broadwl-lc` (its nodes cannot see `/project`). GPU work runs on midway2 `gpu2` and midway3 `gpu`; beagle3
-  (user 10-29: never) is allowed for GPU production once its billing is read (user 11-30, Phase 48 item 11).
+* **CPU work runs on midway2 broadwl** unless the user names another partition: midway3 caslake, or beagle3, which
+  consumes no SUs and runs the membrane line at the user's word (12-17, Phase 56; files on `/project`, none on
+  `/beagle3`). No `amd` or GPU partitions for CPU work, and not `broadwl-lc` (its nodes cannot see `/project`). GPU
+  work runs on midway2 `gpu2`, midway3 `gpu` and beagle3 (production allowed, user 11-30; billing read 12-17, Phase 48
+  item 11).
 * **HDX post-processing items await the user's decision** (user 10-11; findings 5.5, 5.8): three docstring/README
   statements that call TM helices non-exchanging, and the tail-contact criterion. Revised 11-01 (user: TM4 and TM5
   still show finite points with censoring alone): inside the hydrocarbon core an amide is shielded when a tail sits

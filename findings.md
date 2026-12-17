@@ -1257,7 +1257,8 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
   1.07 whole-protein visits** at its protein's length.
 - **An epoch of the expanded set** (`scratchpad/trainset_20261129/scripts/train_time.py`; 4,146 training proteins, 73
   steps of 57 on 798 cores): size-sorted minibatches 71 h and 56,500 SU, random ones 200 h and 159,500 SU.
-- **GPUs.** midway3 `gpu` bills GPUs + 1.5 max(CPUs, memory GB / 4) SU an hour (beagle3 the same). Device memory grows
+- **GPUs.** midway3 `gpu` bills GPUs + 1.5 max(CPUs, memory GB / 4) SU an hour. beagle3 carries the same Slurm `billing` weight but consumes no SUs (RCC allocations page; the 11-30
+  beagle3 jobs are absent from the 2026-2027 usage; plan.md Phase 48 D6). Device memory grows
   as systems x (longest length)^2 (about 20 GB for 88 systems of 169-242 residues). An A100 visit takes 26 min plus
   0.6 s per unit of n^1.31: a 456-set step is 97 min on 4 A100s, about 45 on 16 and 36 on 32; ff3x_u3p's CPU steps
   took a median 36 min on 798 cores. A retrain is about 6 days on 4 A100s against 2.2 on 32, the 4-GPU form using a
@@ -3366,6 +3367,23 @@ The smooth score's constants were fitted with a numpy prototype whose occluder s
 CB, while the engine takes CBs only; the engine's agreement with the target (rms 0.245) was worse than the fit's
 (0.195), and I found it only when I measured the engine directly (11h). After any fit in a prototype, run the engine
 on the fit's own data and criterion and require the prototype's number before using the constants.
+
+### 10.91 CPU work on beagle3: a portable runtime, files on /project (2026-12-17)
+
+beagle3 consumes no SUs (RCC's allocations page; the 11-30 beagle3 jobs are absent from the 2026-2027 usage). It
+takes CPU-only jobs under `pi-trsosnic` (not `beagle3-users`), the submit filter assigns QOS `beagle3-prio`, and a
+user runs at most 12 jobs, 256 CPUs and 8 nodes; it is midway3's Slurm, so submit from midway3
+(`slurm/beagle3.args`). Keep its runs' files on `/project`: `/beagle3` has a group cap of 1.39 M files (user 12-17).
+A tree whose `.venv` is built on midway2's `/software` python cannot run there; the GPU tree's `pyrt`-based venv is
+byte-identical to the midway2 training venv (interpreter, `libpython`, all compiled and `.py` package files) and runs
+on all three, and its `env.sh` sources midway2's module init only where no `module` exists, since on midway3 that file
+replaces Lmod. Same bytes are not the same results: midway3 has glibc 2.28 against midway2's 2.17, so the trees'
+regress records are compared across the platforms before a run is taken as equal. A tree synced without `example/`
+fails `tests/fixtures.py`, which reads five example structures. midway3's Slurm is 20.11.8 (midway2's 23.02): there a
+step without `--exact` takes every CPU of the job on its node, so the membrane trainer's concurrent worker sruns ran
+one at a time ("step creation temporarily disabled ... Requested nodes are busy" in `<protein>.srun`). A 3-step test on
+beagle3 (`checks/memb_smooth_20261216/srun_test/`) ran the steps together with `--exact` and not with
+`--mem-per-cpu` alone; `ConDivMembrane.py`'s worker srun carries `--exact` since 12-17, as `ConDiv.py`'s GPU path.
 
 ## 11. Reference: the two glpG PDBs disagree about TM4
 
