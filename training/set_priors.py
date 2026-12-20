@@ -22,8 +22,8 @@ pair leaving the least is taken. From ff2.1 that is the grid's tightest pair, si
 pull on the depths has no curvature, so this score alone cannot rank looser pairs, and the pair was kept as the loosest
 whose step costs the held-out proteins no more NSE gap than the NSE fit removes (findings 1.48). Printed beside: the
 training proteins' gap left, the step's rms and max, its rms by native support, and the hard 20-site cut of mode
-'data' as a baseline. A run whose seed set the depths' widths by design (state['rama']['support_full'] not None; ff3.4,
-repo ff34.md) keeps them, and the scan, each row under that design's cap, is printed for the record.
+'data' as a baseline. A run whose seed set the depths' widths by design (state['rama']['support_full'] not None; ff3.0,
+repo ff30.md) keeps them, and the scan, each row under that design's cap, is printed for the record.
 """
 import hashlib
 import os

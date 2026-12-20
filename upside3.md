@@ -1,22 +1,25 @@
 # Upside 3
 
 **Status (2026-10-29).**
+* Names (2026-12-19): ff3.0 is the released force field (tag `f34_03`, cluster `parameters/ff_3.4_03`; called ff3.4
+  before 2026-12-19). The trainings before it are pre30, pre31, pre32, pre33 and pre3x (1.4); the GPU below was
+  validated on pre31, called ff3.1 then.
 * The engine audit (goal 1) closed on 2026-10-22 (4.3); the defect ledger is `findings.md` 3.14. The harness reran
   clean on HEAD on 10-29 (plan.md Phase 24 item 2c).
 * Its validation on ff2.1, the gate of stage S1, is running on midway2 (4.4): 29 of 32 Peng arms complete at 08:25
   10-29, glpG REMD block 4 of 4.
 * No Upside 3 training has run. Every ConDiv chain so far, Phase 33's included, runs on the pre-audit engine (5.4).
-* The GPU (track G) started 10-29 (10.3, plan.md Phase 35): the device engine runs every ff2.1 and ff3.1 node, BP
-  included, and the hybrid's nodes and g-JF dynamics. V1 passes per node, the hybrid's and ff3.1's included, on the
+* The GPU (track G) started 10-29 (10.3, plan.md Phase 35): the device engine runs every ff2.1 and pre31 node, BP
+  included, and the hybrid's nodes and g-JF dynamics. V1 passes per node, the hybrid's and pre31's included, on the
   Mac's host backend, the K80, V100, RTX6000 and A100; V2 by seeds passes on the K80 and V100 for 1ubq (ff2.1 with
-  and without rotamer, ff3.1) and for the hybrid, whose V2 had found the GPUs running the lipids 0.35% hot, from the
+  and without rotamer, pre31) and for the hybrid, whose V2 had found the GPUs running the lipids 0.35% hot, from the
   g-JF position update's force term rounding away (A239, fixed on both engines, 10-30). V3, REMD melting of 4 Peng
-  proteins on ff2.1 and ff3.1 at a tenth of their duration, passes on the V100 (10-31; T_mid within 3 K). glpG's V2
+  proteins on ff2.1 and pre31 at a tenth of their duration, passes on the V100 (10-31; T_mid within 3 K). glpG's V2
   and TM4 block agree (11-03); the mdCATH panel, batches of different proteins, agrees on both force fields (11-04).
   Complete 11-06 (plan.md Phase 35): the hybrid's stage 7.1, area per lipid, barostat and rigid groups stay on the CPU
   at the user's word ("hybrid preparation can be on CPU").
   **Ready now** by `upside --gpu` in the GPU development tree (`/beagle3/trsosnic/yinhan/upside3_gpu`, on a V100,
-  A100 or RTX6000) for soluble proteins on ff2.1 and ff3.1, one protein or a batch of different ones per process
+  A100 or RTX6000) for soluble proteins on ff2.1 and pre31, one protein or a batch of different ones per process
   (REMD ladders, panels). The hybrid's stage 7.0 REMD runs there too (`run.py` `remd_engine = "gpu"`) and agrees
   with the CPU on V1, V2 and glpG's TM4 block, but its ladder is not closed; its preparation stages and NPT runs
   stay on the CPU. Not yet in the Upside 3 tree (plan.md Phase 35 "Resume here"). How to run it, the examples
@@ -88,7 +91,7 @@ one of the five goals.
 * It was audited with the engine: the seven branch-only review units (4.2).
 * The user uses it as a validation case (10-22: "glpG hybrid simulation with ff2.1 ... as a validation for our
   entire debug").
-* The user asked for hybrid work on Upside 3: the job scripts (10-22, A232) and glpG in a DDM micelle with ff3.1
+* The user asked for hybrid work on Upside 3: the job scripts (10-22, A232) and glpG in a DDM micelle with pre31
   (10-26, plan.md Phase 31).
 
 Whether it is a product goal is open (11, item 14). The answer decides whether the GPU's d2 route is in scope (10.3)
@@ -104,12 +107,25 @@ pair tables if 7.4 goes ahead.
 | ff2.1 | the released force field of the FF2 lineage (Peng 2022), probabilistic (BP) side chains | `parameters/ff_2.1` |
 | c9, ff_2.1_ctrl38 | `ff21_ctrl_dt009`, ConDiv's control retraining of ff2.1 (BP); ctrl38 is its step-38 force field | `$P/training/` |
 | `ff21_nobp_dt009` | the same with deterministic (no-BP) side chains | `$P/training/` |
-| ff3.0 | ff2.1 with glycine's Ramachandran map repaired | `parameters/ff_3.0` |
-| ff3.1 | released 10-26: the merge of ff3.1.1 and ff3.2.1; its `rama.dat` (`5b66c78a`) carries trained basin depths for every map; the other five files are ff2.1's | `parameters/ff_3.1` |
-| `ff31_nativefix`, `ff32_nativefix` | Phase 33's trainings from ff3.1 on the fixed native target: depths only, and every term (user 10-28: "call it ff3.2") | `$P/training/` |
+| ff3.0 | the released force field (tag `f34_03`, cluster `parameters/ff_3.4_03`; called ff3.4 before 2026-12-19): ff2.1 retrained on the tear-fixed Upside 3 engine, every Ramachandran basin depth under one graded prior (plan.md Phases 52-53, `ff30.md`) | `parameters/ff_3.0`, which holds the release since 12-19 (pre30 before) |
 | the base | the starting parameters of Upside 3's training program; not chosen yet (section 7) | |
 
 `$P` is the ConDiv tree `/project/trsosnic/yinhan/upside2-md-mdw2`.
+
+#### Retired trainings (renamed 2026-12-19)
+
+The trainings before ff3.0 were renamed so that none collides with the release or reads as newer. Prose names
+changed; paths, run names and tags did not.
+
+| name | called before 2026-12-19 | what it was | where |
+|---|---|---|---|
+| pre30 | ff3.0 (`ff30_gdepth_dt009`, cluster `ff_3.0_gdepth`) | ff2.1 with glycine's Ramachandran map repaired (Sept-Oct 2026) | `parameters/ff_3.0` until 12-19; git history |
+| pre31 | ff3.1, released 10-26 as the merge of ff3.1.1 and ff3.2.1 | its `rama.dat` (`5b66c78a`) carries trained basin depths for every map; the other five files are ff2.1's. Phase 33's `ff31_nativefix` continued it on the fixed native target, depths only | `parameters/ff_3.1`, deleted 12-19 (git history); `$P/training/` |
+| pre32 | ff3.2 | every term trained (Phases 17, 21, 33, 38), among them Phase 33's `ff32_nativefix` from pre31 on the fixed native target (user 10-28: "call it ff3.2") and `ff32_pcd57` (`ff_3.2_p57_09`) | `$P/training/` |
+| pre33 | ff3.3 | the DSE-ramp continuation `ff33_ramp57` (`r33_19`), then the tight-prior run `ff3x_u3p` (`up_*`, `ur_*`), ff3.0's parent recipe | |
+| pre3x | ff3x (family) | Upside 3 trainings before ff3.0: `ff3x_u3`, `ff3x_u3r` and `ff3x_u3p` on the engine before the singularity fix, and `ff3x_u3c`, prepared on the fixed engine and cancelled at its gate (11-30), whose inputs and relaxation visit ff3.0 reused | |
+
+Full detail before this cleanup is in git history (last commit before 2026-12-19).
 
 **Labels.**
 
@@ -193,7 +209,7 @@ A training change is a new energy form, a parameter set released from freezing, 
 4. **Passes the audit's parameter-derivative harness** before any training.
 5. **Runs on the audited engine,** in the Upside 3 training tree (5.4).
 6. **Names the parameter groups it trains.** Every other Adam group is held at its start. This is the user's Phase 29
-   decision ("every Adam group held at ff2.1"), under which ff3.1's depth training left the native panels level with
+   decision ("every Adam group held at ff2.1"), under which pre31's depth training left the native panels level with
    released ff2.1 (7.3). A change that must co-train the trained tables says so; 7.3 sets what that needs.
 7. **Is trained as the only change against a control** (findings 10.17), and is judged on the native panels as well as
    on its own target.
@@ -245,7 +261,7 @@ A training change is a new energy form, a parameter set released from freezing, 
 | S1 | engine audit; its validation on ff2.1 | nothing | the audited engine, A1-A237 | closed 10-22; validation gate below | 4 |
 | S2 | units module; Upside 3 training tree; cluster tree synced | S1; the units module also on the units option (11, item 2) | a training tree running the audited engine and trainer | the tree's build bitwise equal to the locally tested build on the harness fixtures | 5 |
 | S3 | base force field: side-chain model and starting parameters; the base's temperature calibration; the control training of 7.3 if a change needs it | S2; the user's choices (11, items 3-4) | the base, the training temperature mapping | 7.3 | 6, 7 |
-| S4 | baselines (measurements, no training): H2-H4, L1-L3, B0-B2 | S3; H2, L3 and B1 can run earlier on ff2.1 and ff3.1 | each track's target numbers | each baseline's reading rules | 8 |
+| S4 | baselines (measurements, no training): H2-H4, L1-L3, B0-B2 | S3; H2, L3 and B1 can run earlier on ff2.1 and pre31 | each track's target numbers | each baseline's reading rules | 8 |
 | S5 | training changes, one at a time: H5; L4-L6; I1-I3; the rest | S4, per track | accepted changes | 2.2 | 8 |
 | S6 | validation and Upside 3's own calibration | S5 | the Upside 3 force field, its calibration, rebuilt MARTINI tables | 9.1 | 9 |
 | S7 | release: Upside 3 refuses ff2.1 | S6 | Upside 3 | 9.3 | 9 |
@@ -269,7 +285,7 @@ A training change is a new energy form, a parameter set released from freezing, 
 
 Defects that trained force fields carry, found before the audit:
 * the BP stop test (`rotamer.cpp`, the belief deviation without `fabs`; Jumper's report, fixed 2026-09-26): ff2.1 and
-  ff3.0;
+  pre30;
 * findings 3.12, the pair term's angular parameter gradient (`interaction_graph.h`): every ConDiv run before 10-18;
 * findings 3.13, `environment_coverage_hb`'s covering-residue types: ff2.1 and every training so far (below).
 
@@ -353,8 +369,8 @@ Results so far (findings 3.14 "The core against Upside 2", 3.15; 10-27):
 * **Open:** on BBA's random start `backbone_pairs` differs by 6.3 E_up and `rotamer` by 4.0, not diagnosed.
 * **glpG.** It matches Upside 2 except TM4, which ff2.1 loses on Upside 3 already in preparation stage 7.0 (DSSP alpha
   0.44 at T 0.70 against 0.93-0.96).
-  * ff3.0 holds TM4 on Upside 3 (0.88 at the end of stage 7.0), so the loss is ff2.1's own.
-  * The released ff3.1 holds it less well: 0.74 at T 0.70 in its one REMD block, falling within it (ff3.0 0.85 over
+  * pre30 holds TM4 on Upside 3 (0.88 at the end of stage 7.0), so the loss is ff2.1's own.
+  * pre31 holds it less well: 0.74 at T 0.70 in its one REMD block, falling within it (pre30 0.85 over
     three blocks; findings 3.15).
   * Which force field the hybrid's HDX uses is the user's call.
 
@@ -557,7 +573,7 @@ Two points bear on the mappings:
 1. [ ] The base's c (S3): 14-replica T-REMD of Peng's 13 mini-proteins under the base, two-state fits, eq. S16. Peng's
    ladders and lengths are in his SI. Running since 12-10 for ff2.1 on the tear-fixed engine (plan.md Phase 54).
 2. [ ] Upside 3's c (S6), the same procedure on the release candidate; then the MARTINI tables if c moved. Running
-   since 12-10 for ff3.4 `f34_03`, beside step 1 (plan.md Phase 54).
+   since 12-10 for ff3.0 (`f34_03`), beside step 1 (plan.md Phase 54).
 
 ## 7. The base force field (S3)
 
@@ -576,26 +592,22 @@ Measured 10-20 and 10-21 on Upside 2, again 11-27 on Upside 3 (findings 1.21):
   0.679 / 0.727. The deterministic side chain is below BP on both panels (-0.034, p 3e-4; -0.041, p 4e-10); the
   most-probable-state side chain is level with BP (p 0.57, 0.45).
 
-Every current force field (ff3.0, ff3.1, the Phase 33 runs) uses BP. The choice is the user's (plan.md Phase 25:
+Every force field of that time (pre30, pre31, the Phase 33 runs) uses BP. The choice is the user's (plan.md Phase 25:
 "Choosing the side-chain model for Upside 3 ... is the user's"), and it has not been made (11, item 3). The GPU needs
 the BP kernels whichever model is chosen, because the current force fields use BP (10.3).
 
 ### 7.2 The starting parameters
 
-The candidates are released ff2.1, ff3.1, and a Phase 33 result once it ends (11, item 4).
-* **ff3.1** is level with released ff2.1 on the native panels: mean TM +0.006 [-0.001, +0.012] on the 44 domains and
-  +0.005 [-0.001, +0.012] on mdCATH, and above the control on both (+0.037, +0.031).
-  * On Upside 3, glpG loses TM4 under ff3.1 as under ff2.1 (A234; findings 3.15).
-  * Its Peng arms are running: 15 of 32 complete at 08:25 10-29 (plan.md Phase 30 item 4).
-  * H2, its ubiquitin HDX, feeds this choice.
-* **ff3.0** holds glpG's TM4 on Upside 3.
-* **Phase 33's ff3.2** read after round 1 (10-28):
-  * glycine's pair is back at ff3.0's balance;
-  * its H-bond margin fell to +0.059, under the +0.10 line;
-  * its epoch-0 panel folds 0.449, -0.167 [-0.206, -0.129] against released ff2.1.
-* **ff31_nativefix** is at step 16.
+The candidates were released ff2.1, pre31 and a Phase 33 result (11, item 4); ff3.0 started from ff2.1's five files
+and `common/rama.dat` (`ff30.md`). What the retired candidates showed, all trained on the pre-audit engine:
+* **pre31** is level with released ff2.1 on the native panels: mean TM +0.006 [-0.001, +0.012] on the 44 domains and
+  +0.005 [-0.001, +0.012] on mdCATH, and above the control on both (+0.037, +0.031). On Upside 3, glpG loses TM4
+  under pre31 as under ff2.1 (A234; findings 3.15).
+* **pre30** holds glpG's TM4 on Upside 3.
+* **Phase 33's pre32** after round 1 (10-28): glycine's pair back at pre30's balance, its H-bond margin +0.059 (under
+  the +0.10 line), its epoch-0 panel folding 0.449, -0.167 [-0.206, -0.129] against released ff2.1.
 
-All of these trained on the pre-audit engine. Their parameters can start Upside 3, but none is an Upside 3 training.
+Their parameters could start Upside 3, but none is an Upside 3 training.
 
 ### 7.3 The trainer's fixed point
 
@@ -606,16 +618,16 @@ All of these trained on the pre-audit engine. Their parameters can start Upside 
   training proteins do not fold better either.
 * **Why.** Peng and Jumper stopped on a fixed budget short of convergence on purpose, Jumper having seen accuracy fall
   when training continued (findings 1.23). So each retraining from ff2.1 is a second budget on top of FF2's.
-* **Phase 33's native target does not cure it:** ff3.2's epoch 0, above.
+* **Phase 33's native target does not cure it:** pre32's epoch 0, above.
 * **The user's Phase 29 decision** holds every Adam group at ff2.1 and trains only the new parameters. Under it,
-  ff3.1's depths left the panels level with ff2.1 (7.2).
+  pre31's depths left the panels level with ff2.1 (7.2).
 
 Consequences for Upside 3:
 * **A change that trains only its own parameters** (2.2 rule 6) is compared against its start. No control training is
   needed for the trainer's loss.
 * **A change that co-trains the trained tables inherits the loss** unless the trainer is changed. Examples: an
-  objective term that moves the burial or pair tables, D1 (replacing backbone desolvation's sigmoid), or ff3.2's
-  all-term design. Phase 33's ff3.2 is the measurement of that case.
+  objective term that moves the burial or pair tables, D1 (replacing backbone desolvation's sigmoid), or pre32's
+  all-term design. Phase 33's pre32 is the measurement of that case.
 * **Proposal (S3's gate):** before the first change that co-trains the trained tables, a control training of those
   tables on the audited engine is read on the held-out panels. If it loses as findings 1.37's runs did, those changes
   wait for the trainer.
@@ -672,7 +684,7 @@ hybrid spline table as well."
   * A correction that starts at zero must be linear in its parameters, since a product of zero tables has zero
     gradient. Where the CG table is a sum of products (below), the correction has the same terms with their angular
     tables held at the CG fit's, and trains their radial tables.
-  * Proposal: train it under an L2 prior toward zero, as ff3.1's basin offsets were trained against NDRD (plan.md
+  * Proposal: train it under an L2 prior toward zero, as pre31's basin offsets were trained against NDRD (plan.md
     Project Goal), so that it stays zero where the data do not pull.
 * **The diagnostic.** The derivation gives each pair of side chains its free energy over the full relative pose. Today's
   form is fitted to it and the residual read, pair by pair. Side chains whose residual is large get more tables; the
@@ -1200,7 +1212,7 @@ side chain as the pair table, so the two change together.
    is: in a core, in the bilayer. Pair free energies at a bilayer interface also differ from water's pair by pair, so
    in the hybrid the same choice decides what the pair table carries into the bilayer.
 3. **Burial.** The pair table and the burial term carry the hydrophobic effect together today, co-trained.
-   * With water everywhere, a CG pair table cannot be put into ff2.1 or ff3.1 beside their burial term without
+   * With water everywhere, a CG pair table cannot be put into ff2.1 or pre31 beside their burial term without
      counting part of it twice. So the correction's training co-trains burial, and 7.3's gate applies.
    * With two limits, the burial term is the transfer free energy and the split holds by construction, but the burial
      term is re-derived as well.
@@ -1311,18 +1323,18 @@ direction d_O (`py/upside_config.py`):
 
 | track | step | kind | answers | stage | waits on | status |
 |---|---|---|---|---|---|---|
-| HDX | H1 | baseline, ubiquitin under ff2.1 and ff3.0 | | S4 | | done 10-28 |
-| HDX | H2 | baseline, ubiquitin under ff3.1 | | S4 | ff3.1's arms complete | open |
+| HDX | H1 | baseline, ubiquitin under ff2.1 and pre30 | | S4 | | done 10-28 |
+| HDX | H2 | baseline, ubiquitin under pre31 | | S4 | pre31's arms complete | open |
 | HDX | H3 | baseline REMD of the three HDX test proteins | | S4 | the base | open |
 | HDX | H4 | training data | | S4 | the user (data use, 11 item 9) | open |
 | HDX | H5 | objective term | the folded state's openings (H1) | S5 | H3, H4, the training mapping | open |
 | large | L1 | the de novo benchmark and the base's run on it | | S4 | the base | open |
 | large | L2 | REMD free energies, globule against native | | S4 | the base | open |
-| large | L3 | 8.3's measurements repeated with ff3.1 | | S4 | ff3.1's validation | open |
+| large | L3 | 8.3's measurements repeated with pre31 | | S4 | pre31's validation | open |
 | large | L4 | decoys through a replay buffer | no negative design (8.3); de novo states in training (8.6) | S5 | L1, L2 | open |
 | large | L5 | training past 150 residues on crops | the training range | S5 | L1, its pilot | open |
 | large | L6 | design changes D1-D4 | the trap | S5 | L2, L3 | open |
-| IDR | B0 | baseline under ff2.1, ff3.1 and the SARW | | S4 | | done 10-28 |
+| IDR | B0 | baseline under ff2.1, pre31 and the SARW | | S4 | | done 10-28 |
 | IDR | B1 | ACTR at 298 K | the temperature mapping | S4 | | open (Mac) |
 | IDR | B2 | longer sampling or REMD | the unresolved entries | S4 | the user's choice | open |
 | IDR | B0 on the base | | | S4 | the base | open |
@@ -1398,17 +1410,17 @@ The energy's functional form stays spline tables; the change is in the objective
    * Peng reads FF2 at 300 K against an experiment at 273 K, at the temperature where the model's global stability
      matches. A term trained at a chosen temperature therefore learns nothing about stability.
 4. **A frozen definition of open.**
-   * The estimator reads the trained burial weights. ff2.1 to ff3.0 moves dG by 0.12 kcal/mol RMS through the
+   * The estimator reads the trained burial weights. ff2.1 to pre30 moves dG by 0.12 kcal/mol RMS through the
      definition alone.
    * The estimator keeps ff2.1's tables, also after D2b retrains the burial weights, so training cannot redefine
      "open" instead of changing the ensemble.
 5. **A ladder that mixes.** Each protein's ladder spans its own measured transition, with walkers making round trips
-   across it. ff3.0's ubiquitin ladder makes 3 round trips and its dG is not converged.
+   across it. pre30's ubiquitin ladder makes 3 round trips and its dG is not converged.
 
 **What the term has to move, by H1.**
 * ff2.1 opens the seven amides experiment assigns to global unfolding by fluctuations of the folded state: 3.5-7.0
   kcal/mol, against 7.7-8.5.
-* ff3.0's ubiquitin melts about 0.06 T_up lower than ff2.1's, which the benchmark's bottom-rung TM-score hides.
+* pre30's ubiquitin melts about 0.06 T_up lower than ff2.1's, which the benchmark's bottom-rung TM-score hides.
 * So the term must raise the folded state's opening free energies at those amides while holding global stability.
 
 **H1's readout:**
@@ -1418,11 +1430,11 @@ The energy's functional form stays spline tables; the change is in the objective
 
 **Steps** (user 10-28: "record the plannings. We will run it later"; none starts without the user's word).
 - [x] H1 (10-28): ubiquitin on the Peng-benchmark REMD; findings 5.7, `scratchpad/hdx_term_20261028/` (section 12).
-- [ ] H2: H1's readout on ff3.2's ubiquitin arms, once both hold a COMPLETE file. No new run.
-  * The arms are those of ff3.2's Peng validation, `/beagle3/trsosnic/yinhan/ff3_benchmark/runs/ubiquitin_{native,denovo}_ff_3.2_p57_09`
+- [ ] H2: H1's readout on pre32's ubiquitin arms, once both hold a COMPLETE file. No new run.
+  * The arms are those of pre32's Peng validation, `/beagle3/trsosnic/yinhan/ff3_benchmark/runs/ubiquitin_{native,denovo}_ff_3.2_p57_09`
     (submitted 08:57 11-08; the first candidate `ff_3.2_w32_03`'s were deleted with its validation, user 11-08),
-    and their replicas are kept until H2 is read. ff3.1's arms cannot serve: its native arm's replicas were deleted
-    11-04 after scoring (ff3.1 is transitional, user 11-04).
+    and their replicas are kept until H2 is read. pre31's arms cannot serve: its native arm's replicas were deleted
+    11-04 after scoring (pre31 is transitional, user 11-04).
   * H1's rules are kept unchanged, and H2 is read against H1's ff2.1.
   * It feeds the choice of the base (7.2). The script edits it needs are in section 12.
 - [ ] H3: Upside 3 REMD of EHEE_rd2_0005, HEEH_rd4_0097 and Ub psWT, each under ff2.1 and under the base, from the
@@ -1596,9 +1608,9 @@ User 10-26: review every term and every possible design change, not one term.
 
 **Every number in this subsection is ff2.1's,** run on the 10-19 engine, before the audit's fixes, from configs
 written before findings 3.13's fix.
-* L3 repeats them with ff3.1 on the audited engine (user 10-27), and the candidates are re-ranked on those numbers
+* L3 repeats them with pre31 on the audited engine (user 10-27), and the candidates are re-ranked on those numbers
   before any is trained.
-* ff3.1 differs from ff2.1 only in its Ramachandran library, so the Ramachandran row and D3 are the most likely to
+* pre31 differs from ff2.1 only in its Ramachandran library, so the Ramachandran row and D3 are the most likely to
   move; the engine fixes can move any row.
 
 **What the trap is.**
@@ -1617,7 +1629,7 @@ written before findings 3.13's fix.
 | side-chain free energy (`rotamer`, with its pair table, rotamer 1-body, `hbond_coverage` and `hbond_coverage_hydrophobe`) | BP over one-bead rotamers; pair splines in r and two angles, to about 7 A | +23 to +42 | with burial, the bulk globules keep 0.90-0.93 of the native's side-chain energy, at 0.54-0.72 of its hydrophobic/polar segregation (CB counts within 8 A) |
 | side-chain burial (`sigmoid_coupling_environment`) | per residue, a sigmoid of the type-weighted side-chain count within 9 A; 20 weights shared by every centre type | +13 to +20 | all from hydrophobic residues, whose coverage is 3.4-3.6 against 4.1-4.7; polar residues' burial energy is equal within 3.1 E_up; the hydrophobic share of a hydrophobic residue's coverage is 0.57-0.62 against 0.61-0.70 |
 | backbone desolvation (`bb_sigmoid_coupling_environment`) | per NH/CO, -0.30 x sigmoid(side-chain coverage + 2 x pairing - 2) | -15 to -19 | the globules have 0.33-0.48 more unpaired groups per residue, mostly exposed; buried and paired groups are 0.41-0.47 per residue against 0.74-0.80; buried and unpaired 0.17-0.21 against 0.09-0.16 |
-| Ramachandran (`rama_map_pot`, `rama_map_pot_ref`, sheet mixing) | per residue, a neighbour-dependent coil-library map at kT_ref, with trained basin offsets (ff3.1) | -7 to -32 | native-helical residues spend 0.44-0.49 of globule frames in the strand/PPII basin; by type the order follows Chou-Fasman (Spearman +0.64 over 15 types, p 0.01; ILE, VAL 0.62-0.64), but even GLU, ALA and LYS spend 0.34-0.49 |
+| Ramachandran (`rama_map_pot`, `rama_map_pot_ref`, sheet mixing) | per residue, a neighbour-dependent coil-library map at kT_ref, with trained basin offsets (pre31) | -7 to -32 | native-helical residues spend 0.44-0.49 of globule frames in the strand/PPII basin; by type the order follows Chou-Fasman (Spearman +0.64 over 15 types, p 0.01; ILE, VAL 0.62-0.64), but even GLU, ALA and LYS spend 0.34-0.49 |
 | backbone sterics, covalent springs | walls between N, CA, C and CB; bond, angle and omega springs | small | not a design question |
 | absent: electrostatics beyond the pair table | | | Debye-Huckel between charged CBs beyond 7 A (eps_r 80, Debye length 10 A): native and globule within 1 E_up, inside the globules' own spread of 0.8-2.7 |
 | absent: burial beyond 9 A | | | hydrophobic/polar segregation at 14 A: the bulk globules keep 0.56-0.72 of the native's, as at 8 A (0.59-0.72); vectorial ones 0.48-0.55 against 0.54-0.61 |
@@ -1688,7 +1700,7 @@ one.
      * native favoured: the funnel shape is the target, and D2 goes first;
      * globules favoured: the energy ranking must change, and D1 goes first;
      * unresolved: sampling is extended, and no design change is chosen on it.
-   * Ubiquitin under ff3.0 was the small-protein case of the same search failure (de novo never below 4.4 A in 7.2 M
+   * Ubiquitin under pre30 was the small-protein case of the same search failure (de novo never below 4.4 A in 7.2 M
      tu, while the native start refolds), on the old engine.
    * **The homeodomain, read 14:05 12-12: native favoured under both force fields** (`l2/l2_homeodomain.txt`; dG at
      T 0.87 in E_up, second half, 95% block interval):
@@ -1708,14 +1720,14 @@ one.
      * Reading: for the homeodomain the 8.3.2 failure was search at constant T, and replica exchange resolves it. That
        f34_03 reaches low-energy misfolds that ff2.1 does not is one protein's post hoc observation (8.6, L4) and
        decides nothing. A 0.80 arm is the user's call.
-3. [ ] **L3. Repeat 8.3.2 and 8.3.4 with ff3.1,** once its validation is in (plan.md Phase 30 item 4; user 10-27).
+3. [ ] **L3. Repeat 8.3.2 and 8.3.4 with pre31,** once its validation is in (plan.md Phase 30 item 4; user 10-27).
    * The same four proteins and protocol (`sim/landscape.py`: native x3, bulk x6, vectorial x6 at T 0.80, 60,000 tu,
      then quench), on the audited engine with configs from the current writer.
    * The 8.3.2 energy-by-term table first, then the six 8.3.4 scripts. The two that read the engine run with the
      current `py/upside_engine.py` in place of `eng_1019`.
    * Each 8.3.4 row is read against ff2.1's. A design candidate keeps its place in the order only if its target still
      holds.
-   * If the base is not ff3.1, the same is read on the base.
+   * If the base is not pre31, the same is read on the base.
 
 **Changes (S5).** Each is trained as the only change, scored on L1 and on the native panels (44-domain, mdCATH), and
 accepted by 2.2's rule. L4 and L5 combine with any change of L6.
@@ -1849,7 +1861,7 @@ accepted by 2.2's rule. L4 and L5 combine with any change of L6.
         rule 1 it stays a candidate until one is made.
 
 **Order.**
-* First, L3 re-measures 8.3.4 with ff3.1. The rules below apply to its numbers, not to ff2.1's.
+* First, L3 re-measures 8.3.4 with pre31. The rules below apply to its numbers, not to ff2.1's.
 * By L2's branch:
   * globules ahead in free energy: D1 first (the largest contrast), then D2b;
   * native wins but coils do not reach it: D2 first (the trap's depth), then D3;
@@ -1886,7 +1898,7 @@ then "record everything in upside3.md. We will implement this later." IDRs are t
     salt dependence is outside the model, and a charge-dependent error is fixed through the trained terms and the
     objective.
 * **Local structure** comes from the NDRD coil-library maps (loop segments of folded proteins; per-map depths trained
-  in ff3.1) and the H-bond energies, both fitted on folded proteins.
+  in pre31) and the H-bond energies, both fitted on folded proteins.
 
 #### 8.4.2 Prior work with Upside
 
@@ -1949,7 +1961,7 @@ Mac, `scratchpad/idp_20261028/`, launched 10-28 11:56.
 * **Runs.**
   * Constant T = T_K / 350.588, the FF2 mapping (6.3), from a random-dihedral chain.
   * Pivot MC every 5 tu, dt 0.009, 30,000 tu per seed, t < 5,000 dropped.
-  * Batch A is ff2.1 x 6 seeds and the SARW x 3; batch B is ff3.1 x 6.
+  * Batch A is ff2.1 x 6 seeds and the SARW x 3; batch B is pre31 x 6.
   * The two A1-LCD* entries share one set of runs.
 * **Readout.**
   * `results.txt`: CA sqrt(<Rg^2>), the quantity a Guinier or MFF fit estimates, with the seed SE and both halves; nu
@@ -1983,10 +1995,10 @@ Mac, `scratchpad/idp_20261028/`, launched 10-28 11:56.
   * Wrong pairs or a poor r point to residue specificity in the trained terms: I1 with variants in its training set.
   * Wrong helicity points to I3.
 
-**B0 result: ff2.1, ff3.1 and the SARW** (batch A finished 10-28 16:10, batch B 19:37; `read_b0.py` applies the rules
+**B0 result: ff2.1, pre31 and the SARW** (batch A finished 10-28 16:10, batch B 19:37; `read_b0.py` applies the rules
 above, output `read_b0.txt`).
 * **Mechanism.** Under both force fields some disordered chains spend long stretches as collapsed globules, with Rg
-  within 1.3 times 2.2 A N^0.38. Fraction of frames, ff2.1 / ff3.1:
+  within 1.3 times 2.2 A N^0.38. Fraction of frames, ff2.1 / pre31:
   * ACTR, at 278 K: 77% / 68%.
   * The A1-LCD variants: 32-61% / 35-50%, except +7K+12D at 5% / 6%.
   * PNt: 16% / 23%. CoRNID: 2% / 18%. Alpha-synuclein: 8% / 5%.
@@ -1997,31 +2009,31 @@ above, output `read_b0.txt`).
   20.0-33.7 A.
 * **Offset.**
   * ff2.1: 0.886, 95% bootstrap 0.79-0.99.
-  * ff3.1: 0.850, bootstrap 0.77-0.95.
+  * pre31: 0.850, bootstrap 0.77-0.95.
   * SARW: 1.20, bootstrap 1.11-1.30.
 
   Both force fields have an offset by the rule, a compaction of 11-15%.
 * **Sequence dependence beyond length.**
   * ff2.1: r 0.46, rms log error 0.21 after the offset.
-  * ff3.1: r 0.49, rms log error 0.20.
+  * pre31: r 0.49, rms log error 0.20.
   * SARW: r 0.34, rms log error 0.16.
 
   The misses whose seeds agree go opposite ways:
-  * ACTR: 14.1 A (ff2.1) and 14.5 A (ff3.1) against 26.3 A.
+  * ACTR: 14.1 A (ff2.1) and 14.5 A (pre31) against 26.3 A.
   * p27 Cv78: 32.0 A and 30.9 A against 22.1 A.
-* **ff3.1 against ff2.1.** Entry by entry, ff3.1's seed range overlaps ff2.1's, with two exceptions:
+* **pre31 against ff2.1.** Entry by entry, pre31's seed range overlaps ff2.1's, with two exceptions:
   * CoRNID: 31.3 A (seeds 25.0-40.0) against ff2.1's 47.7 A (43.6-50.2) and 47.0 A measured.
   * Hst5: 12.3 A against 13.0 A, measured 13.8 A.
 
-  Apart from these two, ff3.1's trained map depths leave disordered-chain dimensions where ff2.1 had them.
+  Apart from these two, pre31's trained map depths leave disordered-chain dimensions where ff2.1 had them.
 * **Pairs.**
-  * Cv78/Cv14: 1.056 +- 0.023 (ff2.1) and 1.076 +- 0.045 (ff3.1) against 0.753. Both are on the wrong side of 1: the
+  * Cv78/Cv14: 1.056 +- 0.023 (ff2.1) and 1.076 +- 0.045 (pre31) against 0.753. Both are on the wrong side of 1: the
     charge-segregated variant stays as expanded as the mixed one.
   * The A1-LCD pairs carry model SE of 0.07-0.12 against measured differences of 6-13%, so this sampling cannot
     resolve them.
     * -12F+12Y/WT-NLS falls within 2 SE under both force fields.
-    * WT+NLS/WT-NLS is on the wrong side under ff2.1 (1.081 +- 0.094) and within 2 SE under ff3.1 (0.900 +- 0.088).
-    * +7K+12D/WT+NLS is within 2 SE under ff2.1 (1.284 +- 0.120) and 2.2 SE high under ff3.1 (1.368 +- 0.107).
+    * WT+NLS/WT-NLS is on the wrong side under ff2.1 (1.081 +- 0.094) and within 2 SE under pre31 (0.900 +- 0.088).
+    * +7K+12D/WT+NLS is within 2 SE under ff2.1 (1.284 +- 0.120) and 2.2 SE high under pre31 (1.368 +- 0.107).
   * The SARW reproduces no pair, which is expected from a model without side-chain pair energies.
 * **SARW placement.**
   * For A1-LCD, PNt, alpha-synuclein and tau, both force fields sit below experiment and the SARW above it.
@@ -2032,14 +2044,14 @@ above, output `read_b0.txt`).
 * **ACTR helix 1** (1044-1054 in Iesmantavicius 2014's text numbering; their Fig. 1 labels the same residues one
   higher). The wild type's secondary structure propensity, read from their Fig. 1b, is 0.39 at 278 K.
   * ff2.1: 0.33 +- 0.10, with seeds 0.00-0.73.
-  * ff3.1: 0.25 +- 0.08, with seeds 0.00-0.50.
+  * pre31: 0.25 +- 0.08, with seeds 0.00-0.50.
   * SARW: 0.05.
 
   Each collapsed chain holds its own helix content, so helix 1 is unresolved under both force fields. Batch A's
   reading of "close to measured" came from the seed mean alone and is withdrawn. The other ACTR helices are not
   compared.
 * **Convergence.** Unresolved by the rule (seed range above the miss): 11 of 16 ff2.1 entries (n_eff 53-580) and 10 of
-  16 ff3.1 entries (n_eff 39-413). Every SARW entry is resolved except ACTR and Ash1, which sit on experiment.
+  16 pre31 entries (n_eff 39-413). Every SARW entry is resolved except ACTR and Ash1, which sit on experiment.
 * **Routing.** Both force fields make the same sequence-dependent error: ACTR and the A1-LCD variants collapse, and the
   charge-segregated Cv78 does not compact. By the rules this points to residue specificity in the trained terms, that
   is, I1 with variants such as A1-LCD and p27 in its training set. I2 is not indicated. I3 is undecided, since helix 1
@@ -2077,9 +2089,9 @@ I1 and I2 change what training fits; I3 changes the local backbone terms, sharin
   * B0's answer: neither case holds. Both force fields sit on the compact side of experiment, away from the SARW, so
     the SARW target is not what puts disordered chains off.
 * **I3. Local backbone balance.**
-  * Helicity of IDRs comes from the map depths, which ff3.1 trains, and from the H-bond energies. Its design is shared
+  * Helicity of IDRs comes from the map depths, which pre31 trains, and from the H-bond energies. Its design is shared
     with D3 (8.3.5).
-  * B0's answer: ff3.1's map depths leave dimensions where ff2.1 had them, except CoRNID and Hst5. ACTR helix 1 is
+  * B0's answer: pre31's map depths leave dimensions where ff2.1 had them, except CoRNID and Hst5. ACTR helix 1 is
     unresolved, because the seeds of the collapsed chain range 0.00-0.73.
   * Targets: ACTR's helix-1 series, eight mutants at 23-69% helicity and the wild type at 0.39, at 278 K (5 C)
     (Iesmantavicius 2014). Reading it needs ACTR expanded and sampled first (B1, B2).
@@ -2091,7 +2103,7 @@ I1 and I2 change what training fits; I3 changes the local backbone terms, sharin
 Recorded 10-28; the user will take them up in a later session.
 
 - [x] B0: the baseline above, read and recorded (10-28 11:56-19:37, MacBook Pro).
-- [ ] B1. ACTR's temperature (Mac, about 30 min including the re-analysis). Run ACTR at 298 K under ff2.1 and ff3.1
+- [ ] B1. ACTR's temperature (Mac, about 30 min including the re-analysis). Run ACTR at 298 K under ff2.1 and pre31
   with 6 seeds each, and read it against the 278 K runs.
   * If ACTR opens at 298 K, the collapse comes from the T_K / 350.588 mapping, which reaches every IDP measured below
     298 K.
@@ -2120,7 +2132,7 @@ How to rerun or extend B0 is in section 12.
 * **The glycine context term** (`architecture.md`; proposed, not approved, not started).
   * Glycine's antisymmetric map part would depend on the neighbours' phi/psi.
   * Its trigger has not fired: TM4's helical glycines still flipping, or natively left-handed glycines losing
-    alpha_L, under every round-4 candidate. ff3.0 holds TM4.
+    alpha_L, under every round-4 candidate. pre30 holds TM4.
   * `architecture.md` predates Upside 3 (10-07; it still requires master parity).
 * **The side-chain model's own parameters,** which follow the choice of 7.1, and the bottom-up pair tables of 7.4.
 * **The implicit membrane model** is retrained in plan.md Phase 56 (12-16) as Peng's channel model with his trainer,
@@ -2132,7 +2144,7 @@ How to rerun or extend B0 is in section 12.
 
 ### 8.6 Secondary-structure balance and de novo folding
 
-ff3.4 `f34_03`'s full validation (plan.md Phase 53) found a lean toward helix that the checkpoint tests do not see.
+The full validation of ff3.0 (`f34_03`; plan.md Phase 53) found a lean toward helix that the checkpoint tests do not see.
 Every change here obeys findings 10.60: an energy may depend only on the sequence and the instantaneous conformation,
 and it must favour the native over the states a chain meets on its way from coil. So each is judged on a de novo test
 as well as the native panels.
@@ -2143,7 +2155,7 @@ as well as the native panels.
   (DSSP of `ff3_benchmark/pdb`, NuG2 given protein G's): Spearman -0.55, p 0.03. Strand-containing proteins lose
   (protein L 1.00 to 0.67, protein G 0.90 to 0.60, NuG2 0.98 to 0.76, gpW 0.48 to 0.11, WW domain 0.15 to 0.04) and
   helical ones gain (BBL 0.25 to 0.71, lambda 0.06 to 0.17). Post hoc, one run per arm. The same lean was measured in
-  ff3.2, ff3x_u3r and ff3x_u3p (findings 1.44, 1.48, 1.49). Its measured causes (1.47, 1.48): the NSE strengthens
+  pre32, pre3x (`ff3x_u3r`) and pre33 (`ff3x_u3p`) (findings 1.44, 1.48, 1.49). Its measured causes (1.47, 1.48): the NSE strengthens
   E_alpha; the DSE weakens E_beta against an H-bond-free SARW; the sheet mixing rose 139% on the NSE alone; and
   sheet-poor training proteins outvote sheet-rich ones about 4 to 1.
 * **The checkpoint tests cannot see it.** Test 1 and mdCATH contain no small beta proteins, and test 1 does not
@@ -2205,7 +2217,7 @@ tables are rebuilt if c moved.
 * **The user's words.** 10-19: "Later in the stage we should make it refuse to run ff2.1 (not yet ...)". 10-22: "keep
   ff2.1 useable for now". The records say nothing of how.
 * **When.** At release, after S6. Until then H3, B0's comparisons and S1's validation run ff2.1 on Upside 3.
-* **Constraint.** ff3.1 and ff3.2 share five files with ff2.1, and every force field's hybrid reads
+* **Constraint.** pre31 and pre32 share five files with ff2.1, and every force field's hybrid reads
   `ff_2.1/martini.h5` (A234). So a refusal by file content would refuse them too.
 * **How (proposal, 11 item 11).**
   * Each Upside 3 force-field directory carries the units record of 5.3 item 1 (`T_ref_K`), which ff2.1's directory
@@ -2247,7 +2259,7 @@ Per force evaluation, ff2.1 native starts, one Apple M3 Max core, the 10-19 sour
 
 User 10-29: the GPU "should produce the same results as the current ffs, without retraining or training another
 version of ff". So:
-* It runs the force fields the CPU engine runs (ff2.1 and ff3.1 now, 1.4) from the same parameter files. No force
+* It runs the force fields the CPU engine runs (ff2.1 and pre31 when it was validated, 1.4) from the same parameter files. No force
   field is trained for it, retrained on it, or adjusted to it.
 * Its reference is the audited CPU engine. The pre-audit engine's results differ from it by the audit's fixes, which
   the GPU does not reproduce.
@@ -2280,16 +2292,16 @@ Verification ladder:
 * **V2. Short dynamics:** KE/(1.5 kT), drift, C-N bond and angle distributions, per-term means; lipid diffusion and
   area per lipid in the hybrid. Each engine runs at several seeds and the error comes from their spread, since block
   averages of one hybrid run understate it (findings 11g).
-* **V3. Ensembles,** on ff2.1 and ff3.1: REMD melting on the Peng set (the `bp_validation` harness), Q and Rg
+* **V3. Ensembles,** on ff2.1 and pre31: REMD melting on the Peng set (the `bp_validation` harness), Q and Rg
   distributions, the mdCATH panel, glpG TM4.
 
-**Status, 11-04 (plan.md Phase 35; findings 11g).** Soluble proteins on ff2.1 and ff3.1 are validated and closed
+**Status, 11-04 (plan.md Phase 35; findings 11g).** Soluble proteins on ff2.1 and pre31 are validated and closed
 (user 11-03): V0 by construction (10.3); V1 on every node of the standard configs, 16 Peng proteins x 10 frames and
-mixed batches, on the K80, V100, RTX6000 and A100; V2 of 1ubq by seeds, with and without rotamer and on ff3.1, and its
+mixed batches, on the K80, V100, RTX6000 and A100; V2 of 1ubq by seeds, with and without rotamer and on pre31, and its
 energy drift; V3's melting at a tenth of the Peng duration (4 proteins, user 10-30) and its Q and Rg distributions.
 The mdCATH panel, the first dynamics of batches of different proteins, agrees (11-04): 356 runs per force field
 in 4 batches of 88-92 systems, against the same runner on the CPU engine, mean TM-score GPU - CPU -0.000 [-0.005,
-+0.005] (ff2.1) and +0.000 [-0.005, +0.006] (ff3.1), the folded fraction and Q equal too. The scope: dynamics of
++0.005] (ff2.1) and +0.000 [-0.005, +0.006] (pre31), the folded fraction and Q equal too. The scope: dynamics of
 one protein or a batch of different proteins per process; configs with an unported node are refused by name; V3
 resolves a native-basin potential difference down to 1-2 E_up. Device memory grows as a batch's systems times its
 longest protein's length squared (every interaction graph holds the largest system's full pair count): 88 systems
@@ -2376,7 +2388,7 @@ Measured 10-29 (findings 11g); the user's GPUs are midway2 `gpu2` and midway3 `g
   midway3 that is the GPU tree: `source /beagle3/trsosnic/yinhan/upside3_gpu/env_upside3_gpu.sh` sets `UPSIDE_HOME`,
   `PATH` and the Upside 3 venv, on either cluster. The device is the first of `CUDA_VISIBLE_DEVICES`.
 * **What runs.** Dynamics of one protein or a batch of different proteins per process, REMD ladders included, on
-  ff2.1 and ff3.1 (10.2), and ConDiv's visits. Several proteins' ladders may share one exchanging process, since
+  ff2.1 and pre31 (10.2), and ConDiv's visits. Several proteins' ladders may share one exchanging process, since
   replica exchange needs equal atom counts only within each swap pair (11-30). `WallSpring` runs on the device
   (11-30). A config holding an unported node is refused by name (`Const3D`, `MovingConst3D`, the membrane and other
   restraint terms, `SigmoidEnergy` and the other trans-cis nodes), as are rigid groups, the barostat and
@@ -2422,7 +2434,7 @@ Measured 10-29 (findings 11g); the user's GPUs are midway2 `gpu2` and midway3 `g
 | 1 | S1 | the debug validation's gate (proposal in section 3) | 3, 4.4 |
 | 2 | S2 | units: A+ (recommended) or C; and whether `martini.h5` moves to native units, with conversion at config time, which would change the CLAUDE.md unit contract | 5.2 |
 | 3 | S3 | the side-chain model: BP (folds better, 7.1) or deterministic | 7.1 |
-| 4 | S3 | the starting parameters (ff2.1, ff3.1, a Phase 33 result), and which native target the Upside 3 trainer keeps | 7.2, 5.4 |
+| 4 | S3 | the starting parameters (ff2.1, pre31, a Phase 33 result), and which native target the Upside 3 trainer keeps | 7.2, 5.4 |
 | 5 | S3 | the gate for changes that co-train the trained tables, and what follows if the control loses | 7.3 |
 | 6 | S5 | the accumulation and acceptance rules (proposals) | 2.2 |
 | 7 | S5 | the large-protein program as a whole, proposed to the user 10-19 and not yet approved (`remote_jobs.md`) | 8.3 |
@@ -2463,7 +2475,7 @@ and the closing checks (`closing/`); plan.md Phase 24 "Resume here" lists them.
 Copies of the scripts and the readout: `/project/trsosnic/yinhan/checks/handoff_20261026/scratchpad/hdx_term_20261028/`.
 
 **Running H2.** Replace the arm and force-field names in `fetch.sh`, `build_inputs.sh`, `flags.sh`, `run.sh` and
-`analyze.py` (`ARMS`, `DENOVO`). The HDX topology takes `parameters/ff_3.1`. Then run `fetch.sh` and `run.sh`.
+`analyze.py` (`ARMS`, `DENOVO`). The HDX topology takes `parameters/ff_3.1` (pre31's; deleted 12-19, restorable from git). Then run `fetch.sh` and `run.sh`.
 
 `scratchpad/idp_20261028/` (MacBook Pro; B0):
 

@@ -1,23 +1,26 @@
-# Glycine Ramachandran handedness: the problem, the measurement, and ff3.0
+# Glycine Ramachandran handedness: the problem, the measurement, and pre30
 
 ## 0. Where this stands
 
-This record is largely historical. It keeps the symmetry argument (§1-§3), why the first ff3.0's symmetrisation was
+This record is largely historical. It keeps the symmetry argument (§1-§3), why pre30's first, symmetrised version was
 wrong (§4), and the AWH dipeptide measurement and the library built from it on 2026-10-01 (§5-§7). The current
 direction is elsewhere:
-* **ff3.0's glycine map** is NDRD plus one trained depth pair on the 37 central-glycine coil maps (alpha_R -0.1068,
+* **pre30's glycine map** is NDRD plus one trained depth pair on the 37 central-glycine coil maps (alpha_R -0.1068,
   alpha_L +0.5169; findings 1.27, up.md 2.8). Round 4 (plan.md Phase 11) ran both of its options, a glycine map
   fitted to selection-free data and frozen (the `ff30_bio` training, dropped 10-11 with the frozen arms, user) and
-  only glycine's depth trained on ff2.1's map, which is ff3.0's. The depth training for ff3.1 is reviewed in findings
+  only glycine's depth trained on ff2.1's map, which is pre30's. The depth training for pre31 is reviewed in findings
   1.34.
-* **`parameters/common/rama31.dat`** holds, since 2026-10-05, the glycine row fitted to BioEmu's plain-MD
-  octapeptides (findings 1.19, up.md 2.8), the fixed library of `ff30_bio`, not ff3.0's. The AWH build of §5 is in
-  git history and `backup/rama31.dat.bak_pre_bioemu_20261005`.
+* **The released ff3.0** (tag `f34_03`, cluster `parameters/ff_3.4_03`; called ff3.4 before 2026-12-19) trains every
+  residue's basin depths under one prior law, under which glycine's alpha_L moves as far as any residue's cells with
+  its support (ff30.md).
+* **`parameters/common/rama31.dat`** held, from 2026-10-05, the glycine row fitted to BioEmu's plain-MD octapeptides
+  (findings 1.19), the fixed library of `ff30_bio`, not pre30's. It was deleted 2026-12-19 with the other pre-3.0
+  files; it and the AWH build of §5 are in git history.
 
 Lessons that still hold (2026-10-07):
 * **Training a context-free map cannot fix glycine.** One map serves helical glycines, which need less alpha_L, and
   natively left-handed loop glycines, which need more, so a map trained against native structures relearns where
-  evolution placed glycine. Three attempts show this: the full-map row, ff3.0's basin offsets of 09-30 (withdrawn;
+  evolution placed glycine. Three attempts show this: the full-map row, pre30's basin offsets of 09-30 (withdrawn;
   its glpG run had mixed coverage tables, findings 3.11) and a probe started from equal depth (findings 1.14-1.15).
 * **Folded-protein data cannot separate energy from selection,** through residue counts per basin or per-type
   context corrections (findings 1.16).
@@ -91,15 +94,15 @@ only other residue worth ever checking.
 
 ---
 
-## 4. Why the first ff3.0's symmetrisation over-corrected
+## 4. Why pre30's first, symmetrised version over-corrected
 
-The first ff3.0 (retired) replaced the whole central-GLY row with `0.5*(m + mirror(m))` in coil and sheet, setting
+pre30's first version (retired) replaced the whole central-GLY row with `0.5*(m + mirror(m))` in coil and sheet, setting
 `dG(αR→αL)` to exactly 0 in every context. Rosetta's `-score:symmetric_gly_tables` does the same, but is off by
 default and meant for mixed D/L peptide design
 ([Rosetta D-amino acids](https://docs.rosettacommons.org/docs/latest/rosetta_basics/non_protein_residues/D-Amino-Acids));
 for an all-L protein it is wrong (§1). Atomistic force fields avoid the question by deriving backbone torsions from
 quantum chemistry on the glycine dipeptide, so the problem is specific to statistical potentials. The retired
-symmetrised ff3.0 gained on native benchmark arms and lost on de novo ones (findings 9d).
+symmetrised version gained on native benchmark arms and lost on de novo ones (findings 9d).
 
 ---
 
@@ -110,7 +113,7 @@ dipeptides, all 40 contexts: `Ac-X-Gly-NHMe` for a left neighbour, `Ac-Gly-X-NHM
 `Ac-Gly-Gly-NHMe` as the achiral control that must read 0. Replica 1 ran every context to 400 ns; replica 2, with
 other seeds, is the reproducibility check.
 * Left neighbours −0.20 nats, right −0.11, context-averaged −0.154, the like-for-like number for Upside's mixture of
-  a residue's left and right maps (findings 9s). Neither ff2.1 (−1.24) nor the symmetrised ff3.0 (0) is right.
+  a residue's left and right maps (findings 9s). Neither ff2.1 (−1.24) nor the symmetrised pre30 (0) is right.
 * It does not depend on the force field within AMBER: ff14SB agrees with ff99SB-ILDN to 0.045 nats (−0.246 against
   −0.291), both blanks on zero (findings 9r). CHARMM36m has not been run.
 * Per-neighbour structure is noise. The two replicas' neighbour orderings correlate at Spearman ρ = +0.048
@@ -176,15 +179,27 @@ because index `i` maps to `(−i) mod 72`:
 mirror = lambda m: np.roll(np.roll(m[..., ::-1, ::-1], 1, -2), 1, -1)
 ```
 
-A plain `m[::-1, ::-1]` is off by one bin and wrong by ~2.3 in practice. This reproduced the first ff3.0's
-`rama3.dat` (in git history) from `rama.dat` bit-exactly, which confirmed the convention.
+A plain `m[::-1, ::-1]` is off by one bin and wrong by ~2.3 in practice. This reproduced the `rama3.dat` of
+pre30's first version (in git history) from `rama.dat` bit-exactly, which confirmed the convention.
 
 Exactly 4.5% of the coil array is NaN: one whole neighbour column, `CPR`, which is never read, because
 `read_rama_maps_and_weights` maps a cis-proline neighbour onto `PRO`. Builders leave it untouched. A naive
 `abs(a-b) > tol` diff reports "no difference" across it, because NaN comparisons are False.
 
-The first ff3.0's trainer also forced the GLY row of the rotamer pair-interaction angular profile palindromic, a
+The trainer of pre30's first version also forced the GLY row of the rotamer pair-interaction angular profile palindromic, a
 second, undocumented symmetrisation; it has been removed (findings 9e).
+
+---
+
+## Retired trainings (renamed 2026-12-19)
+
+| name | called before 2026-12-19 | what it was |
+|---|---|---|
+| pre30 | ff3.0: the symmetrised first version, the basin offsets of 09-30, and `ff30_gdepth_dt009` (`ff_3.0_gdepth`, in `parameters/ff_3.0` from 10-09 to 12-19) | ff2.1 with glycine's Ramachandran map repaired (Sept-Oct 2026) |
+| pre31 | ff3.1 | trained basin depths of every map |
+
+Paths and run names (`ff30_bio`, `ff30_gdepth_dt009`, `ff_3.0_gdepth`) keep their old names. Full detail before this
+cleanup is in git history (last commit before 2026-12-19).
 
 ---
 

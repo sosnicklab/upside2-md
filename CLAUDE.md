@@ -195,8 +195,9 @@ its steps in order; its jobs are `remote_jobs.md` line 5.
 **"run the constrained DSE test":** a session asked to run it starts at `constrained_dse.md` "Resume here" and
 follows its steps in order; its jobs go into `remote_jobs.md`.
 
-**"continue ff3.4 validation":** a session asked to continue the ff3.4 `f34_03` full validation starts at
-`ff34_fullval_todo.md` "Resume here" and follows its steps in order; its jobs are in `remote_jobs.md`.
+**"continue ff3.0 validation"** (or "continue ff3.4 validation", its name before 2026-12-19): a session asked to
+continue the ff3.0 (`f34_03`, cluster `parameters/ff_3.4_03`) full validation starts at `ff30_fullval_todo.md`
+"Resume here" and follows its steps in order; its jobs are in `remote_jobs.md`.
 
 **"continue upside3 progress":** a session asked to continue the Upside 3 work starts at `plan.md` Phase 24
 "Resume here" and follows its checklist in order; the method is `upside3.md` 4.2, the defect ledger
@@ -274,7 +275,7 @@ Training artifacts under `SC-training/` stay in native dry-MARTINI units.
 
 **Unless the user explicitly specifies otherwise, all remote jobs go to midway2 (broadwl partition), not midway3.**
 
-Midway3 (caslake) has very long Priority queue times and should only be used when midway2 is unavailable or when a job requires midway3-specific resources. Submitting from the midway3 login node routes jobs to caslake even if the script requests broadwl, so always submit training and simulation jobs through the **midway2 SSH socket** (`~/.ssh/cm-mdw2.sock`). Never send CPU work to a GPU partition (`amd`, `gpu`) because it accepts the job: that bills the group's GPU allocation. beagle3 is the exception the user names: it consumes no SUs, and runs the membrane training line's CPU jobs (user 2026-12-17; other CPU work only at the user's word). Submit those from the midway3 login node with `sbatch $(cat /project/trsosnic/yinhan/slurm/beagle3.args) ...`, and keep every file of theirs on `/project`: `/beagle3` has a group cap of 1.39 M files. midway3's login node may be used to move or read files on the shared `/project` and `/beagle3`.
+Midway3 (caslake) has very long Priority queue times and should only be used when midway2 is unavailable or when a job requires midway3-specific resources. Submitting from the midway3 login node routes jobs to caslake even if the script requests broadwl, so always submit training and simulation jobs through the **midway2 SSH socket** (`~/.ssh/cm-mdw2.sock`). Never send CPU work to a GPU partition (`amd`, `gpu`, `beagle3`) because it accepts the job: on `amd` and `gpu` that bills the group's GPU allocation, and on beagle3, which consumes no SUs, CPU-only jobs take the cores and memory of GPU nodes from their GPU users (a complaint 2026-12-18 ended the membrane line's CPU jobs there; `findings.md` 10.91). beagle3 takes GPU jobs only; keep their files on `/project`: `/beagle3` has a group cap of 1.39 M files. midway3's login node may be used to move or read files on the shared `/project` and `/beagle3`.
 
 ```bash
 # Submit to midway2:

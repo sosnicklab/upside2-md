@@ -1488,7 +1488,7 @@ def normalize_hybrid_workflow_args(args):
     args.venv_python = args.upside_home / ".venv" / "bin" / "python"
     args.martinize_script = PY_DIR / "martinize.py"
     args.itp_dir = args.upside_home / "example" / "16.MARTINI" / "dryMARTINI_itp"
-    # The protein force field: a directory under parameters/ (ff_2.1; ff_3.1 is ff2.1 with its trained library). A
+    # The protein force field: a directory under parameters/ (ff_2.1, or ff_3.0, the retrained release). A
     # force field whose training changed the Ramachandran library ships its own rama.dat, as the benchmark reads it.
     # martini.h5's side-chain/lipid table is built from the rotamer library of ff_2.1's sidechain.h5
     # (martini_build_tables.py), so the force field must carry that library (validate_hybrid_workflow_args).
@@ -1519,7 +1519,7 @@ def normalize_hybrid_workflow_args(args):
 def add_hybrid_workflow_arguments(parser):
     parser.add_argument("--pdb-id", default=Config.text("PDB_ID", None))
     parser.add_argument("--force-field", default=Config.text("FORCE_FIELD", None),
-                        help="Protein force field, a directory under parameters/ (e.g. ff_2.1 or ff_3.1)")
+                        help="Protein force field, a directory under parameters/ (e.g. ff_2.1 or ff_3.0)")
     parser.add_argument("--runtime-pdb-id", default=Config.text("RUNTIME_PDB_ID", None))
     parser.add_argument("--upside-home", default=Config.text("UPSIDE_HOME", str(REPO_ROOT)))
     parser.add_argument("--run-dir", default=Config.text("RUN_DIR", None))

@@ -301,10 +301,11 @@ with `pair_interaction`, `coverage_interaction` and `hydrophobe_interaction` and
 beads lie 2.7 A on average (ARG) from the points `compute_rotamer_centers.cpp` `get_beads` defines
 (`upside3.md` 7.4).
 
-**`ff_3.0/sidechain.h5`** is ff_2.1's file with `pair_interaction`, `coverage_interaction` and
-`hydrophobe_interaction` retrained by ConDiv (the ff30_gdepth_dt009 release, 4). Every other
-dataset is ff_2.1's unchanged, including `accuracy_trace` and the root attribute `program_text`, so
-those two describe ff_2.1's rotamer fit, not ff3.0's training.
+**`ff_3.0/sidechain.h5`** (ff3.0, the release: tag `f34_03`, cluster `parameters/ff_3.4_03`; called ff3.4
+before 2026-12-19; section 4) is ff_2.1's file with `pair_interaction`, `coverage_interaction` and
+`hydrophobe_interaction` trained by ConDiv. `hydrophobe_placement` and `rotamer_center_fixed` differ from ff_2.1's
+only by float rounding (at most 9e-16), so the bead geometry is ff_2.1's. Every other dataset is ff_2.1's unchanged, including the rotamer states, `accuracy_trace` and the root attribute
+`program_text`, so those two describe ff_2.1's rotamer fit, not ff3.0's training.
 
 ### 2.2 `hbond.h5`
 
@@ -333,8 +334,10 @@ a glycine penalty, since glycine is the residue that populates it. And the total
 **exactly linear in `parameters[:4]`** (verified to 7e-7 against the engine), which is what makes
 `--hb-scale` and the trainer's `dE/ds = E/s` correct.
 
-**`ff_3.0/hbond.h5`** has the same 12 entries: 0-3 retrained (-1.8150, -1.8294, -1.7335,
--0.5513), 4-11 as ff_2.1. It has no `class_restype`.
+**`ff_3.0/hbond.h5`** has the same 12 entries, all trained: 0-3 are -2.0147, -1.9586, -1.7821,
+-0.4226, and the window edges and sharpnesses are 1.60 deg / 3.8537 (turn1), 164.41 deg / 3.8200
+(turn2), -122.84 deg / 3.7995 (helix1) and 67.01 deg / 3.7341 (helix2). The turn branch is
+therefore no longer exactly the positive-phi region under ff3.0. It has no `class_restype`.
 
 **Residue-class offsets.** A file may carry `parameter (12 + 3n,)` and a root dataset
 `class_restype (n,)` S3 naming n residue types; entries `12+3(c-1) .. 12+3(c-1)+2` are offsets
@@ -371,7 +374,7 @@ Plain-text, one float per line. Four values defining the backbone-environment
 sigmoid coupling:
 
 ```
-line 1: scale        (energy scale factor; ff_2.1 -0.3014, ff_3.0 -0.3300)
+line 1: scale        (energy scale factor; ff_2.1 -0.3014, ff_3.0 -0.2865)
 line 2: center       (zero-crossing of sigmoid; 2.0)
 line 3: sharpness    (sigmoid width; 0.5)
 line 4: hbond_weight (H-bond contribution weight; 2.0)
@@ -383,7 +386,7 @@ FF2 backbone desolvation term. For each backbone NH/CO site it sums the side-cha
 it, weighted by the covering residue's type, plus `hbond_weight` times its H-bond coverage, and
 adds `scale * compact_sigmoid(sum - center, sharpness)`. The node holds **20 weights, one per residue
 type**: `environment.h5`'s `weights` (2.3), which ff_2.1 and ff_3.0 share across every coupling
-type (ff_3.0's 20 rows agree to 4e-6), so the writer stores the first row and refuses a library
+type (ff_3.0's 20 rows agree to 5e-7), so the writer stores the first row and refuses a library
 whose rows differ by more than 1e-4. Configs
 written before 2026-10-19 hold all 400 entries and are read by their first row, bitwise as before.
 With `scale` negative (ff_2.1 -0.30) and `compact_sigmoid` equal to 1 at low burial, the term rewards **solvent-exposed** backbone NH/CO and is zero when they are buried: it stabilises the unfolded state. Measured on ubiquitin, -16.8 native against -43.8 expanded.
@@ -524,20 +527,13 @@ no difference, because NaN comparisons are False.
 | file | what it is |
 |---|---|
 | `parameters/common/rama.dat` | ff2.1, as published. Shared, because ff2.1 never trained it |
-| `parameters/ff_3.0/rama.dat` | ff3.0's library, trained with the rest of ff3.0 (ff30_gdepth_dt009, 4): `common/rama.dat` with the **37 central-glycine coil maps (`GLY\|left\|X`, `GLY\|right\|X`) shifted by one trained depth pair**, alpha_R -0.1068 and alpha_L +0.5169 (findings 1.26-1.27). The sheet group, every `dimer_weight`, every other map and the pooled `GLY\|ALL` entry are NDRD's |
-| `parameters/common/rama31.dat` | The fixed library of the `ff30_bio` training (round 4), not ff3.0's: ff2.1's with the **central-glycine row, coil and sheet, fitted in Upside to BioEmu's plain-MD octapeptides** (amber ff99sb-ildn, 300 K; Zenodo 15641199): iterative Boltzmann inversion at T_up = 1 (the library convention, below) with ff2.1's other terms, on glycines at residues 2-5; pooled `GLY\|X` fitted on X-G-Y (249 glycines), `GLY\|left\|GLY` on G-G-Y (27), `GLY\|right\|GLY` on X-G-G (25), `GLY\|right\|PRO` on X-G-P (10). Fitted where the all-atom data have >= 10 frames per cell; elsewhere NDRD's own coil top with its barrier height above alpha_R kept (Upside never designed the transition region, findings 1.19). Glycine's coil and sheet entries are the same map. Each entry is stored with `rama_map_pot_ref` subtracted. In Upside on the octapeptides it reproduces BioEmu's X-G-Y glycine within 0.01 per basin (ln(aR/aL) -0.55 vs -0.535). Built 2026-10-05 (IBI pass-6 map; scripts and data in `/project/trsosnic/yinhan/checks/gly_bioemu_map/`); root attribute `glycine_row` records its origin. The previous content (AWH capped dipeptides, round 3's library, 2026-10-01) is in git history |
-
-`rama31.dat` differs from `common/rama.dat` only in the central-GLY row of the coil and sheet
-groups. **Its GLY entries assume the reference correction**: every config path applies
-`--reference-state-rama` (ConDiv, the benchmark, the MARTINI hybrid, the examples), and a config
-built without it would give glycine the measured surface minus that correction. The same GLY entry
-in coil and sheet makes the coil/sheet mixture leave glycine unchanged; the left/right mixture is
-unchanged, so a glycine between a glycine and another residue reads a mixture of two entries.
+| `parameters/ff_3.0/rama.dat` | ff3.0's library, trained with the rest of ff3.0 (4; `ff30.md`): `common/rama.dat` with the **basin depths of every coil map trained under one graded prior**, glycine's as every residue's (840 of the 924 coil entries differ). The sheet group and every `dimer_weight` are NDRD's. Before 2026-12-19 this path held pre30's library (`common/rama.dat` with the 37 central-glycine coil maps shifted by one trained depth pair, alpha_R -0.1068 and alpha_L +0.5169; findings 1.26-1.27), now in git history |
+| `parameters/common/rama31.dat` | Deleted 2026-12-19 with the other pre-3.0 files: the fixed library of the retired `ff30_bio` design (ff2.1's with the central-glycine row fitted in Upside to BioEmu's plain-MD octapeptides, 2026-10-05; findings 1.19). In git history |
 
 **A force field's library belongs in its own directory.** A release copies the run's library
-into `parameters/<ff>/rama.dat`; `ConDiv.py extract` copies it unchanged, and ff3.0's glycine depth pair was
-trained by that run's own `trainer/rama_basin.py` (findings 1.27; not in the repo). A config on ff_3.0 takes
-`ff_3.0/rama.dat`; `common/rama.dat` would give it ff2.1's glycine maps.
+into `parameters/<ff>/rama.dat`; `ConDiv.py extract` copies it unchanged, and ff3.0's depths were trained by
+the run's copy of `training/rama_basin.py` (`ff30.md`). A config on ff_3.0 takes `ff_3.0/rama.dat`;
+`common/rama.dat` would give it ff2.1's maps.
 
 ### 2.8a How a library map becomes the `rama_pot` the engine reads
 
@@ -646,26 +642,25 @@ Force-field files (read-only, never modified at runtime):
   parameters/ff_2.1/
     martini.h5     -> MARTINI non-bonded spline tables
   parameters/ff_3.0/
-    sidechain.h5   -> trained pair, coverage and hydrophobe interaction tables; the rest ff_2.1's
+    sidechain.h5   -> trained pair, coverage and hydrophobe interaction tables; hydrophobe placement
+                      and rotamer centers ff_2.1's (they differ only by float rounding, at most 9e-16)
     environment.h5 -> trained sigmoid burial scale/center/sharpness and weights (type 1)
-    hbond.h5       -> trained H-bond energies and bias (entries 0-3); entries 4-11 as ff_2.1;
-                      12 entries, no class_restype
+    hbond.h5       -> all 12 entries trained (energies, bias, window edges); no class_restype
     sheet          -> trained per-type sheet mixing energies
     bb_env.dat     -> trained backbone-term scale; center/sharpness/hbond weight as ff_2.1
-    rama.dat       -> common/rama.dat with glycine's coil maps shifted by the trained depth pair
-                      (2.8); use this, not common/rama.dat
+    rama.dat       -> common/rama.dat with every coil map's basin depths trained (2.8); use this,
+                      not common/rama.dat
 ```
 
-**`parameters/ff_3.0` is the release of ff30_gdepth_dt009** (step 75, `epoch_03_minibatch_18`;
-converged at its 2026-10-09 gate, findings 1.26), trained from ff2.1 with ff2.1's own FF2
-dual-target workflow (`training/ConDiv.py`; the glycine depth pair by the run's `trainer/rama_basin.py`) and
-md5-identical to `$P/parameters/ff_3.0_gdepth`. Its `hbond.h5` has ff2.1's 12 entries, no glycine offsets.
-The two earlier versions, trained with a port of FF1's trainer, are in git history (findings 9t-9v). Build
-configs from all six files with the default
+**`parameters/ff_3.0` is ff3.0, the release** (since 2026-12-19): the six files of the ff3.0 training's epoch-03
+averaged force field (tag `f34_03`), copied from the cluster's `upside3_validation/parameters/ff_3.4_03` and
+md5-checked (`rama.dat` `4058b86c`). It was trained from ff2.1 with ff2.1's own FF2 dual-target workflow
+(`training/ConDiv.py`, the depths by `training/rama_basin.py`) on the Upside 3 engine (`ff30.md`). Before 12-19 the
+directory held pre30 (`ff30_gdepth_dt009`, md5-identical to `$P/parameters/ff_3.0_gdepth`) and `parameters/ff_3.1`
+held pre31 (deleted 12-19); both are in git history. Build configs from all six files with the default
 `--environment-potential-type=1`, and take `membrane.h5` and `martini.h5` from `ff_2.1`. The
 examples take their parameter files as arguments, so a protein-only run on ff3.0 passes them explicitly; the hybrid
-preparation hard-codes ff_2.1's files and `common/rama.dat` (`martini_prepare_system.py`, `martini_prepare_system_lib.py`),
-so it cannot build an ff3.0 hybrid yet.
+preparation takes it by `--force-field ff_3.0` (`example/16.MARTINI/readme.md`).
 
 ---
 
@@ -704,14 +699,9 @@ with `@pbc=1` and `@box_len=2*pi` so the periodic spring wraps correctly.
 `write_rama_map_pot`. There is no symmetrization step in that function and none should be added.
 Mirror symmetry is exact only for a glycine in an achiral environment; a glycine flanked by
 L-amino acids sits in a chiral one. ff3.0's library (`parameters/ff_3.0/rama.dat`, 2.8) is NDRD's
-with one trained depth pair added to glycine's coil maps. `parameters/common/rama31.dat` (2.8) holds
-glycine entries fitted in Upside to unselected all-atom peptides (BioEmu plain MD), fixed and never
-trained: the pooled `GLY|X` and, each on its own context, `GLY|left|GLY` (G-G-Y), `GLY|right|GLY`
-(X-G-G) and `GLY|right|PRO` (X-G-P). The two `GLY|GLY` entries carry an L neighbour on the other
-side, so they are not mirror-symmetric; the data say so (findings 1.19). Glycine's coil and sheet
-entries are the same map, so the coil/sheet mixture leaves glycine unchanged. In both libraries
-every non-glycine map is the NDRD map unchanged, and the config writer stays ignorant of all of
-it. See `GLY_sym.md` (the earlier AWH build) and `training/README.md`.
+with every coil map's basin depths trained under one prior law, glycine's as every residue's.
+The retired glycine designs (pre30: the AWH map of `GLY_sym.md`, the BioEmu-fitted `rama31.dat`, deleted 12-19) are
+in git history; the config writer stays ignorant of all of them.
 
 **Spline tables must reproduce the analytic potential exactly**: verify the
 tables against the analytic form (dry-MARTINI: reaction-field Coulomb with
@@ -739,3 +729,14 @@ tuned to give ~1% box changes per trial.
 **NP dt during unfolding**: the NP (protein unfolding) timestep must remain at
 0.001 regardless of MARTINI LJ stability. Unfolding drives backbone bonds to
 large-amplitude oscillations that require a short dt for numerical accuracy.
+
+---
+
+## Retired trainings (renamed 2026-12-19)
+
+| name | called before 2026-12-19 | what it was |
+|---|---|---|
+| pre30 | ff3.0 (`ff30_gdepth_dt009`, `ff_3.0_gdepth`; `parameters/ff_3.0` from 10-09 to 12-19) | ff2.1 with glycine's Ramachandran map repaired |
+| pre31 | ff3.1 (`parameters/ff_3.1`, deleted 12-19) | ff2.1 with trained basin depths of every map |
+
+Full detail before this cleanup is in git history (last commit before 2026-12-19).

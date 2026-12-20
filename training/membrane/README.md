@@ -55,8 +55,8 @@ It removes, and prints, any residue that would be a chain segment of its own; in
 
 ```bash
 bash training/membrane/build_run.sh RUN_DIR CORE_FF_DIR parameters/ff_2.1/membrane.h5 UPSIDE_INPUT_DIR training/membrane/pdb_list
-# then in RUN_DIR: slurm.args, a link to the cluster's flags (beagle3, submitted from midway3:
-# ln -s /project/trsosnic/yinhan/slurm/beagle3.args slurm.args; midway2: .../slurm/midway2.args); env.sh is the tree's
+# then in RUN_DIR: slurm.args, the cluster's flags (midway2: ln -s /project/trsosnic/yinhan/slurm/midway2.args
+# slurm.args; caslake, submitted from midway3: a file holding --partition=caslake --account=pi-trsosnic); env.sh is the tree's
 # training/env.sh, which on the cluster trees loads the modules and the portable runtime
 sbatch $(cat RUN_DIR/slurm.args) RUN_DIR/train_chain.sbatch RUN_DIR <target_steps>
 ```
@@ -67,7 +67,8 @@ tables its visits ran on. Peng's runs took 14 steps (CD-channel2, whose step 14 
 
 ## Validation
 
-The retrained force field (f34_03 core, retrained tables) is judged against Peng's (ff2.1 core, ff2.1's tables): it
+The retrained force field (ff3.0's core, retrained tables; ff3.0 is tag `f34_03`, cluster `parameters/ff_3.4_03`,
+called ff3.4 before 2026-12-19) is judged against Peng's (ff2.1 core, ff2.1's tables): it
 need not beat it and must not be worse. `validate.py`'s docstring gives the protocol, the observables and the rule.
 
 `val_list` is Peng's earlier 60-protein training list (`Train/pdb_list`) and glpG (2XOV), from current OPM files

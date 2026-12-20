@@ -1,35 +1,31 @@
 # Remote jobs on midway2/midway3: status and handbook
 
-**Snapshot 2026-12-17 14:56 CST** (Mac Studio; status pass at the user's word, "check remote job status"; midway2
-socket on login1 and midway3 socket both live, no cron, no watch). Every job of ours that ended 22:00 12-16 to 14:56
-12-17 COMPLETED (sacct `-D`), except one NODE_FAIL that Slurm requeued (`tg_g30_s10_prep`, tg row) and the broadwl
-membrane jobs cancelled pending at 08:21 when the line moved to beagle3; each campaign's `submit.sh plan` lists 0
-broken chains, and no log written since 22:00 12-16 has an error line. Live on midway2 broadwl (§1 table), all
-running unless noted: Peng's temperature calibration (`tcal`, 4 of 26 melts live), L2 (`l2`, chunk 10), the 44-domain
-de novo arms (`d44`, 74 of 88 COMPLETE) and the TM4 glycine-map test (`tg`, 29 of 48 preparations complete, 17
-pending; closed 19:31 12-17, tg row). On beagle3: the membrane training chain `memb-condiv` (step 0 read healthy) and the validation's reference
-arm `memb-val peng` (28 of 54). `memb-regress-s` COMPLETED and its cross-platform compare passed (§1 note). Previous
-snapshot 22:05 12-16 (membrane rows 10:40 12-17).
-
-**The queue moved again overnight**: the tcal and l2 chunks pending since 18:12-18:51 12-16 started 08:52-11:22 12-17,
-and at 14:56 23 d44/tcal/l2 jobs and 4 tg preparations run. The scheduler gives the 17 pending tg preparations start
-estimates from 17:53 12-17 to 10:30 12-18. Balance 28,421 SU at 14:59 12-17 (35,121 at 22:12
-12-16) of the 1,200,000 SU research allocation for period 2026-2027, granted 10:30 10-01. A tg preparation costs
-about 200 SU (7.1 h on 28 cores), so the 19 not yet complete need about 3,800; tcal and l2 have 1-4 chunks an arm left
-and d44 1-2 (rows); beagle3 uses no SUs. `/project` fileset 552 G and 495,666 inodes free (14:59 12-17). Jobs run from
-`/home/yinhanw` (`hw-*`, `cas-*`, `smoke-*`) belong to another project.
+**Snapshot 2026-12-18 17:34 CST** (Mac Studio; status pass at the user's word, "check if the remote jobs are
+completed"; both sockets live, no cron, no watch). Every job of ours that ended 14:56 12-17 to 17:34 12-18 COMPLETED
+(sacct `-D`), except the 17 tg jobs the user cancelled at 19:31 12-17 and the beagle3 membrane chain cancelled at
+10:31 12-18 (complaint, findings 10.91); `submit.sh plan` lists 0 broken chains in tcal and l2, and no tcal or l2 log
+written since 15:00 12-17 has an error line. Finished: d44 (88 of 88, read; plan.md Phase 53 step 6), the tg test
+(closed by the user; plan.md Phase 43 step 4), tcal 25 of 26, l2's coil ff2.1 arm. Live: one tcal melt and three l2
+arms on midway2 broadwl, the membrane chain `memb-condiv` on midway3 caslake (step 12 of 17). Nothing of ours runs on
+beagle3. Balance 24,543 SU at 17:35 12-18 (24,966 at 10:28) of the 1,200,000 SU research allocation for period
+2026-2027; what is left to run needs about 1,200 SU on broadwl (tcal 1 more chunk, l2 6 more) and about 2,200 on caslake
+(5 training steps at about 330, then the validation arm's about 600). Previous snapshot 14:56 12-17. `/project` fileset 552 G and
+495,666 inodes free (14:59 12-17). Jobs run from `/home/yinhanw` (`hw-*`, `cas-*`, `smoke-*`) belong to another
+project.
 
 Paths: `$P` = `/project/trsosnic/yinhan/upside2-md-mdw2` (the Upside 2 ConDiv tree); `checks/`, `ff3_selection/`,
 `popepopg_REMD_mdw2/` and the Upside 3 trees (§1b) under `/project/trsosnic/yinhan/`; `ff3_benchmark/` under
 `/beagle3/trsosnic/yinhan/`; `upside3_validation/` on both (the 10-22 validation's `peng`, `peng_seeds`, `glpg` on
 `/beagle3`; `peng_sc`, `peng_core` on `/project`). CPU work runs on midway2 broadwl unless the user names midway3
-caslake or beagle3 (the membrane line, 12-17); midway3's login node may move or read files on `/project` and `/beagle3`. Since 10-07 midway2-login2's
+caslake (the membrane line, 12-18); never beagle3, whose nodes are GPU nodes (findings 10.91); midway3's login node may move or read files on `/project` and `/beagle3`. Since 10-07 midway2-login2's
 `/project` can hang: route `/project` work through login1 (§8). §1 is live job state; §0, §1b, §2 and §5-§8 are the
 handbook.
 
 **Do not forget:**
-- `f34_03` fails the h test by the rule; its long-visit diagnostic is level post hoc. "It decides nothing under the
-  rule; the user decides" (plan.md Phase 53; §1 Line 2). The release is the user's.
+- h is out of `f34_03`'s rule (user 12-19: our own test, not Jumper's or Peng's). The rule's unfolded-state test is
+  now Peng's residual H-bond ratio at Tm, read by `tcal_fit.py` from the tcal melts and fixed in `tcal/README.md`
+  before any of their H-bonds were read (plan.md Phases 53-54; §1 Line 2). The user adopted `f34_03` on 12-04; it is
+  ff3.0 since 12-19.
 - Peng chains draw a fresh seed per chunk only since 00:35 12-09 (`peng_sc/bench_run.py`) and 01:18 12-09
   (`peng_core/bench_run.py`, `denovo/denovo_run.py`; backups `.bak_preseed_20261209`); native arms and every earlier
   chunk ran `--seed 1`, replaying the first chunk's noise (findings 10.86, plan.md Known Errors). Say so beside any
@@ -37,8 +33,47 @@ handbook.
 - STOP files: every base glpG variant directory `popepopg_REMD_mdw2/glpG-RKRK-*/`, and `polygly/prod/` ("Finished runs").
 - `/beagle3/trsosnic/yinhan/upside2-md/source.sh` still puts the deleted anaconda on `PATH` ("Disk").
 - Boltz's `cache/mols` and `.venv` are tarred: restore both before any Boltz E1 rerun ("Disk").
-- `upside3-train-memb` and `upside3-train-memb-smooth` are the membrane trees (12-16). Both link `parameters` to `upside3-train-core` and, from 12-17, `pyrt` and `.venv` to `upside3-train-gpu`'s portable runtime, so their `env.sh` works on midway2, midway3 and beagle3: never rebuild, relocate or delete those from any of these trees. The membrane line runs on beagle3 at the user's word (12-17: "Use beagle3 CPU, but avoid their harddisk"): submit from midway3 with `slurm/beagle3.args`; every file stays on `/project` (`/beagle3` has a group cap of 1.39 M files). `upside3-train-memb` has the voxel-score engine Peng trained on (rebuilt 18:48 12-16); `validation/` there holds the membrane validation (memb-val), whose reference arm runs on that engine, so the tree is not rebuilt while it runs. `upside3-train-memb-smooth` has the fixed-score engine (plan.md Phase 56 step 5; built 21:47 12-16); the training runs there (memb-condiv, from 10:33 12-17), and the tree is frozen.
+- `upside3-train-memb` and `upside3-train-memb-smooth` are the membrane trees (12-16). Both link `parameters` to `upside3-train-core` and, from 12-17, `pyrt` and `.venv` to `upside3-train-gpu`'s portable runtime, so their `env.sh` works on midway2 and midway3: never rebuild, relocate or delete those from any of these trees. The membrane line runs on midway3 caslake (user 12-18, after a complaint about its CPU-only jobs on beagle3's GPU nodes; no CPU-only job goes to beagle3, findings 10.91): submit from midway3 with each run directory's `slurm.args`; every file stays on `/project`. `upside3-train-memb` has the voxel-score engine Peng trained on (rebuilt 18:48 12-16); `validation/` there holds the membrane validation (memb-val), whose reference arm ran on that engine (finished 12-18); the new arm runs on the fixed-score tree's model, and this tree is not rebuilt before the compare. `upside3-train-memb-smooth` has the fixed-score engine (plan.md Phase 56 step 5; built 21:47 12-16); the training runs there (memb-condiv, from 10:33 12-17), and the tree is frozen.
 - No watch runs. The condiv-f34 row's former hourly pass `scratchpad/f34_pass.sh` is not on the Mac Studio.
+
+---
+
+## Retired trainings (renamed 2026-12-19)
+
+ff3.0 (tag `f34_03`, cluster `parameters/ff_3.4_03`; called ff3.4 before 2026-12-19) is the released force field, a
+checkpoint of the training in `upside3-train-core/training/ff34` (row condiv-f34, Line 2). Cluster paths, tags, run,
+job and Slurm names keep their spelling (`ff_3.4_03`, `f34_*`, `ff34`, `tcal_f3403_*`, `glpg_ff34_*`). The trainings
+before it were renamed:
+
+| name | called before 2026-12-19 | what it was |
+|---|---|---|
+| pre30 | ff3.0 (ff30_gdepth_dt009, `ff_3.0_gdepth`, the FF1-form `ff_3.0_trained`; `parameters/ff_3.0` before 12-19) | ff2.1 with glycine's Ramachandran map repaired (Sept-Oct 2026) |
+| pre31 | ff3.1, ff3.1.1, ff3.2.1 (`ff_3.1_depth_data`, the merge of 10-26, the fixed-target `ff31_nativefix` of 10-31) | trained basin depths of every map |
+| pre32 | ff3.2 (`ff32_pcd57`, `ff_3.2_p57_09`) | every term trained |
+| pre33 | ff3.3 (`ff33_ramp57`, checkpoint `r33_19`; later `ff3x_u3p`, checkpoints `up_*`) | the DSE-ramp continuation of pre32, later the tight-prior Upside 3 run |
+| pre3x | ff3x as a family | Upside 3 trainings before ff3.0: `ff3x_u3`, `ff3x_u3r` and `ff3x_u3p` on the engine before the singularity fix, and `ff3x_u3c`, prepared on the fixed engine and cancelled at its gate (11-30), whose inputs and relaxation visit ff3.0 reused |
+
+Every `parameters/ff_3.0`, in the repo and in the nine cluster trees that have one (the five `$P` upside3 trees,
+`upside2-md-mdw2`, `/beagle3` `upside3`, `upside3_gpu`, `upside2-md`), holds ff3.0 since 12-19: md5-checked copies of
+`upside3_validation/parameters/ff_3.4_03` with a `SOURCE` line (user: "The ff3.0 should point to current deployed
+(ff3.4) from now on"; log `checks/purge_pre30_20261219/ff30_replace.log`).
+
+**Purge of the retired trainings (user 12-19: "we do not even need any of the pre 3.0 debug versions at all"; chose
+"Delete, keep paper-cited" and lifted the 10-22 HDX hold).** Job **50443843** `purge_pre30` (broadwl, COMPLETED
+19:53-19:59 12-19, no failures, nothing left): `checks/purge_pre30_20261219/{manifest.txt (807 paths, md5 eace0790), keep.txt, check.py, purge.sbatch,
+dryrun.txt}`, 82.1 GB and 107,805 inodes: every pre30-pre3x parameter set (`ff_3.1` everywhere, gdepth, `ff_3.2_*`,
+`ff_3.3_*` but `up_03`, `ff_bba_*`, `ff_sw_*`), `ff3_selection` params and runs of the retired tags, the pre30-pre3x
+check dirs, `ff3x_u3p` but its visit, the `ff_3.1_depth_data` glpG sets and the pre30 HDX set (`glpG-RKRK-*.ff_3.0_gdepth*`,
+`hdx_acc_flicker`, `hdx_ff30_*`, the gdepth part of `tm5_tm6_contacts`). Kept, cited by the ff3.0 paper:
+`upside3_validation/parameters/ff_3.3_up_03`, `ff3_selection/{params,runs}/{sw03_sc,sw03_rama}`, `runs/up_03`,
+`checks/{u3ref_20261123,swap_u3p_20261130,ff3x_u3c_20261130}`, `checks/ff3x_u3p_20261126` (less `test/`), the run dir
+`ff3x_u3c` (ff3.0's run hard-links its inputs). Kept for the GPU trainer's D4/R1 links: `ff3x_u3p`'s
+`relax_minibatch_00-07`, `upside_input`, `init_param` and its log. Readers repointed first (backups
+`*.bak_pre_purge_20261219`, log `repoint.log`): 13 sbatch files to `training/env.sh`; pre33's `arm_common.py` copied
+beside its readers in `ff34_20261130`, `u3ref_20261123`, `ff3x_u3p_20261126`, `ff3x_u3c_20261130`; the glpG template
+now `checks/ff34_20261130/glpg_run_template.py`. Left pointing at purged paths (results kept, not rerun):
+`u3ref_20261123/{read_t1.sbatch,submit_refs.sh}`, `submit_tm4_up.sh`, `submit_tm4_uc.sh`, `submit_ckpt_ur.sh`. Full
+detail before the cleanup is in git history (last commit before 2026-12-19).
 
 ---
 
@@ -50,7 +85,7 @@ Claude's memory does not travel between computers; what is needed is in this fil
 git) and on the cluster. If this computer's repo lacks the last session's uncommitted edits, read the handoff bundle's
 `records/` ("Where things are") and tell the user.
 1. **Read** the snapshot and §1 (each pass leaves its readouts there), then for the live lines plan.md Phases 53
-   (with `ff34_fullval_todo.md` "Resume here"), 54, 55, 42 step 9 and Known Errors; findings §10 (cluster rules).
+   (with `ff30_fullval_todo.md` "Resume here"), 54, 55, 42 step 9 and Known Errors; findings §10 (cluster rules).
 2. **Connect** to midway2 (§0; CLAUDE.md "Cluster SSH"); midway3 only to move files or for GPU jobs. Check each socket
    first. If `scratchpad/mdw2_master.exp`, `mdw3_master.exp` and `~/.bin/ssh_mdw3` exist on this computer, run the
    expect script once (one Duo push each); otherwise ask the user to open the masters. The expect scripts carry the
@@ -67,7 +102,7 @@ git) and on the cluster. If this computer's repo lacks the last session's uncomm
 6. **Take the jobs:** start the watch ("The watch") if the user asks for monitoring (since 12-04 the lines run without
    one and are checked by hand when asked), then rewrite `WATCH_STATUS.md` with this computer as owner.
 7. **Open questions for the user.** Nothing blocks the running jobs. Not to be done without the user's word:
-   - `f34_03`'s h result and the ff3.4 release (Line 2).
+   - The ff3.0 release verdict, once tcal's residual H-bond ratio is read (Line 2).
    - The GPU trainer: no replication now, it waits for a production need (user 12-02; plan.md Phase 48 item 13).
    - Deletions: the large directories ("Disk"), the side-chain benchmark's run files (Line 1), and the 1b list.
    - The force field for the Upside 3 hybrid HDX (findings 3.15), and the DDM micelle route (plan.md Phase 31).
@@ -75,12 +110,12 @@ git) and on the cluster. If this computer's repo lacks the last session's uncomm
    - The deferred HDX post-processing fixes (plan.md Known Errors; findings 5.5).
    - The BP validation deck for Tobin (§0c), unsent.
    - Upside 3 training terms (`upside3.md` 8.2; plan.md Phase 23 item 5): H1 done (findings 5.7); H2-H5 and the
-     baselines of 8.3-8.4 run later (user 10-28: "record the plannings. We will run it later"). H2 was to read ff3.2's
-     ubiquitin Peng arms; every ff3.2 Peng arm has since been deleted (11-08, 11-30; "Disk").
+     baselines of 8.3-8.4 run later (user 10-28: "record the plannings. We will run it later"). H2 was to read pre32's
+     ubiquitin Peng arms; every pre32 Peng arm has since been deleted (11-08, 11-30; "Disk").
 
 ### Handoff: two computers, one owner (2026-10-26)
 
-**Owner now: none on record.** The last watches were the ff3.4 cluster job `watch-f34` (ended as planned 12:13
+**Owner now: none on record.** The last watches were the ff3.0 training's cluster job `watch-f34` (ended as planned 12:13
 12-04), the Mac Studio's cron `adcce952` (from 12:35 12-03) and a 30-min watcher of a 12-06 Mac session
 (`ff34_watch.sh`, session-only, user 12-06 "keep connected to midway2 and monitor it"); the passes of 12-08 to 12-13
 were status passes at the user's word with no cron.
@@ -109,7 +144,7 @@ through the user's commits, so `WATCH_STATUS.md` is the current word.
 ### Where things are
 
 **What travels with git.** Tracked: `plan.md`, this file, `findings.md`, `progress.md`, `training/`, `src/`, `py/`,
-`up.md`, `parameters/common/rama31.dat`. Not in git (`.gitignore` has `*scratchpad*`): the `scratchpad/` tools,
+`up.md`. Not in git (`.gitignore` has `*scratchpad*`): the `scratchpad/` tools,
 `mdw2_master.exp` and `mdw3_master.exp` among them. Copies on the cluster:
 - `/project/trsosnic/yinhan/checks/handoff_20261026/` (`README.txt`), the handoff bundle: `records/` (this file, plan.md,
   findings.md, progress.md, diffusion_dynamics.md; last recorded sync 14:22 11-18, older copies as
@@ -117,8 +152,9 @@ through the user's commits, so `WATCH_STATUS.md` is the current word.
   git-ignored readout tools (`scratchpad/`, with `boltz_hdx/addon/` and `hdx_term_20261028/`) and Claude's memory
   directories. The GPU line's bundle is `checks/handoff_gpu_20261031/`.
 - `/project/trsosnic/yinhan/ff3_selection/`: the panel tools (`panel.py`, `panel.sbatch`, `submit_new.sh`, `slurm.args`).
-- Under `checks/`: `r4_epochs/` (extracted checkpoints; `tm4_local/` holds `WATCH_STATUS.md` and the retired local TM4
-  test), `hbg_deploy_20261002` (the worked binary deploy), `sc_table_20261010` (the side-chain/lipid table's
+- Under `checks/`: `r4_epochs/tm4_local/WATCH_STATUS.md` (the rest of `r4_epochs`, pre30's checkpoints and local TM4
+  test, purged 12-19), `hbg_deploy_20261002` (the worked binary deploy; since the 12-19 purge only `deploy_hbg.sh` and
+  `finish_hbg.sh`), `sc_table_20261010` (the side-chain/lipid table's
   deployment, findings 4.15; `$P/py/martini_build_tables.py` keeps the old sampling, so never rebuild martini.h5 in
   `$P`), `cov_fix_20261007`, `fz_init_20261007`, `dt009_init_20261006`, `r4val_20261005`, `broken_replica_20261006`,
   `gly_bioemu_map`, `ff31_deploy_20261009`, `tm1_hbmem_20261009`.
@@ -311,7 +347,7 @@ Partition`.
 `/beagle3/trsosnic/yinhan/upside2-md` is the one Upside 2 tree and binary both clusters use (CLAUDE.md "Shared Upside
 Deployment"), deployed by rsync from `$P` (`src py obj parameters cmake example`, install scripts), without
 `training/`. Benchmark output goes to `/beagle3`. A release writes `parameters/<ff>` in both trees. The old
-`ff_3.0_trained` / `ff_3.0_trained_rf` directories are referenced by no live script (09-28).
+FF1-form pre30 directories `ff_3.0_trained` / `ff_3.0_trained_rf` are referenced by no live script (09-28).
 
 **Before deploying an Upside 3 engine (ledger A139 on) to either Upside 2 tree** (10-22; the cluster trees run
 pre-audit binaries and their live hybrid files are written for them):
@@ -358,14 +394,14 @@ nowhere else; it was left for the user, and the 12-03 inventory no longer finds 
 old_belief, dev)` without an absolute value. Beliefs are rescaled so the dominant rotamer stays at 1, so an update that
 only sharpens gives dev = 0 and the solver stops as converged. It dates from the original rotamer commit; ff2.1 and
 ff30_basin were trained with it. **The fix**, `fabsf(...)` on line 279: `master` `288d1fec` (09-26), `martini-dev` by
-PR #48 (`11044069`); both cluster trees installed by the ff3.0 gate 09-30 02:24:59 (`BPFIX_INSTALLED`, old binaries
+PR #48 (`11044069`); both cluster trees installed by the pre30 gate 09-30 02:24:59 (`BPFIX_INSTALLED`, old binaries
 `obj/*.bak_pre_bpfix_20260930-022459`).
 
 **Static frames** (local, 10-02): 8 ConDiv proteins, ff2.1, 91 frames each, buggy and fixed library at tol 1e-3
 against the fixed at 1e-6. The bug cuts the solve short in 338 of 728 frames
 (46%), mostly by 2 iterations; |E - E_ref| median 7.5e-4 E_up (fixed 4.3e-4), max 0.157 (0.2 kT at T 0.80); RMS force
 error / RMS force median 8.3e-5. ConDiv's contrastive rotamer gradient: bug - fix 1.05e-3 of its norm, 68x below the
-sampling noise. Scope: ff2.1's parameters, rotamer pair group only. Conclusion given to the user: ff2.1 and ff3.0 do
+sampling noise. Scope: ff2.1's parameters, rotamer pair group only. Conclusion given to the user: ff2.1 and pre30 do
 not need retraining.
 
 **Simulation validation for Tobin** (16 arms, 09-29; not yet reported to Tobin, the user's call): ff_2.1, native start,
@@ -426,7 +462,7 @@ shows reason "None").
 
 ## 1. Current jobs
 
-Snapshot **2026-12-17 14:56 CST** (header). The 14:56 pass: `memb-regress-s` 50429452 COMPLETED 11:36 12-17 (4:17).
+Snapshot **2026-12-18 17:34 CST** (header; this pass's readouts are in the rows). The 14:56 12-17 pass: `memb-regress-s` 50429452 COMPLETED 11:36 12-17 (4:17).
 Its tree compare reads as the beagle3 gate's, 38 of 3,903 arrays differing, every one in `1rkl_channel` or the
 `1rkl_surface` surface output. Its cross-platform compare (this pass; `regress.py compare` of each tree's midway2
 record against its `beagle3/` record, then `xplat_rel.py` there for relative sizes): 308 arrays differ in each tree,
@@ -458,13 +494,14 @@ line notes below. Every row runs on midway2 broadwl with the law (§0d) on the t
 
 | JobID / where | what | state | next action |
 |---|---|---|---|
-| **tcal**: 50397757-50397782 `tcal_{f3403,ff21}_<design>`, submitted 20:42 12-10 by `upside3_validation/tcal/submit.sh apply` (ids in its `submitted.log`); runner `tcal_run.py` `06a34f75` at `--log-level detailed` (basic writes no `/output/hbond`) | Peng's temperature calibration of `f34_03` and ff2.1 (plan.md Phase 54; user 12-10 "do it for our ff3.4", "f34_03 + ff2.1", "Peng's FF2 lengths"; README, readout fixed before any result): 13 Rocklin designs x 2, 14-replica T-REMD on the FF2 ladder 0.800-0.995 for Table S3's FF2 time (4-12 M tu, 78.9 M a force field), 12 h chunks resubmitting under the same name, a fresh seed per chunk; runs `tcal/runs/<design>_<ff>`, logs `tcal/logs/<design>_<ff>_<id>.out` | 14:56 12-17: 22 of 26 COMPLETE; the 4 live chunks (50428047-50428049, 50428061) R since 09:12-09:52 12-17, ending at their 12 h wall 21:12-21:52 12-17; no error line, `submit.sh plan` 0 melts. Done of target at these chunks' start (M tu): HHH_rd3_0008 ff2.1 9.99 / 12 and f34_03 9.60 / 12; EHEE_rd1_0284 ff2.1 8.98 / 11.07 and f34_03 8.14 / 11.07. A chunk advances 0.68-0.84 M tu (18.0-22.2 tu/s), so after these chunks 1-3 more chunks a melt: HHH_rd3_0008 ff2.1 about 12-18 morning, EHEE_rd1_0284 f34_03 last, about 12-19 at an hour's wait a chunk | at each check, a broken chain (neither COMPLETE nor in squeue): `bash submit.sh plan`, then `apply`. When all 26 are COMPLETE: `tcal_fit.py` on a compute node (extracts with `py/get_info_from_upside_traj.py`, fits, writes `tcal_result.txt`); read by the README; record in plan.md Phase 54 step 6, `upside3.md` 6, findings 11b |
-| **l2**: tenth chunks 50428046, 50428177, 50428314, 50428321 `l2_{ff21,f3403}_2RN2_{coil,native}`, each queued by its predecessor from the first chunks 50406359-50406362 (submitted 13:04 12-12 by `upside3_validation/l2/submit.sh apply`, ids in its `submitted.log`) | L2, the native against compact misfolds in free energy (plan.md Phase 55; upside3.md 8.3.5; README in `upside3_validation/l2/`, read fixed before any result; user 12-12 "Can you run L2 now?", "f34_03 + ff2.1", "2 M tu"). RNase HI (2RN2, 155 residues) from coil and native under f34_03 and ff2.1: 16 replicas on 0.800-1.050, 2 M tu, 16 CPUs, 12 h chunks that requeue themselves (`l2_run.py` `90eb7c13`). The homeodomain is read from Phase 53's finished Peng arms through extraction jobs `l2x_*` (`l2_extract.py` `65e27f1f`, 8 CPUs, 3 h) into `extract/`. Logs `l2/logs/`, runs `l2/runs/` | 14:56 12-17: chunk 10 R since 08:52-11:22 12-17 (coil ff2.1 08:52, both natives 10:52, coil f34_03 11:22), ending 20:52-23:22 12-17; no error line, `submit.sh plan` 0 arms. Done at chunk 10's start (of 2 M tu): coil ff2.1 1.59 M, native ff2.1 1.50 M, coil f34_03 1.31 M, native f34_03 1.18 M; chunk 9 advanced 157, 170, 147 and 136 k tu (3.6-4.5 tu/s). At an hour's wait a chunk: coil ff2.1 about 12-18 morning, native ff2.1 about 12-18 midday, coil f34_03 about 12-19 morning, native f34_03 last (6.1 chunks), about 12-19 evening. First chunks' health (12-12): last 200 frames of all 64 replica files finite, KE/1.5kT 1.000-1.015, C-N 1/50/99th percentile 1.01/1.33/1.65 A; ff2.1 unfolds above about T 0.91 in both arms, f34_03 stays compact to 1.02. Extractions 50406369-50406372 COMPLETED 13:54-14:01 (50406365-50406368 cancelled pending: `--export` split the excluded-residue list); homeodomain read `l2/l2_homeodomain.txt` | at each check, an arm neither COMPLETE nor in squeue: `bash submit.sh apply`. At each arm's COMPLETE, its extraction (README "Operate", `EXCL=` empty), then `l2_mbar.py` on the Mac |
-| **d44**: 50422591-50422678 `d44_{f3403,ff21}_<domain>`, submitted 21:27 12-15 by `checks/ff34_fullval_20261204/denovo44/submit.sh apply` (ids in its `submitted.log`); runner `denovo_run.py` (md5s in `md5.txt`) | De novo on the 44-domain panel beside f34_03's full validation (plan.md Phase 53 step 6; user 12-15 "We probably need de novo for it", "All 44, 1 M tu"; README there, read fixed before any result): the de novo mdCATH design (`denovo/`) on all 44 Charron domains (50-76 residues) x f34_03 and ff2.1, 14-replica REMD on 0.800-1.000, 1 M tu (half of `denovo/`'s, for the allocation), 14 CPUs, 12 h chunks that requeue themselves with a fresh seed, scoring on COMPLETE into `score/<ff>/<domain>.json`. Runs `denovo44/runs/<domain>_<ff>`, logs `denovo44/logs/<domain>_<ff>_<id>.out` | 14:56 12-17: 74 of 88 COMPLETE, 73 scored (`score/ff_3.4_03` 37, `score/ff_2.1` 36); 2nttA02 f34_03 reached COMPLETE at 1 M tu and its job 50429322 is still R, writing the score. 14 live, all R: f34_03 1neqA00, 1z1vA00, 2f48A03, 4hwiB01, 4kdiD00, 4o96A01; ff2.1 1z1vA00, 2f48A03, 3a5zD02, 3ossC00, 3vseA01, 4hwiB01, 4kdiD00, 4o96A01. Every chunk exit 0, no error line, `submit.sh plan` 0 arms. The three NODE_FAIL requeues of 02:11 12-16 (1neqA00 and 1o82A00 f34_03 on midway2-0152, 1r3fA02 ff2.1 on 0156) resumed with whole frames, each restart's first frame equal to its last saved frame; their logs hold only the requeued run. A chunk advances about 0.55 M tu (median 14.6 tu/s); done about 12-18; about 95 GB | 19:55 12-17: all 88 COMPLETE and scored; the read was run by the ff3_paper session (`denovo44_f34_03.txt` md5 17c89402, DONE; health: all 88 finite, KE/1.5kT 1.002-1.008; f34_03 - ff2.1 mean TM -0.002 [-0.016, +0.012], p 0.89). Scores copied md5-equal to the deck's `figs/ff34/denovo44_scores/` and drawn on slides 20-21 (12-17); nothing left |
-| **tg**: 50426976-50427023 `tg_{ff21,g30,ff30}_s<1-16>_prep`, submitted 15:00 12-16 by the ff3_paper session through `checks/tm4_glytest_20261216/submit.sh` (ids in its `submitted.log`) | The TM4 glycine-map test for the ff3.0 paper (plan.md Phase 43 step 4b; design, arms and readout in Line 2 below): three arms of 16 seeds, the glpG preparation only, its release (stage 7.0) lengthened to 900 tu, 12 h wall. Dirs `/project/trsosnic/yinhan/upside3_validation/glpg_tg_<arm>_s<s>`, stage logs in `outputs/martini_glpG-RKRK-79HIS_hybrid/logs/` | 14:56 12-17: 29 of 48 complete (ff21 16 of 16, g30 13: s1-s9, s11-s14), each job exit 0 after 6:46-7:21 and its `glpG-RKRK-79HIS.prep.log` ending in "=== Workflow Complete ===". Health of all 29 (health only, the readout not yet run): solvation gate passed, bare belt sites at most 0.7% (environment) and 3.1% (acyl tail) against the 10% limit (the gate reads the release's first 20,000 steps by design); release KE/1.5kT 0.995-1.006; every release 12,640-13,531 s, the full 100,000 steps at about 135 ms a step. R: g30 s15, s16 (since 09:52), ff30 s1, s2 (since 14:43). g30 s10 (50427001) hit NODE_FAIL 05:56 12-17 on midway2-0156 in the release burn-in after 3.4 h; Slurm requeued it under the same id, PD; the workflow has no resume path, so the requeued run rebuilds the preparation from the PDB with the same seeds and overwrites the partial stage files (check its new run passes the gate). midway2-0156 also failed 1r3fA02 on 12-16 (d44 row): two node failures in 28 h, not added to the law (§0d; the user's decision). ff30 s3-s16 PD (estimates 17:53 12-17 to 08:30 12-18) | none: closed 19:31 12-17. The user cancelled the remaining 17 jobs (ff30 s1-16, s1-7 running and none complete; g30 s10 pending after its requeue) and the paper drops the TM4 claim. 31 complete (ff21 s1-16, g30 s1-9, s11-16); interim read of the 31 in `checks/tm4_glytest_20261216/interim_20261217/`. Partial dirs left in place |
-| **memb-val peng** 65356382 on beagle3 (array 1-54, 8 at a time, 4 cores a task, 10 h), submitted 08:21 12-17 from midway3 in `/project/trsosnic/yinhan/upside3-train-memb/validation/` (`validate.sbatch`; the broadwl array 50429340 cancelled pending) | The reference arm of the membrane validation (plan.md Phase 56 step 6): Peng's force field (ff2.1 core and `membrane.h5`, copied md5-equal into `models/peng`) on the 54 held-out proteins of `val_list`, 4 copies x 10,000 tu at T 0.80 each, on this tree's voxel-score engine (`b637b078`). Logs `memb-val_<id>_<task>.out` there; per protein `out/peng/<code>.metrics.npz` beside the 4 trajectories | 14:56 12-17: 28 of 54 COMPLETED (tasks 1-28), 28 `metrics.npz` written; walls 0:27-2:38, tasks 21-28 1:36-2:38. The hold of tasks 21-54 was released when `memb-condiv` started (tasks 21-28 started 11:58). Tasks 29-36 R, 37-54 PD (JobArrayTaskLimit) | Read: every task finished with its `metrics.npz`; the wall of the largest proteins (5hk1 650, 3wfd 591 residues) for the length of a model's arm; nothing else is read until the new model's arm exists. The tree must not be rebuilt while this runs |
-| **memb-condiv** 65367838 on beagle3 (15 tasks x 8 cores, 36 h links, each queueing its successor `afterany`; link 2 is 65375573), submitted 10:33 12-17 from midway3 | Peng's CD-channel3 on f34_03 with the fixed channel score, 17 steps (plan.md Phase 56 step 5; user 12-17): `/project/trsosnic/yinhan/upside3-train-memb-smooth/training/memb_channel_f34/`, built 10:32 12-17 by `training/membrane/build_run.sh` (trainer `a2b3c093`, `train_chain.sbatch` `d76639f4`; core `init_param` md5-equal to f34_03 as the sandbox's, start `membrane.h5` `a1d154d3` = ff2.1's; 45 proteins in 3 minibatches of 15, each holding proteins of 1,024-1,156 residues); `slurm.args` links `slurm/beagle3.args`. Log `memb-condiv_<id>.out` there; per step `run_output/epoch_EE_minibatch_MM/`; link starts in `.chain_starts` | 14:56 12-17: R since 11:57 12-17 on beagle3-0001, 0003-0004, 0008-0011; link 2 65375573 PD (Dependency). Step 0 (epoch 0 minibatch 0, 6,803 s) read healthy against the sandbox: KE/1.5kT 1.010-1.013, CN_max 1.93-2.06 A, restrained RMSD 1.00-1.64 A (median 1.11; 7czb the highest), free 3.39-7.68 A (median 4.07), slab fractions native 0.92-1.00 and free 0.94-0.99; step norms finite (cb 0.489, icb 0.379, hb 0.17, ihb 0.17), max |step| 0.02 each. Minibatch 1 running | each step: the same table and finite step norms. At 1.9 h a step the 17 steps end about 20:00 12-18, inside link 1's 36 h wall if the steps keep that pace. Then the new model's validation arm (Phase 56 step 6). The tree is frozen |
-| **condiv-f34** 50329068 (the ff3.4 training chain) and **watch-f34** 50350115: no job runs | ff3.4 = ff2.1 retrained on the tear-fixed engine (upside `20850f77`, libupside.so `fd876609`) with one weaker Rama depth law for every residue, 0.50 / 100 (`ff34.md`; plan.md Phase 52): run dir `/project/trsosnic/yinhan/upside3-train-core/training/ff34` (logs `condiv-f34_<id>.out`; each epoch's force field `run_output/epoch_EE_minibatch_07/averaged/`, staged `ff_3.4_EE`, tag `f34_EE`); the checkpoint tests' scripts and reads in `checks/ff34_20261130/` (the watch `watch_f34.sbatch`, `submit_ckpt_f34.sh EE`, `prune_f34_EE.sh`) | training done 08:57 12-03 ("target 80 reached", DSE 57 of 57 every step); every checkpoint test read by 20:55 12-04; the watch ended as planned 12:13 12-04. Its hourly pass from the Mac Studio, `scratchpad/f34_pass.sh` (session cron `adcce952`, from 12:35 12-03), is not on the Mac Studio (perhaps on the MacBook Pro); no cron runs | none on the cluster; results in Line 2 |
+| **purge_pre30** 50443843 (broadwl, `checks/purge_pre30_20261219/purge.sbatch`) | deleted the 807 manifest paths of the retired trainings ("Retired trainings" above) | **COMPLETED** 19:53-19:59 12-19, exit 0: check passed, rm failures 0, left 0 (`purge_50443843.out`); quota /project 3.313 -> 3.237 TB, 666,889 -> 561,699 inodes; /beagle3 4.232 -> 4.228 TB | none; the HDX tooling is in the repo (`example/04.HDX`, `py/*hdx*`, `example/00.AnalysisScripts/helpers/`) |
+| **trainset-fetch**, pid 29262 on midway2-login1 (a login-node process, not a Slurm job), started 02:43 12-19 | the structures of the expanded set, all 4,521 rows of `training/sets/expanded/protein_list.tsv` (user 12-19: "start downloading the complete training set"; plan.md Phase 45 step 5): each PDB entry as mmCIF and legacy PDB format, each AlphaFold entry's model v6, by `fetch_structures.sh` into `/project/trsosnic/yinhan/trainset_expanded/` (`pdb/`, `afdb/`; log `fetch.log`, failures `missing.txt`, then `MD5SUMS`) | 03:07 12-19: PDB done 03:03 (all 1,669 mmCIF; 1,652 in PDB format, RCSB has none for the other 17, the 404s in `missing.txt`); AlphaFold 220 of 2,852 at about 1.1 a second, no 429, so it ends near 03:45 | when `fetch.log` ends with its missing line: rerun the script for any 429 or network failure (it skips files present), then `check_structures.py protein_list.tsv .` in that directory (writes `check.tsv`); move this row to section 1b |
+| **tcal**: 50397757-50397782 `tcal_{f3403,ff21}_<design>` (submitted 20:42 12-10 by `upside3_validation/tcal/submit.sh apply`), all COMPLETE 07:03 12-19; **high-T rungs** 50441466-50441472 `tcal_f3403_<design>_hi` (14:01 12-19, `submit_hi.sh apply`); ids in `submitted.log`; runner `tcal_run.py` `8ec37ba9` (was `06a34f75`; adds the optional ladder argument) at `--log-level detailed` | Peng's temperature calibration of `f34_03` and ff2.1 (plan.md Phase 54; user 12-10 "do it for our ff3.4", "f34_03 + ff2.1", "Peng's FF2 lengths"; README, readout fixed before any result): 13 Rocklin designs x 2, 14-replica T-REMD on the FF2 ladder 0.800-0.995 for Table S3's FF2 time (4-12 M tu), 12 h chunks resubmitting under the same name, a fresh seed per chunk; runs `tcal/runs/<design>_<ff>[_hi]`, logs `tcal/logs/<design>_<ff>[_hi]_<id>.out`. Coverage reruns (README "Coverage reruns", user 12-19 "repair the temperature calibration", high-T rungs only): f34_03 melts 7 designs above the ladder (EEHEE_rd3_1049, EHEE_rd1_0407, EHEE_rd2_0303, HEEH_rd4_0094, HHH_rd1_0142, HHH_rd3_0006, HHH_rd3_0008), each rerun as a 7-replica T-REMD on 0.995-1.073 at its Table S3 time, 7 CPUs, joined to the first run's rungs | 14:10 12-19 (Mac Studio, ff3_paper session): the first read (`tcal_fit.sbatch` 50441152) crashed in the H-bond ratio on the uncovered melts; `tcal_fit.py` repaired (backups `*.bak_pre_hi_20261219`; Mac selftest passes, numbers as the README's). ff2.1 covers all 13: c 0.680 [0.670, 0.687] Rg, 0.682 [0.672, 0.690] H-bonds, 298 K at T 0.872 / 0.869 (`diag_20261219/calib_50441165.out`). The 7 `_hi` melts R from 14:01, configs identical to the first run's apart from path strings, Upside invoked on 0.995-1.073. Interim read 50441713 and cluster selftest 50441714 submitted 14:08 (PD). Expected ends at about 20 tu/s: HEEH_rd4_0094, HHH_rd1_0142, HHH_rd3_0006 about 12-22; EEHEE_rd3_1049, EHEE_rd2_0303 about 12-23 to 12-24; EHEE_rd1_0407 about 12-25; HHH_rd3_0008 about 12-26 | at each check, a broken `_hi` chain: `bash submit_hi.sh plan`, then `apply`. When all 7 are COMPLETE: `tcal_fit.sbatch` (extracts only COMPLETE melts), read by the README (shared-rung lines first); record the calibration in plan.md Phase 54 steps 7-8, `upside3.md` 6, findings 11b, the ratio's VERDICT in plan.md Phase 53 and Line 2; the ff3.0 paper's Methods sentence waits on it |
+| **hdx-heeh** 50444074 (array 0-27, broadwl, one core each) and its check 50444077 (afterok), submitted 20:54 12-19 by the ff3paper session from `upside3_validation/tcal/hdx/` (`README.md`, `submitted.log`) | protection states of HEEH_rd4_0097 on every rung of its two tcal melts, each force field's own tables (`hdx_config.py` asserts the melt config's arrays are unchanged); the check packs `HEEH_rd4_0097_<ff>.npz` for the MBAR step on the Mac (ff3paper `scripts/hdx_heeh.py`, Peng Table S6; user 12-19 "add option 1") | PENDING | copy the two npz to ff3paper `data/hdx_heeh/`; rerun the MBAR step only when ff3.0's calibration is final |
+| **l2**: live chunks 50435444, 50435445, 50435469 `l2_{f3403,ff21}_2RN2_{native,coil}`, each queued by its predecessor from the first chunks 50406359-50406362 (submitted 13:04 12-12 by `upside3_validation/l2/submit.sh apply`, ids in its `submitted.log`) | L2, the native against compact misfolds in free energy (plan.md Phase 55; upside3.md 8.3.5; README in `upside3_validation/l2/`, read fixed before any result; user 12-12 "Can you run L2 now?", "f34_03 + ff2.1", "2 M tu"). RNase HI (2RN2, 155 residues) from coil and native under f34_03 and ff2.1: 16 replicas on 0.800-1.050, 2 M tu, 16 CPUs, 12 h chunks that requeue themselves (`l2_run.py` `90eb7c13`). The homeodomain is read from Phase 53's finished Peng arms through extraction jobs `l2x_*` (`l2_extract.py` `65e27f1f`, 8 CPUs, 3 h) into `extract/`. Logs `l2/logs/`, runs `l2/runs/` | 13:30 12-19: native ff2.1 COMPLETE 20:07 12-18; f34_03 coil 50439993 (R since 05:34, 1.87 of 2 M tu, ends this chunk about 15:00 12-19) and native 50439924 (R since 05:04, 1.74 M; one more chunk after this one, about 12-20 02:00); no error line, `submit.sh plan` 0 arms; both ff2.1 extractions owed. 17:34 12-18: coil ff2.1 COMPLETE 11:49 12-18 (2 M tu). Live chunks, done of 2 M tu at their start: native ff2.1 50435445 1.82 M (R since 07:55 12-18), coil f34_03 50435469 1.59 M (since 08:24), native f34_03 50435444 1.45 M (since 07:55), each ending at its wall 18:25-18:55 12-18. At 136-170 k tu a chunk and an hour's wait: native ff2.1 one short chunk more, about 12-19 early; coil f34_03 two more, about 12-19 evening; native f34_03 three more, about 12-20 morning. No error line, `submit.sh plan` 0 arms. First chunks' health (12-12): last 200 frames of all 64 replica files finite, KE/1.5kT 1.000-1.015, C-N 1/50/99th percentile 1.01/1.33/1.65 A; ff2.1 unfolds above about T 0.91 in both arms, f34_03 stays compact to 1.02. Extractions 50406369-50406372 COMPLETED 13:54-14:01 (50406365-50406368 cancelled pending: `--export` split the excluded-residue list); homeodomain read `l2/l2_homeodomain.txt` | at each check, an arm neither COMPLETE nor in squeue: `bash submit.sh apply`. At each arm's COMPLETE, its extraction (README "Operate", `EXCL=` empty; coil ff2.1's is owed, not yet run), then `l2_mbar.py` on the Mac |
+| **memb-tear** 65428200 (COMPLETED 11:55, 1:12:02) and **memb-tear-fine** 65431579 (COMPLETED 12:17, 1:15; `fine.sbatch`, `fine_analysis.py`: the first 20 tu at 0.09 tu a frame (0.1 rounds to 3 rounds of 3 inner steps), in `fine/`) on midway3 caslake, submitted 10:43 and 12:00 12-18 from midway3 in `/project/trsosnic/yinhan/checks/memb_tear_20261218/` (`tear.sbatch`) | The debug of 5h36's peptide C-N of 3.72 A at memb-condiv step 9 (user 12-18: "run the debug"): `rerun_visit.py` reruns that visit as the worker ran it (`trainer.py` md5-equal to the run's `ConDivMembrane.py`; state from `epoch_02_minibatch_02/checkpoint.pkl`, tables `epoch_03_minibatch_00/visit_membrane.h5`) with its seed 317926850 on the platform it ran on, and keeps the 8 trajectories (`5h36.run.<r>.up`); `analyse_tear.py` checks that the per-frame log lines equal the original's, then locates the longest C-N and prints node energies and forces over the frames around it. Log `memb-tear_<id>.out`, `rerun.log`, `analysis.txt`, `tear_summary.npz` there; writes nothing in the run directory | Done 12-18; findings 3.18. The visit reran exactly (1,608 of 1,608 log lines). Native non-proline cis peptides (5h36: Q83-S84, R146-E147 per chain) start 174 deg from `Spring_omega`'s trans minimum; the flip heats the backbone, C471-N472-CA472 straightens to 179.2 deg, and the omega and phi springs' 1/sin(angle) gradients reach 5,115 E_up/A (the angle spring, harmonic in cos, gives no force at 180). The bond then swings 0.4-8 A with KE/1.5kT 1.8-3.1, the one exploding configuration riding the exchanges up replicas 1-4 for at least 20 tu; the original visit caught it at replica 2, t = 9.99. Reach: 5 of 45 training proteins (18 bonds), 9 of 54 validation proteins (17 bonds) | the user decides what changes (inputs, engine, or nothing for the training: its contrast skips the first 200 tu, and no post-start blow-up has been seen). The 8 full trajectories (176 M) and `fine/` stay until then |
+| **memb-condiv** 65427887 on midway3 caslake (15 tasks x 8 cores, 36 h links, each queueing its successor `afterany`), submitted 10:32 12-18 from midway3 (link 2 is 65429621); steps 0-9 ran on beagle3 as 65367838, cancelled 10:31 12-18 with its successor 65375573 (a complaint about CPU-only jobs on beagle3's GPU nodes; findings 10.91) | Peng's CD-channel3 on f34_03 with the fixed channel score, 17 steps (plan.md Phase 56 step 5; user 12-17): `/project/trsosnic/yinhan/upside3-train-memb-smooth/training/memb_channel_f34/`, built 10:32 12-17 by `training/membrane/build_run.sh` (trainer `a2b3c093`, `train_chain.sbatch` `d76639f4`; core `init_param` md5-equal to f34_03 as the sandbox's, start `membrane.h5` `a1d154d3` = ff2.1's; 45 proteins in 3 minibatches of 15, each holding proteins of 1,024-1,156 residues); `slurm.args` a plain file, `--partition=caslake --account=pi-trsosnic` (12-18). Log `memb-condiv_<id>.out` there; per step `run_output/epoch_EE_minibatch_MM/`; link starts in `.chain_starts` | 17:34 12-18: R since 10:58 12-18 on 8 caslake nodes; steps 10 (11,692 s) and 11 (8,665 s) done, read: KE/1.5kT 1.009-1.013, CN_max 1.91-2.04 A, restrained RMSD median 1.12 and 1.10 A, slab fractions 0.89-1.00, max |step| 0.018-0.021; step 12 (epoch 4 minibatch 0, with 5h36) R since 16:38; link 2 65429621 PD (Dependency). Steps 0-9 done on beagle3 (5,956-9,302 s each), each read: KE/1.5kT 1.008-1.013, restrained RMSD median 1.1 A, slab fractions 0.80-1.00, step norms finite, max |step| about 0.02; CN_max at most 2.11 A except **5h36 at step 9 (epoch 3 minibatch 0): 3.72 A**, against 1.93-2.00 in its three earlier visits; its RMSDs (1.07 / 3.00 A), slab fractions and KE normal. Visit trajectories are not kept, so the frame is not located; diagnosed 12-18 (row memb-tear, findings 3.18): a numerical blow-up started by a native non-proline cis peptide's flip, inside the first 20 tu, outside the contrast window. The link resumes at step 10 from `epoch_03_minibatch_00/checkpoint.pkl`, its partial directory removed by the driver | each step's table as above, CN_max above all; 5h36 is in step 12. At 2.4-3.2 h a step on caslake the 5 left end about 12-19 morning, inside this link (wall 22:48 12-19). Then the new model's validation arm on caslake (`upside3-train-memb/validation/slurm.args` set to caslake 12-18; the reference arm, 65356382 on beagle3, finished 54 of 54 with every `metrics.npz`, 455 core-hours). The tree is frozen |
+| **condiv-f34** 50329068 (the ff3.0 training chain) and **watch-f34** 50350115: no job runs | the ff3.0 training: ff2.1 retrained on the tear-fixed engine (upside `20850f77`, libupside.so `fd876609`) with one weaker Rama depth law for every residue, 0.50 / 100 (`ff30.md`; plan.md Phase 52): run dir `/project/trsosnic/yinhan/upside3-train-core/training/ff34` (logs `condiv-f34_<id>.out`; each epoch's force field `run_output/epoch_EE_minibatch_07/averaged/`, staged `ff_3.4_EE`, tag `f34_EE`); the checkpoint tests' scripts and reads in `checks/ff34_20261130/` (the watch `watch_f34.sbatch`, `submit_ckpt_f34.sh EE`, `prune_f34_EE.sh`) | training done 08:57 12-03 ("target 80 reached", DSE 57 of 57 every step); every checkpoint test read by 20:55 12-04; the watch ended as planned 12:13 12-04. Its hourly pass from the Mac Studio, `scratchpad/f34_pass.sh` (session cron `adcce952`, from 12:35 12-03), is not on the Mac Studio (perhaps on the MacBook Pro); no cron runs | none on the cluster; results in Line 2 |
 
 **Line 1: deterministic vs probabilistic side chain** (plan.md Phases 19-27, 39, 42; findings 1.21, 1.37, 1.38). Both
 Upside 2 trainings and the Upside 3 retrain are finished and converged (files: "Finished runs"); released ff2.1 on the
@@ -478,8 +515,8 @@ native by the rule's letter, every Upside 3 arm below released ff2.1. Notes kept
 - Keep the native replicas until every de novo arm is scored. `runs/` was about 138 G at the end; deleting the scored
   arms' files is the user's decision.
 
-**Line 2: Ramachandran map training, now ff3.4** (plan.md Phases 52-53; findings 10.85).
-- **The ff3.4 checkpoints** (rule as ff3.3's: test 1 the 44-domain panel against `uc_ff21`, mean TM 0.681; tests 2-3
+**Line 2: Ramachandran map training, now ff3.0** (plan.md Phases 52-53; findings 10.85).
+- **The ff3.0 training's checkpoints** (rule as pre33's: test 1 the 44-domain panel against `uc_ff21`, mean TM 0.681; tests 2-3
   BBA and BBL native arms against ff2.1's 0.788 and 0.154, failing when start minus checkpoint exceeds 2 block SE on the full window or its last half;
   test 4 glpG TM4, passing when the four-seed DSSP alpha mean and last quarter are above 0.645): `f34_02`, `f34_03`,
   `f34_04` pass all four; `f34_00`, `01` and `05`-`09` fail (`05`-`09` on BBA) and their trajectories are deleted at
@@ -494,17 +531,18 @@ native by the rule's letter, every Upside 3 arm below released ff2.1. Notes kept
   results in `checks/ff34_fullval_20261204/README.md` and plan.md Phase 53). mdCATH passes: mean TM 0.760 against 0.730,
   paired +0.030 [+0.022, +0.038] over 89 domains, higher in 70; Ca-RMSD -0.335 [-0.450, -0.227] A; 356 of 356 runs
   finite each (`read_mdcath.txt`; its first health line divided KE by frame 0's anneal-start temperature, fixed 23:50
-  12-04, md5 e4ce7f08). **h fails by the rule**: 24 of 24 healthy, paired +0.118 [+0.021, +0.222]; five proteins (1ean
+  12-04, md5 e4ce7f08). **h failed the original rule and is beside since 12-19**: 24 of 24 healthy, paired +0.118 [+0.021, +0.222]; five proteins (1ean
   1slj 2ia7 2xom 4etn) that f34_03 did not unfold at T 1.1 in the 8000 tu visit carry +2.78 of the +2.83 summed
   difference. Their 32000 tu visit (`h/long/read_long.txt`): f34_03 unfolds four of five (1ean still opening) and the
   five's difference falls from +0.555 to +0.063; post hoc, with them at 32000 tu, the 24-protein difference is +0.015
-  [-0.031, +0.062]. "It decides nothing under the rule; the user decides." De novo mdCATH (user 12-05: "Can we add de
+  [-0.031, +0.062]. De novo mdCATH (user 12-05: "Can we add de
   novo mdcath jobs as well?", "Full small third"; beside the rule): the 30 domains of 50-100 residues per force field
   from random chains, mean TM 0.274 against 0.271, paired +0.003 [-0.014, +0.020] p 0.37, both unfolded in most
   domains, so it says little about folding (`denovo/denovo_f34_03.txt`; runs stay in `denovo/runs/`). Peng passes
   (read 12-15, 64 of 64 healthy; `peng_f34_03.txt`): native -0.009 [-0.037, +0.020] p 0.71, de novo +0.036 [-0.005,
-  +0.084] p 0.19; the native arms ran `--seed 1` in every chunk. So f34_03 fails the rule on h alone (plan.md Phase 53
-  step 4). The group-meeting deck: the 12-07 MacBook update (`checks/ff34_deck_20261207/`, `figs/ff34/`) never reached
+  +0.084] p 0.19; the native arms ran `--seed 1` in every chunk. User 12-19: h is our own test, which neither Jumper
+  nor Peng uses, so it leaves the rule; Peng's residual H-bond ratio at Tm from the tcal melts (row tcal) replaces it,
+  fixed before any of their H-bonds were read, and f34_03's verdict waits on it (plan.md Phase 53). The group-meeting deck: the 12-07 MacBook update (`checks/ff34_deck_20261207/`, `figs/ff34/`) never reached
   the Mac Studio; the deck was rebuilt there 12-15 (`GroupMeetings/next/plan.md`).
 - **TM4 glycine-map test for the ff3.0 paper** (plan.md Phase 43 step 4b, the replicate-seed intervention; user 12-16:
   "TM4 unfolds in a few frames ... we do not need a complete run for all trajectories", "yes. modify the test that is
@@ -519,11 +557,11 @@ native by the rule's letter, every Upside 3 arm below released ff2.1. Notes kept
   12 h wall, broadwl. Design, readout (TM4 135-151 DSSP alpha over the release's last quarter, unwound below 0.645;
   Fisher and Mann-Whitney, ff21 against g30 and ff21 against ff30) and scripts in
   `checks/tm4_glytest_20261216/` (`README.md`, `build_ff.py`, `submit.sh`, `read_release.py`, `submitted.log`), fixed
-  before any result. Read with `read_release.py` when all 48 have "=== Workflow Complete ===".
+  before any result. Closed 19:31 12-17 by the user with 31 of 48 complete (ff21 s1-16, g30 s1-9, s11-16; the rest cancelled); the paper drops the TM4 claim. Interim read of the 31 in `interim_20261217/` there; the partial dirs stay.
 - **Retired, deleted 11-30** (user: "we know that ff3.3 did not work, so we can free some space from its files. Also we
-  can completely remove old ff3.0/ff3.1 training", then ff3.2 too): the ff3.0-ff3.3 trainings and the Upside 3 ff3.3
-  retrains (`ff3x_u3`, `ff3x_u3r`, `ff3x_u3p`; findings 1.47-1.49, 1.53); what is kept is under "Finished runs" and
-  "Disk". `ff3x_u3c`'s gate was cancelled 16:32 11-30 (ff3.4 replaces it); its relaxation visit is hard-linked into
+  can completely remove old ff3.0/ff3.1 training", then ff3.2 too): pre30 to pre33 and the pre3x retrains (`ff3x_u3`,
+  `ff3x_u3r`, `ff3x_u3p`; findings 1.47-1.49, 1.53); what is kept is under "Finished runs" and "Disk". `ff3x_u3c`'s gate
+  was cancelled 11-30 when the ff3.0 training replaced it; its relaxation visit is hard-linked into
   `training/ff34/run_output/`.
 - **`ff21_peng`** (Peng's own December 2020 trainer continuing released ff2.1, frozen copy in
   `checks/peng_ff21_20261118/`; plan.md Phase 38 item 30), stopped by the user at step 35 (01:20 11-19). `pg_read_00.txt`:
@@ -537,8 +575,8 @@ native by the rule's letter, every Upside 3 arm below released ff2.1. Notes kept
 (kept 11-30). Peng 32 of 32 scored against Upside 2 (`peng/score/compare_u3_u2.txt`): native +0.012 [-0.001, +0.028],
 de novo -0.030 [-0.049, -0.014] p 0.0042 (lower in 14 of 16); seed replicates (`peng_seeds/score/seed_spread.py`): top7
 -0.087 +- 0.031, beyond its seed spread, alpha3d -0.086 +- 0.064, within it. glpG hybrid TM4 DSSP alpha at T 0.70:
-ff2.1 0.44, 0.26, 0.14, 0.05 over blocks 1-4 (lost, ff2.1's own); ff3.0 0.85, 0.82, 0.85 (held); the merge's ff3.1 0.42;
-the released ff3.1 0.74 in one block. Lesson: running the `remd` stage (`python3 run.py`) without `REMD/block_count`
+ff2.1 0.44, 0.26, 0.14, 0.05 over blocks 1-4 (lost, ff2.1's own); pre30 0.85, 0.82, 0.85 (held); the merged pre31 0.42;
+the fixed-target pre31 0.74 in one block. Lesson: running the `remd` stage (`python3 run.py`) without `REMD/block_count`
 starts over as block 1 and copies the seed over every replica file; raising `n_blocks` after block 1 started does not
 queue block 2 (submit it with `--dependency=afterok` and `run.py`'s own sbatch line).
 
@@ -566,7 +604,7 @@ its trees in §1b, D4, D5 and item 14 under "Finished runs"; it waits on D6 and 
 
 ### TM4 HDX on a glpG REMD block: the recipe (findings 5.5)
 
-As run on ff_3.0_gdepth's block 2 (10-14), ff_3.1_depth_data's (10-17) and ff3.0's blocks 2-3 (10-22, BLOCK a
+As run on ff_3.0_gdepth's block 2 (10-14), ff_3.1_depth_data's (10-17) and pre30's blocks 2-3 (10-22, BLOCK a
 parameter, `checks/hdx_ff30_placefix_20261022/hdx_block.sbatch`). Scripts in `C=/project/trsosnic/yinhan/checks/hdx_ff30_20261014/`
 (`hdx_block2.sbatch` `019af27d`, `prechecks.py` `7ede2a7a`, `extract_block.py` `0f8781f6`, `readout.py` `5e78ea57`,
 `martini_hdx_project.py` `8317fbe1`, `plot_tm4.py` `1c91ddbd`).
@@ -607,26 +645,27 @@ parameter, `checks/hdx_ff30_placefix_20261022/hdx_block.sbatch`). Scripts in `C=
   `ff3_benchmark/runs/<prot>_<kind>_ff_2.1{,_ctrl38,_nobp,_bpmax38}/`, scores in `ff21_nobp_dt009/setup/score/`. The
   bpmax engine patches are out of git (user 11-03): `scratchpad/bpmax_20261103/`, `scratchpad/bpmax_u3_20261124/`,
   `checks/bpmax_20261103/`.
-- **Upside 3 references** (on `/project`): panels `ff3_selection/runs/u3_ff21`, `u3_start` (npz), `uc_ff21` (ff3.4's live
+- **Upside 3 references** (on `/project`): panels `ff3_selection/runs/u3_ff21`, `u3_start` (npz), `uc_ff21` (ff3.0's live
   reference); arms `upside3_validation/peng_a241/runs/{BBA,BBL}_native_ff_2.1` and `peng_core`'s ff_2.1 arms; glpG
   `upside3_validation/glpg_a241_ff21`. `/beagle3`'s `glpg_ff33_r33_19` stays: its `run.py` is the template of the TM4
   scripts.
-- **ff3.x reads kept** after the 11-30 deletion: the `ff_3.x_*` parameter sets, every panel npz and TM series,
-  `checks/u3ref_20261123/` (`read_t1_<tag>.txt`, `read_bba_bbl_<tag>.txt`), `checks/ff3x_u3p_20261126/` (`tm4_*`,
+- **Retired trainings' reads kept** (pre30 to pre33, pre3x) after the 11-30 deletion: the `ff_3.x_*` parameter sets,
+  every panel npz and TM series, `checks/u3ref_20261123/` (`read_t1_<tag>.txt`, `read_bba_bbl_<tag>.txt`), `checks/ff3x_u3p_20261126/` (`tm4_*`,
   `pruned/README.md`), `checks/early_stop_20261111/`, `checks/ff3x_bbenv21_20261117/`, `checks/ff3p_bbenv21_20261119/`,
   `checks/ff33_fullval_20261120/`, `checks/ff33_bbabbl_20261121/`, `checks/ff32_fix_20261031/peng_full_<tag>.txt`,
-  `checks/ff32_rest_20261102/decomp2_<tag>.txt`, `checks/ff32_checkpoints_20261104/` (ff3.2's restart points), and the
+  `checks/ff32_rest_20261102/decomp2_<tag>.txt`, `checks/ff32_checkpoints_20261104/` (pre32's restart points), and the
   `ff3x_u3p` run dir (D4 and D5 link into its relaxation visit). The replica visits of 11-10
   (`checks/ff33_cause_20261110/replicas/ff_2.1/<code>.replicas.pkl`, `_noswap/`, `checks/coilstart_20261110/replicas/`)
   stay: any further split of the NSE reads them without a rerun.
 - **Panels** (`ff3_selection/`): controls `runs/ff21_released/`, `runs/ff21_awh/`, `runs/gdepth_start/`, all-atom `aa/`
   (44 domains); finished panels keep npz, `.up.output` and `params/` (trajectories deleted, so CA-RMSD cannot be
   recomputed for those tags). The lambda ff_2.1 benchmark `ff3_benchmark/runs/lambda_*_ff_2.1/` (findings 11d).
-- **HDX** (kept, user 10-22 "do not cleanup for now"): the 12 ff3.0 work dirs `<V>.ff_3.0_gdepth/hdx_sc600x12_ff_3.0_gdepth_block<k>/`
+- **HDX** (held by the user 10-22 "do not cleanup for now"; hold lifted 12-19, in purge job 50443843, "Retired
+  trainings" above): the 12 pre30 work dirs `<V>.ff_3.0_gdepth/hdx_sc600x12_ff_3.0_gdepth_block<k>/`
   under `C2=/project/trsosnic/yinhan/checks/hdx_ff30_placefix_20261022/` (29 G; figures in `$C2/figures/`; the A61
   shift undone in `acc_shift_corrected/`); the A61-fixed and core-test accessibility sets in
   `C3=/project/trsosnic/yinhan/checks/hdx_acc_flicker_20261101/` (18 G; deleting its views waits on the user).
-- **glpG (Upside 2)**: the 8 placement-fixed chains (ff_3.0_gdepth and the old ff3.1 x 4 variants) finished 10-24;
+- **glpG (Upside 2)**: the 8 placement-fixed chains (pre30's ff_3.0_gdepth and the first pre31, x 4 variants) finished 10-24;
   replicas deleted, seeds, logs and `block_count` kept. **Each base glpG variant directory
   (`popepopg_REMD_mdw2/glpG-RKRK-*/`) has a `STOP` file**, so `run_remd.py` ends any chain there at once: remove it, and
   reset `block_count`, before validating a new force field there. To stop a chain at a block's end: `run_remd.py`
@@ -661,19 +700,19 @@ that gates on free space reads `mmlsquota`, not `df` (the GPU R1 jobs read `df`)
 /beagle3/trsosnic/yinhan`. The `/beagle3` anaconda (removed 11-04) is replaced by `source
 /project/trsosnic/shared/anaconda_py39.sh` (README there); backup `/project/trsosnic/shared/archive/beagle3_anaconda_20261104.tar`,
 restore by `tar -xpf <tar> -C /beagle3/trsosnic`. `/beagle3/trsosnic/yinhan/upside2-md/source.sh` still puts the
-deleted path on `PATH` (used by `run_hdx_analysis.sh`); remove that line (its condition, the ff3.1 Peng campaign's end,
+deleted path on `PATH` (used by `run_hdx_analysis.sh`); remove that line (its condition, the pre31 Peng campaign's end,
 was met 11-13).
 
 **Reclaimed at the user's word** (manifests, scripts and logs in each directory): 10-11 `checks/disk_reclaim_20261011/`
 (panel trajectories, NP-1AO6 run data); 10-18 `disk_reclaim_20261018/` (1.1 T: defective glpG replicas, 14 panels);
-11-02 and 11-03 `disk_reclaim_20261102/` (`/beagle3` inodes, retired ff3.1 sets, ff3.0 HDX frame copies, old Boltz and
-BioEmu2); 11-04 `disk_reclaim_20261104{,_ff30,_ff31}/` (559 G, then ff3.0 and ff3.1 trajectories; readouts first in
+11-02 and 11-03 `disk_reclaim_20261102/` (`/beagle3` inodes, retired pre31 sets, pre30 HDX frame copies, old Boltz and
+BioEmu2); 11-04 `disk_reclaim_20261104{,_ff30,_ff31}/` (559 G, then pre30 and pre31 trajectories; readouts first in
 `checks/archive_1102_20261104/`); 11-27 `disk_reclaim_20261127/` (769 G, ff3x_u3r's tests); 11-30
-`disk_reclaim_20261130/` (ff3.0-ff3.3 on `/project`, job 50329062, 0.60 T and 424k files; on `/beagle3`, job 50329078,
-287 ff3.x Peng arms and the ff3.x glpG runs; small reads first copied to `<subdir>.reads/`); 12-02 `lean/gpu00` and
-`crop_pilot_20261129/out` (185 G, `deleted_20261202.txt`); 12-03/12-04 the failed ff3.4 checkpoints' `.up`/`.vtf`
-(`checks/ff34_20261130/prune_f34_*.sh`, manifests `deleted_2026120*`; logs, npz, `.up.output`, reads and parameter sets
-kept, and `stage_f34_EE.log` / `read_bba_bbl_f34_EE.submitted` keep a watch from resubmitting); 12-04 `/project2`'s
+`disk_reclaim_20261130/` (pre30 to pre33 on `/project`, 0.60 T and 424k files; on `/beagle3`, their 287 Peng arms and
+glpG runs; small reads first copied to `<subdir>.reads/`); 12-02 `lean/gpu00` and
+`crop_pilot_20261129/out` (185 G, `deleted_20261202.txt`); 12-03/12-04 the ff3.0 training's failed checkpoints'
+`.up`/`.vtf` (`checks/ff34_20261130/prune_f34_*.sh`, manifests `deleted_2026120*`; logs, npz, `.up.output`, reads and
+parameter sets kept, and `stage_f34_EE.log` / `read_bba_bbl_f34_EE.submitted` keep a watch from resubmitting); 12-04 `/project2`'s
 5,184 `.vtf` of `glpG-noREMD-10_13_25` (339.5 G; the `.up` sources kept,
 `checks/project2_vtf_20261204/`).
 
@@ -694,7 +733,7 @@ panel: the side-chain line's `mdcu3_*_03`, `p44u3_*_03`, `p44_*_03` and the refe
 |---|---|---|
 | `/beagle3/trsosnic/yinhan/upside3` | the Upside 3 tree (CLAUDE.md), Mac working tree at A240 + U1 since 11-23 (rsync without `--delete`; replaced files in `bak_a231/`); env `env_upside3.sh`, own `.venv` (mdtraj 1.9.9) | `obj` = `obj_a241`, upside `4aaa2a5a`, libupside.so `51fabcb2`, no `set_fast_math`; A231 build `obj/*.bak_a231` |
 | `/project/trsosnic/yinhan/upside3-core` | the tear-fixed test tree of f34v, tcal, l2: the Upside 3 tree's `src` with only `bead_interaction.h` (A242) replaced, `py cmake tests example` copied, `parameters pyrt .venv` linked to the Upside 3 tree; env `env_upside3_core.sh` | upside `057f8add`, libupside.so `0fc95edc`; regress equals the training engine's (0 of 4064) |
-| `/project/trsosnic/yinhan/upside3-train-core` | ff3.4's training tree (`training/ff34`; `ff3x_u3c`); `training/memb_regular_f34` holds the cancelled Model A run's inputs (12-16; its `init_param` core files are md5-equal to the Mac's `f34_03`); `example/` with the fixtures' five structures (12-17) | upside `20850f77`, libupside.so `fd876609` |
+| `/project/trsosnic/yinhan/upside3-train-core` | the ff3.0 training's tree (`training/ff34`; `ff3x_u3c`); `training/memb_regular_f34` holds the cancelled Model A run's inputs (12-16; its `init_param` core files are md5-equal to the Mac's `f34_03`); `example/` with the fixtures' five structures (12-17) | upside `20850f77`, libupside.so `fd876609` |
 | `/project/trsosnic/yinhan/upside3-train-memb` | the membrane training tree (plan.md Phase 56; from 12-16): the Mac working tree's `src cmake py tests` and `training/{ConDiv.py,rama_basin.py,membrane}`, with `parameters` linked to `upside3-train-core`; from 12-17 `pyrt` and `.venv` linked to `upside3-train-gpu`'s, a portable `env.sh` (old as `env.sh.bak_pre_portable_20261217`, here and in `validation/`), and `example/` with the five structures `tests/fixtures.py` reads. Re-synced 18:45 12-16 from the Mac (Peng port: `ConDivMembrane.py` `a310d4fb`, `membrane_potential.cpp` `1eae5be9`); the smooth-score sandboxes and the core trainer copies removed. `training/membrane` re-synced 21:30 12-16 (`ConDivMembrane.py` `b4960100`, its config writer shared with `validate.py` `8cfcea78`); `validation/` built then (54 held-out inputs, `models/peng`) | `obj` (built 18:48 12-16 in `obj_peng`): upside `b637b078`, libupside.so `777f7ce8`; the dropped smooth-score build kept as `obj/*.bak_smooth` |
 | `/project/trsosnic/yinhan/upside3-train-memb-smooth` | the membrane training tree on the fixed-score engine (plan.md Phase 56 step 5; from 12-16 21:45): the Mac working tree's `src cmake py tests training/membrane` (`surface.cpp` `d889d537`, `membrane_potential.cpp` `e762c590`, `upside_config.py` `0843ac24`, `ConDivMembrane.py` `dd86d1b8`), `parameters` linked to `upside3-train-core`; `pyrt`, `.venv`, `env.sh` and `example/` as `upside3-train-memb`'s from 12-17. The training runs here (memb-condiv, from 10:33 12-17); frozen | `obj` (built 21:47 12-16 in `obj_smooth`): upside `20db3e59`, libupside.so `c9cdac36` |
 | `/project/trsosnic/yinhan/upside3-train` | the U1 training tree (side-chain retrains, `ff3x_u3p`) | upside `17d672a0`, libupside.so `7630ed8e` |
@@ -702,8 +741,9 @@ panel: the side-chain line's `mdcu3_*_03`, `p44u3_*_03`, `p44_*_03` and the refe
 | `/project/trsosnic/yinhan/upside3-train-gpu`, `upside3-train-gpu-core` | GPU trainer trees (Phase 48), own `pyrt`/`.venv`, which the membrane trees also use from 12-17: never rebuild, move or delete them | CUDA `obj_g10` (`b9354cd2`, `499f655c`); `obj_g11` (`9a384f45`, `3ab560c5`) |
 
   A tree for a new engine is a deliberate rebuild with its own regress record (and V1 for GPU trees), not a sync.
-* **ff_3.0 is ff30_gdepth_dt009's release** (user 10-09): `$P/parameters/ff_3.0_gdepth` and the `/beagle3` deployment's,
-  copied to the repo's `parameters/ff_3.0/` (md5 verified). The cluster names stay.
+* **The repo's `parameters/ff_3.0/` is ff3.0 since 12-19**: the six files of the cluster's `ff_3.4_03` (`f34_03`),
+  md5-checked (rama.dat 4058b86c). Before 12-19 it held pre30, ff30_gdepth_dt009's release (user 10-09), copied from
+  `$P/parameters/ff_3.0_gdepth` and the `/beagle3` deployment's `ff_3.0`; those cluster names stay and still hold pre30.
 * **Data that exists only on the cluster, do not delete:** AWH glycine surfaces `/project/trsosnic/yinhan/gly_peptides/`
   (rep1, `awh_amber99sb-ildn_rep2/`, `evidence_diffusion_bug/`); `popepopg_REMD_mdw2/run_remd.py` and
   `NP-1AO6/run_np_prod.py` (no git history); `popepopg_REMD_mdw2/BASELINE_TM_pre_ff3.txt`; HDX `popepopg_REMD/<V>/hdx/`
@@ -711,7 +751,7 @@ panel: the side-chain line's `mdcu3_*_03`, `p44u3_*_03`, `p44_*_03` and the refe
 * **Deletion decisions waiting on the user:** midway3 DDM data `glpG_DDM_micelle_REMD/`, `glpG_DDM_REMD/`; rockfish
   post-fix glpG data `/scratch4/rherna21/ywang268/upside2-md-rf/popepopg_REMD/<variant>/` (~72 GB, needed only for an
   independent-seed cross-check) before scratch is reaped; "Disk" "Large directories".
-* **Open, unverified, recorded so they are not lost:** the HDX topology uses ff_2.1 tables on an ff_3.0 trajectory;
+* **Open, unverified, recorded so they are not lost:** the HDX topology uses ff_2.1 tables on a pre30 (`ff_3.0`) trajectory;
   `NP-1AO6/np_footprint.py` has CB-offset and minimum-image bugs, no fix recorded; the one-shot upgrade line in
   `NP-1AO6/np_prod.sbatch` is still to delete; an NP orientation at T 0.70-0.75 was never run; a latent stride-3/4
   issue at `upside_config.py:815` `_input_phi`; the HDX resubmit block uses `HDX_WORK=.../hdx` without `HDX_N=28` and
@@ -725,11 +765,12 @@ panel: the side-chain line's `mdcu3_*_03`, `p44u3_*_03`, `p44_*_03` and the refe
   for a new run. The midway2 tree still runs files the repo moved to `scratchpad/redistribution_cleanup_20261001/`:
   releases use `$P/training/{validate_ff.sh,patch_glpg.py}`, the glpG HDX jobs call `$R/py/martini_remd_concat.py`,
   `NP-1AO6/build_np_ff3.py` imports `martini_inject_coverage`. The repo's `training/env.sh` and `train_chain.sbatch`
-  are site-neutral; the cluster copies carry module loads and `--account`. `$P/training/ff30_gly/env.sh` and
-  `slurm.args` stay: `ff3_selection/panel*.sbatch`, `checks/sc_u3_20261124/tm.sbatch` and
-  `checks/converge_20261020/{panel44_dt009,tm_panel}.sbatch` source them.
+  are site-neutral; the cluster copies carry module loads and `--account`. Since 12-19 the panel and read scripts
+  (`ff3_selection/panel*.sbatch`, `checks/converge_20261020/{panel44_dt009,tm_panel}.sbatch`, `checks/sc_u3_20261124/
+  tm.sbatch` and seven more) source `$P/training/env.sh` (byte-identical to pre30's `training/ff30_gly/env.sh`, which
+  the 12-19 purge removes; backups `*.bak_pre_purge_20261219`).
 * **`$P`'s training scripts as deployed:** glycine offsets since 10-02 (`checks/hbg_deploy_20261002`; `.bak_pre_hbg_20261002`;
-  bitwise the old build on ff2.1; the `/beagle3` deployment was not updated then, to be synced from `$P` before ff3.0's
+  bitwise the old build on ff2.1; the `/beagle3` deployment was not updated then, to be synced from `$P` before pre30's
   benchmark or glpG runs); dt 0.009 (user 10-06; `ConDiv.py` `time_step=0.009`, `STEPS_PER_LINK` 54); `extract_ff.py`
   and `check_step.py` for depth runs (round 4); `training/ConDiv.py` is the FF2 trainer (findings 9v), the FF1-form one
   in `$P/backup_training_ff1form/`. **`validate_ff.sh`** (user 10-05): a converged gate calls `validate_ff.sh <run>
@@ -739,7 +780,7 @@ panel: the side-chain line's `mdcu3_*_03`, `p44u3_*_03`, `p44_*_03` and the refe
   stops before anything is released if `<V>.<ff>` exists); ~95k core-hours, ~165 G `/project`, ~50 G `/beagle3` per
   candidate. **Submitted from midway3 it fails** (the release happens, validation does not): release from midway2.
   Choosing a release stays the user's. `bench.sbatch`'s `BENCH_RESUBMIT` carries the job's own `ExcNodeList`;
-  `bench_run.py` cannot benchmark the old FF1-form ff_3.0 (since 09-24). Panels from `submit_new.sh` go to broadwl;
+  `bench_run.py` cannot benchmark the FF1-form pre30 (since 09-24). Panels from `submit_new.sh` go to broadwl;
   one sent to caslake needs `--mem`.
 
 ---
@@ -786,8 +827,8 @@ T 0.70.)
   Use 134-151 and 30-48.
 * **No glycine-phi criterion.** GLY49 and GLY133 are helix caps at phi_std +94 and +142 in the crystal seed; positive
   phi there is native. `check_seeds_current.py` (mirror symmetry of those two glycines) is invalid twice over:
-  sign-flipped, and the GLY|X maps are not mirror-symmetric (ff_3.0's by training, rama31.dat's by measurement), so it
-  reports such a seed BROKEN. Do not gate a submission on it.
+  sign-flipped, and the GLY|X maps are not mirror-symmetric (pre30's `ff_3.0` by training, rama31.dat's by
+  measurement), so it reports such a seed BROKEN. Do not gate a submission on it.
 
 ---
 
@@ -797,8 +838,8 @@ T 0.70.)
 destroyed; in a forced NP tear the protein reached 431 broken bonds with the potential still finite at +3e5, so no
 energy test fires. Use the broken-bond count (torn 279-431). "Healthy 0-2" holds for the cold rungs only. Measured on
 glpG 09-30 (`checks/glpg_cn_control_20260930.log`, every 5th frame): at T 0.70 no frame has 3 or more C-N above 2.0 A,
-at T 0.80 ~0.1% do, at T 0.88-0.90 1.5-2.7% under ff_3.0 (`inner_steps` 4, max 10 in one frame) against 1.8-5.1% in the
-pre-ff3 campaign (`inner_steps` 1, max 13). Local transient tearing at the hot rungs predates ff_3.0: an open integrator
+at T 0.80 ~0.1% do, at T 0.88-0.90 1.5-2.7% under pre30 (`ff_3.0`; `inner_steps` 4, max 10 in one frame) against
+1.8-5.1% in the pre-ff3 campaign (`inner_steps` 1, max 13). Local transient tearing at the hot rungs predates pre30: an open integrator
 question for the hybrid, not a force-field regression; it does not accumulate (sampled frames return to 0, no
 ROLLBACK). The Peng arms (pure Upside) never exceed 1 in any frame.
 
@@ -879,7 +920,7 @@ for fn in sorted(run_dir.glob("*.run.*.up")):
 Slurm and filesystem:
 * **A Slurm controller fault breaks self-resubmitting chains silently** (11-01 21:19 to 11-02 09:43): srun and sbatch
   answered "Unexpected message received". A Peng chunk ends `exit=0` and prints `[bench] resubmitted:` followed by
-  `sbatch: error: ...` instead of a job id (30 of ff3.1's 32 arms); a training link's workers all fail at once and only
+  `sbatch: error: ...` instead of a job id (30 of pre31's 32 arms); a training link's workers all fail at once and only
   its queued insurance link carries on. At its return the controller stamped every job that ended meanwhile TIMEOUT.
   Read the id on every `[bench] resubmitted` line, not only that the line exists.
 * **A chunk can hang after Upside's own `--time-limit`** (12-03): two sc3p chunks reached it at 11:17 on two nodes the
@@ -908,7 +949,7 @@ Slurm and filesystem:
   (12-12: with fairshare spent, 1-12 h jobs got the same start.)
 * **A script that submits another job must unset `SLURM_MEM_PER_NODE`, `SLURM_MEM_PER_CPU` and `SLURM_MEM_PER_GPU`**
   (or match the child's memory-request type), or every `srun` of the child dies with `... are mutually exclusive`
-  (findings 10.1; again 11-30, ff3.4's gate-launched chain and its successors: resubmit from a login shell).
+  (findings 10.1; again 11-30, the ff3.0 training's gate-launched chain and its successors: resubmit from a login shell).
 * **Slurm snapshots the batch script at submission.** A requeue reruns it with its original arguments; an edit does not
   reach queued jobs; a running job resubmits from Slurm's spooled copy. Chain scripts carry `--no-requeue` and resolve
   the newest checkpoint at run time; after an edit, cancel and resubmit queued successors (`scontrol write batch_script

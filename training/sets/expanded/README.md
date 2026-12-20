@@ -23,6 +23,8 @@ Small proteins train whole, as the 456 do. Large ones are to train as crops in a
 | `heldout_topologies.txt` | the 213 CATH topologies held out from training (val and test) |
 | `test_ids/` | PDB ids of the current test proteins, screened out of training: the 44-domain panel, the mdCATH candidates, Jumper 2018's benchmark and 1ENH, 2LZM, 2RN2, 1YOB (`ids_bench.txt`) |
 | `build/` | the scripts that built the list; thresholds in `build/config.py` |
+| `fetch_structures.sh` | downloads the listed structures (Structures below) |
+| `check_structures.py` | checks each downloaded structure against its row |
 
 `protein_list.tsv` columns:
 - `id`: PDB chain (`1ABCA`) or AlphaFold DB entry (`AF-<UniProt>-F1`, model v6);

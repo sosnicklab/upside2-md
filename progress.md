@@ -2,7 +2,24 @@
 
 High-level execution diary. Job ids, states and log paths live in `remote_jobs.md`, results in `findings.md`,
 direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised; the full log to that date is in
-`backup/md_2026-12-13/progress.md`.
+`backup/md_2026-12-13/progress.md`. Renamed and condensed again 2026-12-19 (next section).
+
+## Retired trainings (renamed 2026-12-19)
+
+ff3.0 (tag `f34_03`, cluster `parameters/ff_3.4_03`; called ff3.4 before 2026-12-19) is the released force field, from
+the Phase 52 training (`ff30.md`); its run, tags and paths keep their spelling (`ff34`, `f34_*`, `checks/ff34_*`). The
+trainings before it were renamed, and their entries below condensed:
+
+| name | called before 2026-12-19 | what it was |
+|---|---|---|
+| pre30 | ff3.0 (ff30_gdepth_dt009; `parameters/ff_3.0` before 12-19) | ff2.1 with glycine's Ramachandran map repaired (Sept-Oct 2026) |
+| pre31 | ff3.1, ff3.1.1, ff3.2.1 (`ff_3.1_depth_data`, the merge of 10-26, the fixed-target `ff31_nativefix` of 10-31) | trained basin depths of every map (Phases 14, 29, 30, 32, 33, 37) |
+| pre32 | ff3.2 (`ff32_basin`, `ff32_pcd57`) | every term trained (Phases 17, 21, 33, 38) |
+| pre32 continuations | the 11-11 ff3.4 (`ff32_dsecon57`, `ff34_lam03_57`) | the constrained DSE and a lambda-0.3 run, cancelled 11-11 |
+| pre33 | ff3.3 (`ff33_ramp57`, checkpoint `r33_19`; later `ff3x_u3p`, checkpoints `up_*`) | the DSE-ramp continuation of pre32, later the tight-prior Upside 3 run |
+| pre3x | ff3x as a family | Upside 3 trainings before ff3.0: `ff3x_u3`, `ff3x_u3r` and `ff3x_u3p` on the engine before the singularity fix, and `ff3x_u3c`, prepared on the fixed engine and cancelled at its gate (11-30), whose inputs and relaxation visit ff3.0 reused |
+
+Full detail before this cleanup is in git history (last commit before 2026-12-19).
 
 ---
 
@@ -12,10 +29,10 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   Peng's FF2 trainer, restored to the SI (findings 9t-9v). AWH on 40 glycine dipeptides: ff14SB agrees with
   ff99SB-ILDN to 0.045 nats (9r). 10-02: `training/` cut to five site-neutral files; the rotamer-BP figure for Tobin
   finished (`/beagle3/.../bp_validation/static/`).
-* **Glycine map rounds 2-4 (09-27 to 10-12; plan.md Phase 11).** ff_3.0 released and withdrawn 09-30; round 3
-  (`ff30_glyhb`) stopped 10-04 (findings 1.14-1.17). Round 4 restarted at dt 0.009 on 10-06 (user; dt 0.015 destroyed
-  free replicas, 1.21-1.22). `ff30_gdepth_dt009` released 10-09 as ff3.0 (`parameters/ff_3.0/`, 1.26); the other
-  arms were stopped by the user 10-09 to 10-12 and deleted with their products (lesson 10.25).
+* **pre30, glycine map rounds 2-4 (09-27 to 10-12; plan.md Phase 11).** A first pre30 released and withdrawn 09-30;
+  round 3 (`ff30_glyhb`) stopped 10-04 (findings 1.14-1.17). Round 4 restarted at dt 0.009 on 10-06 (user; dt 0.015
+  destroyed free replicas, 1.21-1.22). `ff30_gdepth_dt009` released 10-09 as pre30 (then `parameters/ff_3.0/`, 1.26);
+  the other arms were stopped by the user 10-09 to 10-12 and deleted with their products (lesson 10.25).
 * **glpG TM4 local test (10-07 to 10-11; findings 1.24-1.25, 3.11).** `patch_glpg.py` never wrote the two coverage
   tables, so earlier TM4 counts ran on the retired FF1-form tables; fixed and deployed. TM4 is judged only in the
   hybrid with the in-training force field (10.19), by last-block DSSP alpha of 135-151 (10.20). Retired 10-11 (user:
@@ -25,8 +42,9 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   `parameters/ff_2.1/martini.h5` rebuilt, `patch_glpg.py` copies the table into patched seeds
   (`checks/sc_table_20261010/`). The membrane H-bond term was not adopted (user).
 * **Poly-Gly reference (Phase 12)** stopped by the user at ~97 ns per replica; checkpoints in `polygly/`.
-* **Per-map depths (Phases 14, 17).** `ff_3.1_depth_data` released 10-13 (findings 1.35), retired 10-26 by the merged
-  ff3.1; ff3.2 stopped 10-18 for the angular fix.
+* **pre31 and pre32, per-map depths (Phases 14, 17, 29-30).** `ff_3.1_depth_data` released 10-13 (findings 1.35);
+  pooled mode in `training/ff31/rama_basin.py`, depths only (user), continued 76 -> 114 (findings 1.34); the merged
+  pre31 replaced it 10-26. pre32 stopped 10-18 for the angular fix.
 * **glpG HDX (Phase 16; findings 5.5-5.6).** Closed by the user 10-23, to be read on Upside 3's glpG run. HDX labels
   are PDB - 1 (lesson 10.38).
 * **Hybrid side-chain placement defect (Phase 18; findings 4.17).** Fixed in `py/martini_prepare_system_lib.py`; the
@@ -36,8 +54,6 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   `_angfix`. At the fixed points no-BP folds -0.111 [-0.160, -0.065] (1.36) and loses mdCATH TM (-0.034, p 7e-8).
 * **Released ff2.1 against retraining (Phases 27-28; findings 1.37).** Every force field this workflow trains from
   ff2.1 folds 0.13-0.23 less than released ff2.1, mostly from epoch 0.
-* **ff3.1.1 and ff3.2.1 (Phases 29-30).** Pooled mode in `training/ff31/rama_basin.py`, depths only (user);
-  continued 76 -> 114 (findings 1.34).
 * **Large proteins de novo (Phase 22; findings 11e).** 155-179-residue proteins end in compact non-native globules.
   The `environment_coverage_hb` typing defect fixed in `src/environment.cpp` and `py/upside_config.py` (3.13).
 * **Upside 3 (Phases 23-24, upside3.md).** The user made martini-dev Upside 3. Audit harness in `tests/`, ledger
@@ -67,21 +83,26 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   code in `scratchpad/boltz_hdx/addon/`. Runs do not reproduce at one seed even in deterministic mode, so E1 reads
   statistically; the toy test passes, so the shortfall is the estimator's variance with Boltz-2's network (10-29).
   Lesson 10.41.
-* **Merged ff3.1 released 10-26** (user: "merge into ff3.1 now and run validation. Remove any existing ff3.1, ff3.2
-  ..."; plan.md Phase 30) to four trees, old sets and results moved aside (`checks/ff31_merged_20261026/release.sh`).
+* **pre31 and pre32 (Phases 30, 33, 37, 38).** The merged pre31 released 10-26 to four trees (user: "merge into ff3.1
+  now and run validation. Remove any existing ff3.1, ff3.2 ..."). User 10-28: pre32 ahead of pre31. pre32 stopped at 95
+  by Phase 33's rule: `n32_04` folds 0.447 (-0.169 against released ff2.1), from tertiary swelling, the unfolded state
+  lowered against native and A193's SARW fix missing (findings 1.37). The fixed-target pre31 (`ff31_nativefix`,
+  Phase 37), the user's choice, released 10-31 to the four trees and the Mac repo and 11-01 to the GPU tree: 44 domains
+  fold 0.631 against released ff2.1's 0.603, mdCATH TM +0.004. Phase 38 arms: DSE off (`ff32_dse0`, `z32_00` 0.575,
+  +0.127 over `n32_00`) and the SI's SARW (`ff32_sarwsi`, 0.446).
 * **glpG on Upside 3 (findings 3.15).** TM4 is lost in prep stage 7.0 under ff2.1; Upside 2's ff2.1 TM4 references
   predate the placement fix (lesson 10.40). A234 (`--force-field` in the hybrid prep) and A235 (side-chain check on
-  the three `sidechain.h5` datasets) deployed to the Upside 3 tree. Block 1 TM4: ff2.1 0.44, the merged ff3.1 0.42,
-  ff3.0 0.85.
-* **10-26, other.** `~/Downloads/rama_all_ff21_ff31.pdf` (every residue, ff2.1 against ff3.1). glpG in a DDM micelle
+  the three `sidechain.h5` datasets) deployed to the Upside 3 tree. Block 1 TM4: ff2.1 0.44, the merged pre31 0.42,
+  pre30 0.85.
+* **10-26, other.** `~/Downloads/rama_all_ff21_ff31.pdf` (every residue, ff2.1 against pre31). glpG in a DDM micelle
   (Phase 31): A236 adds `dihedral_spring`; GROMACS self-assembly coats the belt with heads, so the complex is not used
   yet (findings 7.5).
 * **Python on both Macs (10-26 to 10-27).** Homebrew removed python@3.11, and 3.15 has no wheels for torch, pyhdx or
   scikit-image, so `.venv` on both Macs is Homebrew Python 3.14.10 from `install_python_env.sh` (old venvs kept as
   `.venv.bak_*`). Mac Studio's `source.sh` regenerated and engine rebuilt against `eigen@3`; regress 0 of 4064 differ.
-* **10-28, planning without jobs.** ff3.2 ahead of ff3.1 (user); its beta' step-0 gate (plan.md Phase 33). Training
-  terms for HDX, then large proteins, then IDRs (user's order): M1 on the Mac (findings 5.7, upside3.md 8.2), IDP B0
-  (upside3.md 8.4, plan.md Phase 34); no explicit electrostatic term (findings 10.42). A literature sub-agent once
+* **10-28, planning without jobs.** Training terms for HDX, then large proteins, then IDRs (user's order): M1 on the
+  Mac (findings 5.7, upside3.md 8.2), IDP B0 (upside3.md 8.4, plan.md Phase 34); no explicit electrostatic term
+  (findings 10.42). A literature sub-agent once
   sent the user's email in a Crossref User-Agent header against its instructions (flagged).
 * **Upside 3 harness (10-29).** A237 fixes the stale index oracle; the channel energy steps with no force (findings
   3.14, upside3.md 11 item 15). upside3.md restructured (stages S1-S7, track G), then rewritten to the user's GPU
@@ -94,13 +115,6 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   CUDA 11.5 binary runs on midway2 K80s and midway3 V100/RTX6000/A100. G1-G3 and the hybrid on the device, CPU bitwise
   unchanged; A238; A239 (the g-JF position update rounded the force term away; both engines now use
   x + b dt/m (p + dt/2 f + beta/2)). V1 on every GPU type, V2 by seeds and V3 (10-31) pass.
-* **ff3.2 stopped (Phase 33).** NOT CONVERGED at 76 (`dhb`), extended to 95 and converged; `n32_04` folds 0.447
-  (-0.169 against released ff2.1), so it stops by the phase's rule. Diagnosis: tertiary swelling, unfolded state
-  lowered against native, A193's SARW fix missing (findings 1.37).
-* **ff31_nativefix released 10-31 (Phase 37).** The user chose the fixed-target retrain; released to the four trees
-  and the Mac repo, the merge's results moved aside (`.bak_pre_nativefix_20261031`). 44 domains fold 0.631 against
-  released ff2.1's 0.603; mdCATH TM +0.004. Phase 38 arms: DSE off (`ff32_dse0`, `z32_00` 0.575, +0.127 over
-  `n32_00`) and the SI's SARW (`ff32_sarwsi`, 0.446).
 * **Hybrid glpG HDX lone points (11-01; findings 5.8, lesson 10.46).** User chose "A61 fix + censor"; the membrane
   accessibility gained a core contact radius of 8.12 A (`py/martini_hdx_membrane_accessibility.py`); deck slides
   17-18 rebuilt.
@@ -110,33 +124,27 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   * 10-29 to 10-30: GPU builds g5a, g5b, then g7b installed as the GPU tree's `obj/`.
   * 10-30: `obj_g6c_nofma`, `obj_g7a` and the GPU diagnostic scripts deleted on the cluster and the Mac.
   * 10-31: GPU handoff bundle `checks/handoff_gpu_20261031/`; CLAUDE.md gains the "resume GPU jobs" trigger.
-  * 11-01: the GPU tree's `ff_3.1/rama.dat` replaced by the nativefix release (old kept `.bak_pre_nativefix_20261031`).
 
 ## Week 2026-11-02 to 2026-11-08
 
-* **midway2 fault (21:19 11-01 to about 09:43 11-02).** Lost jobs written as TIMEOUT; ff3.1's 30 broken Peng chains
+* **midway2 fault (21:19 11-01 to about 09:43 11-02).** Lost jobs written as TIMEOUT; pre31's 30 broken Peng chains
   restarted from their checkpoints.
-* **ff3.2's end of training (11-02).** User: "we do not need convergence, as stated by Peng and Jumper". The
-  convergence gate is replaced by FF2's 76 steps; step 76 stands unless an earlier epoch folds better at p < 0.05
-  (findings 1.23, 10.48).
-* **ff3.2 under the native-basin restraint (plan.md Phase 38).** `z32_00`'s remaining loss is tertiary, through
-  side-chain hydrophobe coverage and burial (findings 1.37). User chose holding the restrained replica in the native
-  basin (`ConDiv_basin.py`, `ff32_basin`): its epoch passed (folded 0.630) and it was adopted 11-03. `w32_03` chosen
-  11-04, level with released ff2.1; mdCATH +0.078 folded, +0.012 TM. Full validation via
-  `checks/ff32_validate_20261104/submit.sh`.
-* **ff3.2 loses BBA (11-05; findings 1.39).** At T 0.65 BBA becomes one helix, mostly through the backbone burial
-  scale; on mdCATH ff3.2 is only 1% of residues more helical than the all-atom reference (ff2.1 0.6%). The 11-06
-  interim Peng read is level (dTM -0.004 [-0.017, +0.009]).
-* **`ff32_pcd57` (11-06 to 11-08; findings 1.40, 10.52, 10.54).** User: "fix the ff3.2, train it and re-do the
-  validations". Persistent free chains, and (after Jumper's suggestion of more proteins a round) the user's 57
-  proteins a step for 80 steps. Step 80 chosen 11-08 (44 domains 0.706, +0.091 over released ff2.1); `ff_3.2_p57_09`
-  staged and fully validated; mdCATH TM +0.018 [+0.012, +0.025].
+* **End of training (11-02).** User: "we do not need convergence, as stated by Peng and Jumper". The convergence
+  gate is replaced by FF2's 76 steps; step 76 stands unless an earlier epoch folds better at p < 0.05 (findings 1.23,
+  10.48).
+* **pre32 (plan.md Phase 38, 11-02 to 11-08).** `z32_00`'s remaining loss is tertiary, through side-chain hydrophobe
+  coverage and burial (findings 1.37); holding the restrained replica in the native basin (`ConDiv_basin.py`,
+  `ff32_basin`) was adopted 11-03, and `w32_03` was level with released ff2.1. At T 0.65 BBA becomes one helix, mostly
+  through the backbone burial scale (findings 1.39). `ff32_pcd57` (user: "fix the ff3.2, train it and re-do the
+  validations"): persistent free chains and, after Jumper's suggestion, 57 proteins a step for 80 steps; step 80
+  (`ff_3.2_p57_09`) folds 0.706 on the 44 domains, +0.091 over released ff2.1, mdCATH TM +0.018 [+0.012, +0.025]
+  (findings 1.40, 10.52, 10.54).
 * **Most-probable-state side chain (Phase 39, 11-03 to 11-06).** The PI's request; user: "Do not make the core
   engine change git commitable". Patch in git-ignored `scratchpad/bpmax_20261103/`; `ff21_bpmax_dt009` converged at
   76. Mean TM level with the BP control, above the fixed-state arm, below released ff2.1 on both panels (findings
   1.38). Peng arms run as `ff_2.1_bpmax38`.
-* **ff3.0 and ff3.1 transitional (11-05).** User: "ff3.1 and ff3.0 no longer matters, if the ff3.2 validation is
-  positive. they are transitional". The Peng scorer cannot score ff3.1's de novo arms once native replicas are gone
+* **pre30 and pre31 transitional (11-05).** User: "ff3.1 and ff3.0 no longer matters, if the ff3.2 validation is
+  positive. they are transitional". The Peng scorer cannot score de novo arms once the native replicas are gone
   (findings 10.51); fix deferred. Phase 32 failed by its rule (11-04).
 * **Boltz (diffusion_dynamics.md Phases 1-3).** m-values added at the PI's request ("We also care about the slopes";
   findings 10.50). E1 closed 11-03. Phase 3, replica exchange on frozen Boltz-2: the T0 toy passes; T1, T1b and T1d
@@ -153,9 +161,9 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   * 11-02: `/beagle3`'s inode grace expired, losing the glpG GPU probe and Boltz's 16,384-particle arms. Cleanup:
     discards and read V100 probe replicas deleted; `chi1_perplexity`, `pylibs` and GPU builds before g7b packed into
     tars in `checks/disk_reclaim_20261102/`; g9a installed after.
-  * 11-02: retired ff3.1 glpG replicas (180 G) and failed or superseded ff3.0 Peng replicas (44 G) deleted.
+  * 11-02 to 11-08: retired pre30, pre31 and pre32 data deleted, about 1.2 T: glpG and Peng replicas, sets, HDX frame
+    copies, analysed trajectories, `a32` and `w32_03`'s validation runs (`reclaim_ff3x_20261103.sh`; readouts archived).
   * 11-03: Boltz Phase 0-1 run data (23.8 G) and BioEmu2's samples, env and weights (11 G) deleted.
-  * 11-03: retired ff3.1 sets and ff3.0 HDX frame copies deleted, 486 G (`reclaim_ff3x_20261103.sh`).
   * 11-03: Boltz `cache/mols/` deleted and `boltz_hdx/.venv` packed into `boltz_venv.tar` on `/project`, then
     deleted; unpack both before any E1 rerun.
   * 11-03: tree `/project/trsosnic/yinhan/upside2-md-bpmax` built on midway2, plus `obj_preangfix` for steps 0-37.
@@ -164,17 +172,15 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
     `checks/archive_1102_20261104/`), 559 GB of trajectories deleted (`checks/disk_reclaim_20261104/`).
   * 11-04: `/beagle3` `anaconda/` replaced by `/project/trsosnic/shared/anaconda_py39` (backup
     `shared/archive/beagle3_anaconda_20261104.tar`) and deleted; files 1,163,216 to 656,016.
-  * 11-04: analysed ff3.0 (260.3 GB) and ff3.1 (129.9 GB) trajectories and `a32` (43.0 GB) deleted, readouts archived.
   * 11-06: midway2-0261 excluded (its group-name lookup breaks `module` init).
-  * 11-08: `w32_03`'s validation runs deleted (Peng 30 GB, mdCATH 47 GB, glpG 9.3 GB, staged copies).
 
 ## Week 2026-11-09 to 2026-11-15
 
 * **Boltz (11-09).** T2d: V70 too stable by more than a decade; I13, W45 and L67 unresolved. E2a, plain Boltz-2 on
   Ferrari et al.'s 11 HDX-NMR domains, submitted (Decision 10); midway3-0286's faulted GPU excluded from its jobs.
 * **The DSE (11-09; findings 1.41).** Without it the contrast alone takes the backbone solvation scale to zero. Peng
-  (via the user): ff2.1 used lambda 0.3 after a training not from scratch, raised 0.1 -> 0.2 -> 0.3. ff3.3 =
-  `ff33_ramp57`, from ff3.2's step 80 on that schedule.
+  (via the user): ff2.1 used lambda 0.3 after a training not from scratch, raised 0.1 -> 0.2 -> 0.3. pre33 =
+  `ff33_ramp57`, from pre32's step 80 on that schedule.
 * **Why our trainer pushes ff2.1 off (11-10; plan.md Phase 38, findings 1.42).** The backbone burial scale carries the
   loss; ff2.1's burial edit is not the cause. Native out of the swaps and coil starts are not the difference, Jumper's
   learning rate sets only the speed, dt 0.015 moves the balance +0.069 but not all the way. Peng's FF2 trainer not
@@ -184,22 +190,21 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
 * **Engine parity (11-11; findings 9v).** On Peng's 2021 Upside the burial scale balances at lambda* +0.047, as on ours
   (+0.018): the engine is not the difference.
 * **Constrained DSE rejected, early stopping adopted (11-11).** User: "you are essentially just twisting lambda" (lesson
-  10.58); the constrained ff3.4 cancelled. Early stopping is the one-standard-error rule on the 44-domain panel in TM
-  and Ca-RMSD (`checks/early_stop_20261111/`). A lambda-0.3 ff3.4 started and was cancelled the same night.
-* **ff3.3 (11-11 to 11-12; findings 1.43).** `r33_19` chosen, level with released ff2.1 (TM -0.003); mdCATH -0.006.
-  The extension `ff33_ext57` ended when the stopping rule fired at epoch 23. The 44-domain panel predicts mdCATH
-  (Spearman +0.98) but not Peng's native arms.
-* **BBA and BBL (11-12 to 11-13; findings 1.44, lesson 10.61).** ff3.3's push toward non-native sits in the side-chain
-  file, the Rama maps and side-chain burial; by swap, ff2.1's map restores BBA in ff3.3. ff3.3's glpG TM4 0.555
-  (ff3.2 0.773).
-* **11-13: validations of ff3.1, ff3.2 and ff3.3 cancelled** (user: their training is flawed); runs and scores kept.
-  `ff33_dsemap57` (the map in the DSE, the user's design) started.
+  10.58); the constrained-DSE pre32 continuation (`ff32_dsecon57`, then called ff3.4) cancelled. Early stopping is the
+  one-standard-error rule on the 44-domain panel in TM and Ca-RMSD (`checks/early_stop_20261111/`). A lambda-0.3 run
+  from pre32's start (`ff34_lam03_57`) started and was cancelled the same night.
+* **pre33 (`ff33_ramp57`, 11-11 to 11-13; findings 1.43, 1.44).** `r33_19` chosen, level with released ff2.1 (TM
+  -0.003), mdCATH -0.006; the extension `ff33_ext57` ended when the stopping rule fired at epoch 23. The 44-domain panel
+  predicts mdCATH (Spearman +0.98) but not Peng's native arms. Its push toward non-native sits in the side-chain file,
+  the Rama maps and side-chain burial; by swap, ff2.1's map restores BBA (lesson 10.61). glpG TM4 0.555 (pre32 0.773).
+  11-13: the validations of pre31, pre32 and pre33 cancelled (user: their training is flawed); `ff33_dsemap57` (the
+  map in the DSE, the user's design) started.
 * **DSE fixes (11-14 to 11-15; findings 10.65-10.67).** `ff33_sarwfix57`: the SARW on ff2.1's own `rama.dat`.
   `ff33_depthgrad57`: exact per-frame depth derivatives. `ff33_sisarw57`: the SARW's backbone burial term removed, as
   the SI, master and the user's 10-22 ruling have it (my "FF2's code" advice was wrong). The side-chain lead rejected.
 * **Machines and disk.**
-  * 11-11 to 11-12: both ff3.4 run directories deleted (`ff34_lam03_57`; `ff32_dsecon57`, 39 GB); `/project` 824 GB
-    free.
+  * 11-11 to 11-12: both cancelled pre32 continuations' run directories deleted (`ff34_lam03_57`; `ff32_dsecon57`,
+    39 GB); `/project` 824 GB free.
   * 11-13: `ff33_ext2_57`'s unrun directory (296 MB) deleted.
   * 11-15: `mdw2_master.exp` fixed to keep the midway2 master alive (`scratchpad/mdw2_keepalive.sh`).
   * 11-15: Mac Studio reclaim, 168 -> 336 GiB free: 1,406 trajectory `.up` files in retired scratchpad tests,
@@ -215,13 +220,10 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   the cliff. The user then set ff3.x's success criterion (TM above released ff2.1, BBA, BBL and TM4 held; the cliff
   does not count; findings 10.73) and had the run cancelled and deleted.
 * **Crystal environment (Phase 40, 11-18; findings 1.45).** The lattice does not carry the crystal advantage.
-* **`ff3x_bbenv21`, ff3.3 from `ff_bba_32bbenv21` (to 11-20).** Checkpoint rule fixed 11-19 in
-  `checks/ff3x_bbenv21_20261117/README.md`. Test 1 failed at every checkpoint read (TM 0.628-0.655 against 0.682).
-* **`ff3p_bbenv21` at Peng's settings (11-19 to 11-20).** Per-group DSE, his rates and regulariser (100 times ours,
-  findings 9x), 4000 tu; test 1 failed at every checkpoint read (-0.039 to -0.050). Lesson 10.70: zsh loops go in
-  bash files.
-* **Full validation of `x3_03` and `xp_03` (11-20)**, BBA and BBL first (`checks/ff33_fullval_20261120/`, 72 jobs).
-* **The Upside 3 retrain `ff3x_u3` (plan.md Phase 41)** running from 11-22.
+* **pre33's recipe from `ff_bba_32bbenv21` (11-17 to 11-20).** `ff3x_bbenv21` (checkpoint rule in
+  `checks/ff3x_bbenv21_20261117/README.md`) and `ff3p_bbenv21` at Peng's settings (per-group DSE, his rates and
+  regulariser, 100 times ours, findings 9x) both failed test 1 at every checkpoint read. Full validation of `x3_03`
+  and `xp_03`, BBA and BBL first (`checks/ff33_fullval_20261120/`). Lesson 10.70: zsh loops go in bash files.
 * **Machines and disk.**
   * 11-16: MacBook Pro reclaim, 451 -> 602 GiB free: 700 trajectory files (35.2 GB), superseded audit fixtures, the
     Boltz sandbox, dead venv backups, the EDGAR HTTP cache (91 GB), `~/Documents/inv-bak` and model caches
@@ -231,10 +233,12 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
 
 ## Week 2026-11-23 to 2026-11-29
 
-* **`ff3x_u3` and the DSE reference bug (11-22 to 11-23; findings 1.46, 10.77, 10.78).** TM4 swaps of `x3_03`: the
-  H-bond file and Rama library pass, the whole Rama and pair table fail. The SARW ran ff2.1's map and the depth prior
-  was centred on it: `ff3x_u3` cancelled, the repaired `ff3x_u3r` submitted. Upside 3 references (ff2.1 and the
-  start: panels, BBA and BBL, glpG TM4) submitted on A241.
+* **pre3x on Upside 3 and the DSE reference bug (Phases 41, 44, 11-22 to 11-26; findings 1.46, 1.48, 10.77, 10.78).**
+  The Upside 3 retrain `ff3x_u3` ran from 11-22. TM4 swaps of `x3_03`: the H-bond file and Rama library pass, the whole
+  Rama and pair table fail. The SARW ran ff2.1's map and the depth prior was centred on it: `ff3x_u3` cancelled, the
+  repaired `ff3x_u3r` submitted. In `ff3x_u3r` BBA's collapse traces to the H-bond drift, TM4 to an alpha_L-favouring
+  glycine map; `ur_02` is the one checkpoint passing all four tests. Upside 3 references (ff2.1 and the start: panels,
+  BBA and BBL, glpG TM4) submitted on A241.
 * **Side-chain arms on Upside 3 (Phase 42, 11-24 to 11-27).** The October arms share A193 and ran on pre-audit Upside 2
   (findings 1.21); user: "yes. rerun them all". All converged at 76. TM, 44 domains / mdCATH: ff2.1 0.679 / 0.727,
   ctrl 0.654 / 0.699, bpmax 0.652 / 0.698, nobp 0.620 / 0.658; Upside 2's verdict holds. Peng's benchmark for them
@@ -243,16 +247,13 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
 * **glpG TM4 run to run (Phase 43, 11-25; findings 3.16, 10.79, 10.80).** TM4 starts to unwind within 51 tu of the
   release, whose trajectory sets block 1; a TM4 glycine at phi > 0 locks the fray. The implicit membrane model is no
   reference (user).
-* **Why `ff3x_u3r` fails (Phase 44, 11-26; findings 1.48).** BBA's collapse traces to the H-bond drift, TM4 to an
-  alpha_L-favouring glycine map. `ur_02` is the one checkpoint passing all four tests.
-* **`ff3x_u3p` (11-26 to 11-27).** Adam groups on the NSE alone with Gaussian priors on the start. Through the user's
-  corrections the Rama design went from a glycine balance prior, own-data depths and thin cells at the original map
-  to glycine not set ("We do not need to set GLY"; lesson 10.81), a start from ff2.1, and a support-graded penalty on
-  every depth ("I prefer to have a penalizing function"), kept at 0.20 / 400. Full run on the user's "you should
-  continue training instead of stopping" (lesson 10.83).
-* **`ff3x_u3p` checkpoints (to 11-29; findings 1.49).** Test 1 passes from `up_01` (+0.014 to +0.032); BBA holds
-  early, BBL is the open test; test 4 for every checkpoint (user: "All, and each new epoch"). User 11-29: keep one
-  checkpoint at the end; prune one once a later one validates better.
+* **pre33 (`ff3x_u3p`, 11-26 to 11-29; findings 1.49).** Adam groups on the NSE alone with Gaussian priors on the
+  start. Through the user's corrections the Rama design went from a glycine balance prior, own-data depths and thin
+  cells at the original map to glycine not set ("We do not need to set GLY"; lesson 10.81), a start from ff2.1, and a
+  support-graded penalty on every depth ("I prefer to have a penalizing function"), kept at 0.20 / 400. Full run on
+  the user's "you should continue training instead of stopping" (lesson 10.83). Test 1 passes from `up_01` (+0.014 to
+  +0.032); test 4 for every checkpoint (user: "All, and each new epoch"). User 11-29: keep one checkpoint at the end;
+  prune one once a later one validates better.
 * **Training sets and the trainer in the repo (Phases 45-46, 11-29; findings 1.50).** Metadata only (user: "do not
   download them yet"); expanded list of 4,561 proteins (69% AlphaFold). `training/` rewritten as a publishable,
   site-neutral folder, code unchanged, sets under `training/sets/`.
@@ -273,20 +274,21 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
 
 * **Expanded list (11-30).** 40 AlphaFold membrane proteins dropped by TMbed (`build/af_tmbed.py`): 4,521 proteins.
   After the crop pilot (crops 1.07 times a whole-protein fit, M set to 100) an epoch is about 71 h and 56,500 SU.
-* **`ff3x_u3p` finished (11-30).** `up_03` passes tests 1-4 and beats ff2.1 on test 1; BBA falls at every later
+* **pre33 (`ff3x_u3p`) finished (11-30).** `up_03` passes tests 1-4 and beats ff2.1 on test 1; BBA falls at every later
   checkpoint (findings 1.49).
 * **The side-chain core tear (11-30; findings 3.17).** The force is the gradient of an energy singular where two
   side-chain beads meet; ff2.1 has it too. Fix A242 (smoothstep on the angular amplitude, `bead_interaction.h`); user:
   "implement it and re-train it. Use CPU" (Phase 49). Its CPU retrain `ff3x_u3c` was built and relaxed; its gate was
-  cancelled when ff3.4 took its place.
+  cancelled when the ff3.0 training took its place.
 * **Rama PDF and contexts (11-30).** `~/Downloads/rama_all_ff21_ff33.pdf` from `up_09` (at most 1.6% of probability
   changes basin). Glycine's alpha_L excess is one-signed in every context (Phase 50, findings 1.52).
-* **ff3.4 (Phase 52, `ff34.md`).** ff2.1 retrained on the tear-fixed engine under a weaker Rama prior, launched 11-30;
-  made uniform before any step at the user's correction ("you treat GLY alpha R and L differently with others ... use
-  it as a measurement"; findings 10.85), prior 0.50 / 100. Phase 51's swaps into ff2.1 read: `up_03`'s side-chain file
-  +0.027 TM, its map +0.008.
-* **ff3.4 checkpoints (12-03 to 12-04).** `f34_00` not better than ff2.1 on test 1, `f34_01` fails TM4, `f34_05` to
-  `f34_09` fail BBA (falling since epoch 4); candidates `f34_02` to `f34_04`. Each failure pruned at the user's word.
+* **The ff3.0 training (Phase 52, `ff30.md`).** ff2.1 retrained on the tear-fixed engine under a weaker Rama prior,
+  launched 11-30; made uniform before any step at the user's correction ("you treat GLY alpha R and L differently with
+  others ... use it as a measurement"; findings 10.85), prior 0.50 / 100. Phase 51's swaps into ff2.1 read: `up_03`'s
+  side-chain file +0.027 TM, its map +0.008.
+* **The ff3.0 training's checkpoints (12-03 to 12-04).** `f34_00` not better than ff2.1 on test 1, `f34_01` fails TM4,
+  `f34_05` to `f34_09` fail BBA (falling since epoch 4); candidates `f34_02` to `f34_04`. Each failure pruned at the
+  user's word.
 * **`f34_03`'s full validation (Phase 53, 12-04 to 12-05; `checks/ff34_fullval_20261204/`),** ff2.1 rerun beside it on
   the tear-fixed engine. mdCATH passes (TM +0.030 [+0.022, +0.038]); h fails by the rule (+0.118 [+0.021, +0.222]),
   from slower unfolding within the 8000 tu visit: at 32000 tu `f34_03` unfolds four of its five held proteins (post hoc
@@ -329,7 +331,7 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
 
 ## 2026-12-10
 
-* ff3.4 temperature calibration (Phase 54; user: "f34_03 + ff2.1", "Peng's FF2 lengths"): none of Peng's calibration
+* ff3.0 temperature calibration (Phase 54; user: "f34_03 + ff2.1", "Peng's FF2 lengths"): none of Peng's calibration
   runs or scripts survive, so `upside3_validation/tcal/` was built on midway2 (13 design chains, the FF2 ladder,
   `tcal_fit.py` recovers Peng's c 0.697 against 0.700). Jobs held and switched to `--log-level detailed` before
   release; about 24,600 SU. findings 11b, upside3.md 6.4.
@@ -432,3 +434,33 @@ direction in `plan.md`. Condensed 2026-12-13: weeks before 12-07 are summarised;
   the voxel score rms 0.185 over the 45 channels; one 200 tu visit of 4uuj healthy (KE/1.5kT 1.019, C-N 1.92 A).
 * Slip: the first fit of the score's constants used C-alpha and CB occluders, the engine CBs only (engine rms 0.245
   against the fit's 0.195); refit for CB occluders (findings 11h, lesson 10.90).
+
+## 2026-12-18
+
+* beagle3 complaint (CPU-only jobs on its GPU nodes): the membrane training chain `memb-condiv` (steps 0-9 done on
+  beagle3) cancelled during step 10 with its queued successor, and resubmitted on midway3 caslake from step 9's
+  checkpoint (user: "if you think we have enough SU on midway2/3, run them there"). The GPU trainer cannot take it:
+  the membrane nodes have no device implementation. The validation's reference arm had finished on beagle3 (54 of
+  54); the new arm goes to caslake. beagle3 is GPU-only from now on: `CLAUDE.md`, `plan.md` (Phase 56 compute decision,
+  standing rule), `findings.md` 10.91 (lesson), `remote_jobs.md`, `training/membrane/README.md`, and on the cluster
+  `slurm/README.md` and both membrane run directories' `slurm.args`.
+* 5h36's C-N of 3.72 A at step 9, debugged at the user's word (jobs `memb-tear`, `memb-tear-fine` on caslake): the
+  visit reran exactly from its seed; a native non-proline cis peptide's flip straightens a backbone angle, where the
+  omega and phi springs are singular, and the replica blows up for 20 tu or more (findings 3.18). Decision on a fix
+  left to the user. Training chain running on caslake since 10:58 (step 10).
+* Status pass 17:34 (user: "check if the remote jobs are completed"): not all done. Finished since 12-17 14:56: d44
+  (88 of 88, read), tcal 25 of 26, l2's coil ff2.1 arm, membrane training steps 10-11 (healthy, CN_max at most 2.04
+  A); the tg test was closed by the user 12-17. Running: tcal's last melt (about 12-19 morning), three l2 arms (12-19
+  to 12-20), membrane steps 12-16 (about 12-19 morning). No failures. `remote_jobs.md` (snapshot, rows; d44 and tg
+  rows removed), `plan.md` (Phase 53 step 6 closed with its result, Phase 43 step 4b's close).
+
+## 2026-12-19
+
+* h left f34_03's rule (user: "check if [h] is claimed by Jumper or Peng, if not we do not need it", then "ok"). It
+  is our own 11-09 DSE diagnostic, which neither Jumper nor Peng uses, and from one native-start visit it mixes
+  residual structure with unfolding speed. No h job was running (h finished 12-04). The replacement is Peng's own
+  residual H-bond ratio at Tm (JCTC 2022 Fig 3B, S7), read from the tcal melts, its rule fixed in `tcal/README.md`
+  before any of their H-bonds were read. `tcal_fit.py` computes it (backup `.bak_pre_hbratio_20261219`); `selftest`
+  passes on synthetic H-bond melts (split within 0.72 H-bonds of the density minimum, r within 0.0034; unimodal case
+  flagged). Records: `plan.md` Phases 53-54, `remote_jobs.md`, `ff30_fullval_todo.md` (brought up to date),
+  `findings.md` 1.41 and 11b, on the cluster `tcal/README.md` and `checks/ff34_fullval_20261204/README.md`.

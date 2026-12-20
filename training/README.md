@@ -2,7 +2,7 @@
 
 The FF2 dual-target contrastive-divergence trainer (`ConDiv.py`; the method is ff2.1's, Peng et al., JCTC 2022, SI
 "Parameterization by Contrastive Divergence"), on the Upside 3 engine. The module docstring lists every departure from
-the SI with its reason. The code began as the trainer of the ff3x_u3p run (ConDiv.py md5 `6d146241`, rama_basin.py
+the SI with its reason. The code began as the trainer of the ff3x_u3p run (pre33; ConDiv.py md5 `6d146241`, rama_basin.py
 `c3515c54` on midway2). The build and seed reproduce that run's seeded checkpoint, and `set_priors.py` its prior widths
 bitwise (checked 2026-11-29; plan.md Phase 46). The one exception is the depths' native-site counts, equal to 8e-15
 relative: that run summed them in an unseeded order. The GPU engine (2026-11-30, plan.md Phase 48) left the CPU's
@@ -117,3 +117,12 @@ the mean of the parameters after each of the epoch's steps, with the epoch's dep
   about 10 cores busy.
 - **Opening a `.up` with PyTables before constructing `ue.Upside` makes the engine fail to initialise.** Construct
   the engine first, then read arrays.
+
+## Retired trainings (renamed 2026-12-19)
+
+| name | called before 2026-12-19 | what it was |
+|---|---|---|
+| pre33 | ff3.3, here the tight-prior run `ff3x_u3p` | the run this trainer began as; ff3.0 (called ff3.4 before 2026-12-19) loosened its depth prior |
+
+Run names and paths keep their old names. Full detail before this cleanup is in git history (last commit before
+2026-12-19).

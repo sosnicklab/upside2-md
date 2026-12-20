@@ -4,9 +4,13 @@ Knowledge base for this branch: standing rules and the measurements behind them,
 Ramachandran work (1), how the hybrid is put together (2), defects whose causes are established (3),
 what the hybrid still gets wrong (4), HDX (5), reusable diagnostics (6), system preparation and
 bilayer physics (7-8), the nanoparticle campaign (9), the trainer and glycine-map history (9c-9w),
-cluster lessons (10), references (11) and claims that turned out to be wrong (12). Old update numbers
-("findings 103") are kept inline where code or other files cite them. Job state lives only in
+cluster lessons (10), references (11), claims that turned out to be wrong (12) and the retired trainings (13).
+Old update numbers ("findings 103") are kept inline where code or other files cite them. Job state lives only in
 `remote_jobs.md`. The full pre-condensation text is in `backup/md_2026-12-13/`.
+
+Names (renamed 2026-12-19): ff3.0 is the released force field (tag `f34_03`, cluster `parameters/ff_3.4_03`; called
+ff3.4 before 2026-12-19). The trainings before it are pre30, pre31, pre32, pre33 and pre3x (section 13). In records dated
+before 2026-11-30, "ff3.0" means the glycine-map force field, now pre30. Paths and tags keep their old names.
 
 ---
 
@@ -252,7 +256,7 @@ ff30_basin epoch-0 data, offsets zero (`checks/param_data_audit.py`, `basin_sche
 * **The left/right mixture gives pre-proline residues three times the alpha_R of NDRD's pre-proline
   map** (`checks/prepro_mixture.py`). Ting's product rule (`upside_config
   --rama-library-combining-rule product`) fixes pre-PRO but breaks GLY|GLY symmetry.
-* **The reduced set** the basin-offset ff_3.0 trained (adopted by the user 2026-09-28): GLY|X (aR, aL,
+* **The reduced set** the basin-offset pre30 trained (adopted by the user 2026-09-28): GLY|X (aR, aL,
   beta), GLY|GLY (helix, beta; tied), X|right|PRO (aR, beta), 158 offsets on 60 maps.
 * **Literature** (survey 09-28; the Peng 2022 PDFs are in `~/OneDrive - The University of Chicago/`).
   Pre-Pro is by far the largest neighbour effect (Ho & Brasseur, BMC Struct Biol 2005; Ting et al.,
@@ -265,8 +269,7 @@ ff30_basin epoch-0 data, offsets zero (`checks/param_data_audit.py`, `basin_sche
 
 ### 1.14 The X|right|PRO offsets were capped by the mixture and had no pre-proline signal to fit (2026-09-30)
 
-Finished `ff30_basin` run (round 6 is the basin-offset ff_3.0 released and withdrawn 09-30, which
-`ff_3.0` means in 1.14-1.17); scripts `prepro_*.py` in `/project/trsosnic/yinhan/checks/`.
+Finished `ff30_basin` run (round 6 is the basin-offset pre30, released and withdrawn 09-30); scripts `prepro_*.py` in `/project/trsosnic/yinhan/checks/`.
 
 * **The mixture caps any right-map offset**: free pre-PRO alpha_R stayed 0.098-0.108 as the offsets
   rose to +0.58; even an infinite offset reaches only 0.144-0.146. "Converged" meant prior-limited: the
@@ -348,30 +351,25 @@ context (GGG is achiral); against GGG J-couplings (Andrews et al., Biomolecules 
 
 ### 1.17 Round 3, the physics glycine map: the selection panel, the first epoch, and glycine's own H-bond offsets (2026-10-01/02)
 
-**The selection panel** (plan.md Phase 8; `/project/trsosnic/yinhan/ff3_selection`): the 44 all-L CATH
-domains of Charron et al. (ff99SB-ILDN, 300 K) against Upside native-start runs at T 0.8 (4 x 8,000 tu
-per domain). The error is Upside minus all-atom population of each residue's all-atom majority basin
-in folded frames (Q above the all-atom 5th percentile), SE by bootstrap over domains, checkpoints
-compared paired; beta is scored by the extended region (beta + pPII), since ff2.1's beta-basin miss is
-a phi shift into pPII. Released ff2.1: folded 0.615, helix -0.018 +- 0.004, helical glycine (34) -0.081
-+- 0.049, left-handed glycine (74) +0.029. The physics (AWH) map alone (`ff21_awh`) costs natively
-left-handed glycines ~9 points of alpha_L: what is missing is a glycine context term, not the map.
+Round 3 of pre30 (plan.md Phase 8) tried the physics (AWH) glycine map, then glycine's own H-bond offsets; neither was
+released. The panel, the first-epoch mechanism and the gradient split stay in use.
 
-**One epoch of training moves helices and helical glycines away from all-atom** (41 domains; folded /
-helical Gly / margin E_other - E_alpha): released ff2.1 0.615 / -0.081 / 0.192; the ff2.1 workflow with
-NDRD, epoch 0 (`fp_e00`) 0.531 / -0.077 / 0.129; ff30_gly (AWH map), epoch 0 (`e00`) 0.487 / -0.136 /
-0.057. Putting ff2.1's `sidechain.h5` back (`e00_rot21`) folds 0.583 and restores helix and helical
-glycines; `hbond.h5` or `sheet` restore helical glycines only.
+**The selection panel** (`/project/trsosnic/yinhan/ff3_selection`): the 44 all-L CATH domains of Charron et al.
+(ff99SB-ILDN, 300 K) against Upside native-start runs at T 0.8 (4 x 8,000 tu per domain). The error is Upside minus
+all-atom population of each residue's all-atom majority basin in folded frames (Q above the all-atom 5th percentile),
+SE by bootstrap over domains, checkpoints compared paired; beta is scored by the extended region (beta + pPII), since
+ff2.1's beta-basin miss is a phi shift into pPII. Released ff2.1: folded 0.615, helix -0.018 +- 0.004, helical glycine
+(34) -0.081 +- 0.049, left-handed glycine (74) +0.029. The physics map alone (`ff21_awh`) costs natively left-handed
+glycines ~9 points of alpha_L: what is missing is a glycine context term, not the map.
 
-* **(A) The workflow itself weakens helices and folds in its first epoch, with either map, through
-  the side-chain pair update.** The update is a noise-driven random walk (31,420 coefficients:
-  `||mean g|| / mean||g||` 0.107 against 0.229 for noise; cosine with the mean gradient +0.12 against hb
-  +1.00). Adam steps every coefficient by ~lr whatever its sign consistency, so a table at its fixed
-  point diffuses (rms 0.44 in 19 steps). Hence ff3.0's 10x smaller side-chain learning rate.
-* **(B) The AWH map adds the glycine-specific damage**: the helical glycines' extra loss is the H-bond
-  drift; the left-handed loss is the map's own.
-* So ff2.1 is not at this trainer's fixed point (1.23), and a release judged "no worse than ff2.1"
-  cannot pass while (A) stands.
+**The workflow weakens helices and folds in its first epoch, with either map, through the side-chain pair update**
+(41 domains, folded fraction: released ff2.1 0.615, the ff2.1 workflow with NDRD 0.531, with the AWH map 0.487; ff2.1's
+`sidechain.h5` put back 0.583). The update is a noise-driven random walk (31,420 coefficients: `||mean g|| / mean||g||`
+0.107 against 0.229 for noise; cosine with the mean gradient +0.12 against hb +1.00). Adam steps every coefficient by
+~lr whatever its sign consistency, so a table at its fixed point diffuses (rms 0.44 in 19 steps). Hence pre30's 10x
+smaller side-chain learning rate. The AWH map adds the glycine-specific damage (the helical glycines' extra loss is the
+H-bond drift, the left-handed loss the map's own). So ff2.1 is not at this trainer's fixed point (1.23), and a release
+judged "no worse than ff2.1" cannot pass while the side-chain walk stands.
 
 **Gradient split** (NSE and DSE apart; 25 step-0 proteins, ff2.1 + AWH map;
 `/project/trsosnic/yinhan/checks/gradsplit_20261001`; sums over proteins; step = NSE + 0.3 DSE):
@@ -390,14 +388,12 @@ three, suggesting the unfolded ensemble differs from what ff2.1 was trained agai
 threshold as coded (2/3 Rg_low + 1/3 Rg_high of the coldest and hottest replicas) and the SI text's
 (2/3 Rg_native + 1/3 Rg_SARW) differ by ~2%; "threshold as coded" stands.
 
-**Glycine's own H-bond offsets did not deliver.** With the physics map the trainer's only
-(phi,psi)-resolved knob for left-handed glycines is the shared branch energies, so it makes left-handed
-H-bonds cheaper for every residue and helical glycines pay. Round 3 (`ff30_glyhb`) gave glycine its own
-dE_alpha, dE_beta, dE_other (an optional 15-entry `parameters` with a per-residue `residue_class`; a
-12-entry config stays bitwise unchanged, 10.12; released ff3.0 keeps 12 entries). Its epochs fold 0.460
-and 0.469 (start 0.585), worse in helix, with neither glycine class resolved: "RELEASE HELD for the
-user: worse than ff2.1 in helix". The training-ensemble readout disagreed because it averages over the
-epoch's changing parameters, while the panel tests the end checkpoint.
+**Glycine's own H-bond offsets did not deliver** (round 3, `ff30_glyhb`). With the physics map the trainer's only
+(phi,psi)-resolved knob for left-handed glycines is the shared branch energies, so it makes left-handed H-bonds cheaper
+for every residue and helical glycines pay. Glycine's own dE_alpha, dE_beta, dE_other (an optional 15-entry
+`parameters` with a per-residue `residue_class`; a 12-entry config stays bitwise unchanged, 10.12) folded worse in
+helix (0.460 and 0.469 from 0.585), so the release was held. A training-ensemble readout averages over the epoch's
+changing parameters, while the panel tests the end checkpoint.
 
 **Facts for a bottom-up fallback** (proposed 10-01, not approved):
 * ConDiv's derivative step takes any N/CA/C positions (`compute_divergence`), so mapped all-atom
@@ -438,7 +434,7 @@ epoch's changing parameters, while the panel tests the end checkpoint.
 ### 1.19 Glycine's in-chain handedness in all-atom peptides, and the BioEmu-fitted library (2026-10-04)
 
 The BioEmu-map line built here (the central-glycine row of `rama31.dat`, the ff30_bio runs) was dropped
-by the user on 10-11 for the basin-depth path; ff3.0 is NDRD plus one trained depth pair (1.26-1.27).
+by the user on 10-11 for the basin-depth path; pre30 is NDRD plus one trained depth pair (1.26-1.27).
 The measurements hold.
 
 * **Glycine inside a chain favours alpha_L**: in BioEmu's plain MD of 1,100 L-only octapeptides (Lewis
@@ -463,7 +459,7 @@ The measurements hold.
 gave -0.014 [-0.041, +0.012]; the user trained despite the CI including zero, since no push was left
 for other terms to absorb: ff30_bio with the library frozen, and ff30_gdepth with glycine's alpha_R /
 alpha_L depths trainable on ff2.1's own library (one pooled pair on the GLY|X maps, started at
-BioEmu's weights c_aR -0.0918, c_aL +0.4621), so BioEmu is the external check. gdepth became ff3.0.
+BioEmu's weights c_aR -0.0918, c_aL +0.4621), so BioEmu is the external check. gdepth became pre30.
 
 ### 1.20 Upside's poly-glycine is chiral; the all-atom chain cannot be (2026-10-05)
 
@@ -488,13 +484,10 @@ dt 0.009 (`ff30_bio_dt009`, `ff30_gdepth_dt009`, control `ff21_ctrl_dt009`); at 
 1-2% hot, at 0.009 KE/1.5kT median 1.005 and no destroyed replica in 2,136 protein-steps. dt does not
 set the helix drift.
 
-**The round-4 panels** (44-domain panel; per-epoch folded fractions in 1.37's table): both designs lose
-~0.125 of folded frames in epoch 0 (0.60 -> 0.48) and 0.013-0.020 in each later epoch, the start
-dominating each end in helix; no glycine class is resolved. ff_3.0_gdepth (`d9_03`, step 75) folds
-0.464 against gdepth_start's 0.603. Slower or frozen H-bond and sheet training (`_si`, `_fz`) loses more
-folding than the port rates (bz_00 0.450 against b9_00 0.478, dz_00 0.432 against d9_00 0.477), a
-consistent direction, not a test. The panel is solvated, so the side-chain/lipid table (4.15) does not
-enter it.
+**The round-4 panels** (44-domain panel): both pre30 designs lose ~0.125 of folded frames in epoch 0 (0.60 -> 0.48) and
+0.013-0.020 in each later epoch, with no glycine class resolved; the released pre30 (`d9_03`, step 75) folds 0.464
+against its start's 0.603 (1.37). Slower or frozen H-bond and sheet training (`_si`, `_fz`) loses a little more, a
+consistent direction, not a test. The panel is solvated, so the side-chain/lipid table (4.15) does not enter it.
 
 **The side-chain verdict: BP against no-BP** (user 10-17: `ff_2.1_nobp`, the deterministic side chain,
 against its control `ff_2.1_ctrl38` on held-out proteins; detail in
@@ -518,9 +511,9 @@ against its control `ff_2.1_ctrl38` on held-out proteins; detail in
   0.42 de novo, SI Fig S5; control 0.486 / 0.299). Not the scoring (the same scorer gives Peng's FF1
   trajectories 0.48 / 0.36, 11c); alpha3d and homeodomain unfold at their cold rungs. The deficit is
   shared, so it is not the side chain; it matches the folding the retraining lost (1.37).
-- **ff3.3's stale-reference bug (10.78) is absent from the three arms** (user 11-24; read only):
+- **pre33's stale-reference bug (10.78) is absent from the three arms** (user 11-24; read only):
   `ff21_nobp_dt009`, `ff21_ctrl_dt009`, `ff21_bpmax_dt009` (1.38) ran `ConDiv.py` md5 `8977d7f7` with
-  the step's own force field as DSE reference. They share two SI departures with every ff3.3 line
+  the step's own force field as DSE reference. They share two SI departures with every pre33 line
   before `ff33_sisarw57`: the SARW keeps the backbone burial term (A193), and the sheet mixing takes no
   DSE row.
 - **On Upside 3 the verdict holds** (user 11-24: "yes. rerun them all"; plan.md Phase 42; read 11-27).
@@ -531,19 +524,16 @@ against its control `ff_2.1_ctrl38` on held-out proteins; detail in
 
 ### 1.22 Round 4 after one epoch: the panels lose folding as round 3's did (2026-10-06)
 
-* Frozen BioEmu (`b00`, 0.465 folded) and trained depth (`d00`, 0.471) end epoch 0 alike from starts at
-  0.60, each dominated by its start in helix, as round 3's did (1.17). The matched control (`c9_00`,
-  ff2.1's own library) loses at least as much (0.390), so the panel's loss comes with the training
-  itself, not the glycine change. This is the panel, not TM4 (10.19).
-* From round 2 the FF2 trainer fits E_other, shared by all 20 types and near-degenerate with glycine's
-  alpha_L depth (9e), so a map without the selection leaves the training data a second route to it.
-* **glpG TM4, local test: every count of 10-04 to 10-07 is invalid** (3.11): each run paired its force
-  field with the FF1-form ff_3.0 coverage tables. The counting design stays valid: a seed either holds
-  TM4 at 0.95-1.00 or unwinds to 0.55-0.89, so a set reports seeds unwound (last-block TM4 below 0.90)
-  and flipped (a TM4 glycine at phi > 0 in more than 0.25 of the last block). By Fisher's exact test 12
-  seeds resolve one in four against three in four (p 0.04); one in three against two in three needs 24.
-* Energy jumps of 3,000-12,000 between frames in 13 of 105 local glpG seeds came from the old
-  side-chain/lipid table (4.10); the fixed-table reruns of 4.15 report none above 3000.
+Both round-4 pre30 designs, frozen BioEmu (`b00`, 0.465 folded) and trained depth (`d00`, 0.471), ended epoch 0 from
+0.60 as round 3's did (1.17), and the matched control on ff2.1's own library (`c9_00`) lost at least as much (0.390):
+the panel's loss comes with the training itself, not the glycine change. From round 2 the FF2 trainer fits E_other,
+shared by all 20 types and near-degenerate with glycine's alpha_L depth (9e), so a map without the selection leaves the
+data a second route to it.
+* **The glpG TM4 counting design** (the local counts of 10-04 to 10-07 themselves are invalid, 3.11). A seed either
+  holds TM4 at 0.95-1.00 or unwinds to 0.55-0.89, so a set reports seeds unwound (last-block TM4 below 0.90) and flipped
+  (a TM4 glycine at phi > 0 in more than 0.25 of the last block). By Fisher's exact test 12 seeds resolve one in four
+  against three in four (p 0.04); one in three against two in three needs 24.
+* The energy jumps of 3,000-12,000 in 13 of 105 local glpG seeds came from the old side-chain/lipid table (4.10).
 
 ### 1.23 How Jumper and Peng trained the H-bond energy (read 2026-10-07)
 
@@ -569,7 +559,7 @@ Peng's paper on how he determined where to stop").
 * So our convergence gate (1.21, 1.26) is our own addition, and every run started from ff2.1, which had
   already had FF2's full budget: each 76-step run is a second budget on top. The first-epoch loss (1.37)
   is the decline Jumper describes.
-* **Replaced 11-02 from ff3.2 on** (user: "we do not need convergence, as stated by Peng and Jumper.
+* **Replaced 11-02 from pre32 on** (user: "we do not need convergence, as stated by Peng and Jumper.
   figure out a way to determine end of training"; plan.md "End of training and release"): FF2's 76
   steps with no gate; step 76 is the result unless an earlier epoch end folds better on the 44-domain
   panel at p < 0.05. Not the best epoch outright: later epochs differ by 0.01-0.04 in folded fraction,
@@ -624,28 +614,27 @@ phi/psi box can be satisfied with backbone H-bonds broken (pi-helix, i->i+4 O...
   difference of 0.10 / 0.15 / 0.20 / 0.30 is detected with power 18 / 31 / 47 / 73% at 12 seeds per
   set, 34 / 58 / 80 / 96% at 24, 56 / 86 / 97 / 100% at 48.
 
-### 1.26 The first converged round-4 gate: ff30_gdepth_dt009 at step 76, released as ff3.0 (2026-10-09)
+### 1.26 The first converged round-4 gate: ff30_gdepth_dt009 at step 76, released as pre30 (2026-10-09)
 
-The gate (`ff30_gdepth_dt009/gate_step76.txt`, steps 58-76) passed every group at p > 0.005 and
-released `epoch_03_minibatch_18` (d9_03) as `ff_3.0_gdepth`, with depth round 4's glycine offsets (aR
--0.1068, aL +0.5169, dL - dR +0.624). H-bond margin +0.082 (start +0.192): the gate tests a fixed point,
-not the margin. **The user took it as ff_3.0** (10-09): `parameters/ff_3.0/`, md5-identical to the
-release, its trained glycine library the `rama.dat` there. Panel in 1.21 (folded 0.464 against 0.603).
+The gate (`ff30_gdepth_dt009/gate_step76.txt`, steps 58-76) passed every group at p > 0.005 and released
+`epoch_03_minibatch_18` (`d9_03`) as `ff_3.0_gdepth`, glycine offsets aR -0.1068, aL +0.5169 (dL - dR +0.624). H-bond
+margin +0.082 (start +0.192): the gate tests a fixed point, not the margin. The user took it as pre30 (10-09), kept in
+`parameters/ff_3.0/` until 2026-12-19 (that directory holds ff3.0 since). Panel in 1.21 (folded 0.464 against 0.603).
 
-### 1.27 ff3.0's glycine map is NDRD plus one depth pair (checked against the file, 2026-10-09)
+### 1.27 pre30's glycine map is NDRD plus one depth pair (checked against the file, 2026-10-09)
 
-- `parameters/ff_3.0/rama.dat` differs from `common/rama.dat` only in the 37 GLY|X coil maps, all
+- pre30's `rama.dat` (then `parameters/ff_3.0/rama.dat`) differs from `common/rama.dat` only in the 37 GLY|X coil maps, all
   carrying one shift: alpha_R -0.1068, alpha_L +0.5169 against the trainer's basin weights.
 - **A label value is not a depth.** The library renormalises each map and the config writer subtracts
   the Boltzmann-weighted mean (`upside_config.py`), so raising alpha_L moves every other cell by a
   constant (-0.322); PII - alpha_L moves by exactly -0.517, PII - alpha_R by +0.107.
 - **For figures**, zero each map at the Boltzmann-weighted mean outside the trainer's helical basins:
-  alpha_L / alpha_R / PII are then -3.0 / -1.6 / -0.6 (ff2.1), -2.5 / -1.7 / -0.6 (ff3.0), -1.2 / -0.9 /
+  alpha_L / alpha_R / PII are then -3.0 / -1.6 / -0.6 (ff2.1), -2.5 / -1.7 / -0.6 (pre30), -1.2 / -0.9 /
   -0.9 (BioEmu-fitted). Scripts `scratchpad/plot_gly_rama_ff30.py`, `plot_gly_rama_nonhelix_zero.py`.
 
-### 1.28 Training every basin depth (an ff3.1 question): the parameter count is not the limit (2026-10-09)
+### 1.28 Training every basin depth (a pre31 question): the parameter count is not the limit (2026-10-09)
 
-User question (10-09, after talking with Jumper): could ff3.1 train every basin depth of every map?
+User question (10-09, after talking with Jumper): could pre31 train every basin depth of every map?
 - **The count is no obstacle**: ff2.1's ConDiv already trains 31,285 parameters ("very large numbers of
   parameters (even ~20000 in our case) are no obstacle", Jumper et al. 2018), and early stopping is
   close to ridge toward the start (Yao 2007; Ali, Kolter, Tibshirani 2019).
@@ -660,7 +649,7 @@ User question (10-09, after talking with Jumper): could ff3.1 train every basin 
 - Hierarchical pooling is the standard shrinkage but is what rule 1.8 forbids for corrections (the
   user's call); mode `pooled` (1.34) is this shrinkage.
 
-### 1.29 The ff3.1 probe on recorded data: per-map depths do not transfer between proteins (2026-10-09)
+### 1.29 The pre31 probe on recorded data: per-map depths do not transfer between proteins (2026-10-09)
 
 Route 1 (user, 10-09: no new simulations for input data; plan.md Phase 14 step 1), on ff21_ctrl_dt009's
 recorded basin populations (`scratchpad/ff31_probe/probe_depths.py`): one offset per (coil map, basin),
@@ -670,10 +659,10 @@ recorded basin populations (`scratchpad/ff31_probe/probe_depths.py`): one offset
 - Best width 0.3 nat (overfitting above ~0.5); pooled models (one set per central residue, one global
   set) transfer better than per-map at every width.
 - What transfers is a global helix push (alpha_R -0.18, alpha_L +0.18 nat): freed depths would do the
-  helix work of hb and dhb (1.28). Per-central glycine offsets raise alpha_L +0.35 to +0.40, ff3.0's
+  helix work of hb and dhb (1.28). Per-central glycine offsets raise alpha_L +0.35 to +0.40, pre30's
   direction.
 
-### 1.30 The ff3.1 per-map trainer, and its two runs (2026-10-09)
+### 1.30 The pre31 per-map trainer, and its two runs (2026-10-09)
 
 The user chose to try both route-1 variants (10-09). Trainer `training/ff31/` (ConDiv.py,
 rama_basin.py), round 4's trainer with its Ramachandran calls generalised: one offset per (coil map,
@@ -686,17 +675,15 @@ judges only the Adam groups, so both stopped at step 76 for the user (1.34).
 
 ### 1.31 The second converged round-4 gate: ff30_bio_si at step 76 (2026-10-10; retired)
 
-Released bs_03 as `ff_3.0_bio_si` (frozen BioEmu library, margin +0.058); retired with the BioEmu line
-(1.32). Its seed s1 carries the largest jump on fixed inputs (protein potential to +200,071 at t 1490,
-TM4 kept), on the old side-chain/lipid table (4.10); not probed.
+Released `bs_03` as `ff_3.0_bio_si` (frozen BioEmu library, margin +0.058); retired with the BioEmu line (1.32).
 
-### 1.32 The third converged round-4 gate: ff30_bio_dt009 at step 76; ff3.0 chosen (2026-10-10; retired)
+### 1.32 The third converged round-4 gate: ff30_bio_dt009 at step 76; pre30 chosen (2026-10-10; retired)
 
-Released b9_03 as `ff_3.0_bio` (frozen BioEmu library, margin +0.013). User 10-11 23:50: drop the
-BioEmu-map line for the basin-depth path (expandable to every residue, ff3.1); the bio validations were
-cancelled, results kept as record. User 10-12 00:25: ff3.0 is ff_3.0_gdepth, the only branch kept.
+Released `b9_03` as `ff_3.0_bio` (frozen BioEmu library, margin +0.013). User 10-11: drop the BioEmu-map line for the
+basin-depth path (expandable to every residue, which became pre31); the bio validations were cancelled. User 10-12:
+pre30 is `ff_3.0_gdepth`, the only branch kept.
 
-### 1.33 The steric check on ff3.1's moving maps (2026-10-10)
+### 1.33 The steric check on pre31's moving maps (2026-10-10)
 
 Jumper's point, through the user (10-10): a map free to move can open conformations where side chain
 and backbone clash. The map is the only Upside term that keeps a residue's CB off its neighbours'
@@ -709,82 +696,54 @@ backbone, so the watch measures it (`training/ff31/steric_check.py`, plan.md Pha
 - Flags: a map or residue whose clash probability more than doubles against NDRD, the mean side-chain
   clash up more than 10% (both policy), or a step's free non-glycine beta' + pPII' above the run's own
   steps 0-18 (measured on the run it guards).
-- Neither ff3.1 run raised a map or residue flag. **The beta' + pPII' flag is minibatch composition**:
+- Neither pre31 run raised a map or residue flag. **The beta' + pPII' flag is minibatch composition**:
   every crossing is minibatch 1 or 14, which read as high in every epoch, NDRD's included. A
   per-minibatch comparison against epoch 0 would separate a real shift; the threshold is not changed
   (the user's call).
 
-### 1.34 ff3.1: the per-map review, the pooled prior and the merge (2026-10-13/27)
+### 1.34 pre31: the per-map review, the pooled prior and the merge (2026-10-13/27)
 
-**The per-map review** (user 10-13; `checks/ff31_review/ff31_review_pairs.py`; paired bootstrap over
-domains measures panel sampling, not training-to-training variation, and two trainings of one design
-can differ by +0.141 folded). Against d9_03, `all` (fa_03) folds -0.058 [-0.101, -0.015], `data` (fd_03)
--0.012 [-0.058, +0.035]: neither earns replacing ff_3.0_gdepth. fd_03 was validated as
-`ff_3.1_depth_data` (glpG in 1.35); it and the per-map ff3.2 sets are retired as
-`*.bak_pre_merge_20261026`.
-
-**What holds the maps where they start** (10-21, user: "ff3.2 and ff3.1 barely moved their rama map
-... they are suppose to move rama map"; `checks/ff21_released_20261021/depth_data_vs_prior.py`). Each
-epoch end sits at its MAP point. From ff2.1's map the data pull glycine's GLY|X alpha_L shallower every
-epoch (t +5.1, +5.6), and the 0.2-nat per-map prior stops it at +0.07; from ff3.0's map there is no
-consistent pull. So the data point to ff3.0's glycine map, and per-map priors hold 37 maps apart
-against a pull clear only pooled.
-
-**The pooled prior, mode `pooled` of `training/ff31/rama_basin.py`** (10-21, plan.md Phase 29;
-`checks/ff311_20261021/`): each map's offset is its central residue's shared offset (width 0.5, by
-10-fold cross-validation) plus its own deviation; pre-proline maps keep only their deviations. Runs
-`ff311_depths_only` (ff3.1.1, from ff2.1's map) and `ff321_depths_only` (ff3.2.1, from ff3.0's), every
-other group held at ff2.1.
-- **Gauge.** A basin fit fixes a map's six offsets only up to one shared constant: compare trained runs
-  by their recorded offsets, and fitted libraries only by contrasts or maps.
-- **At step 114 the two runs agree to their noise in everything the data constrain** (10-26, user: "is
-  ff3.1.1 and ff3.2.1 currently equivalent?"): Phase 30 rule (a) is met; rule (b) as written also
-  measures a constant +0.063 shift across the glycine basins left by ff3.0's pair, which the data cannot
-  move, so more training cannot meet it.
-- **The merge** (user, 10-26: "merge into ff3.1 now"): ff3.1 is the mean of the two runs' round-6
-  offsets, `parameters/ff_3.1` (rama.dat `5b66c78a`; `scratchpad/ff31_merge/merge_ff31.txt`); the other
-  five files are ff2.1's.
-
-**Why ff3.1's glycine is not ff3.0's** (10-27, user: "I suspect there is a defect in our training";
-`scratchpad/ff31_gly_pull_20261027/`): glycine -ln(P_aL/P_aR) ff3.0 -0.598, the merge -0.825, which the
-data do not separate; glycine's beta' was the only shared offset with a persistent pull. No code defect.
-- **The defect is the training target** (10-28): ConDiv's native side is a replica with a weak distance
-  restraint (spring 1/3^2, ~1 A RMSD), which holds the fold but not the backbone dihedrals. For glycines
-  native at phi 100-180 the free-native gap stayed -0.070 whatever the beta' offset, so the depth drifts
-  until the prior stops it. The fix (plan.md Phase 33) holds phi/psi in the native replica with 20 deg
-  springs.
-- **The fix's step 0** (`ff32_nativefix`, `ff31_nativefix`; `checks/ff31_fix_20261028/`): the replica
-  holds each basin close to what a 20 deg spring can (glycine beta' 0.656 against an ideal 0.726), and
-  the glycine beta' gap is now -0.343. The gate's 0.75 for glycine beta' was set before this ceiling was
-  computed and is above it, so its FAIL measures the basin's edge, not the springs.
-
-**The released ff3.1 is `ff31_nativefix` at step 76** (user 10-31; plan.md Phase 37): ff_2.1's files and
-its round-4 map. 44 domains at dt 0.009: folded 0.631 against released ff2.1's 0.603 (+0.028 [-0.004,
-+0.059], p 0.047), mean TM 0.682 against 0.681; mdCATH folded 0.515 against 0.488, mean TM 0.731
-against 0.727 (`checks/ff31_nativefix_release_20261031/`). On Upside 3's glpG it keeps TM4 through
-preparation stage 7.0 (one seed), where the merge and ff2.1 lost it (3.15); REMD block 1 decides.
+- **Per-map depths did not earn a release** (user 10-13; `checks/ff31_review/ff31_review_pairs.py`). Against pre30
+  (`d9_03`), `ff31_depth_all` (fa_03) folds -0.058 [-0.101, -0.015] and `ff31_depth_data` (fd_03, validated as
+  `ff_3.1_depth_data`, 1.35) -0.012 [-0.058, +0.035]. A paired bootstrap over domains measures panel sampling, not
+  training-to-training variation (two trainings of one design can differ by +0.141 folded).
+- **Per-map priors hold the maps where they start** (10-21, user: "ff3.2 and ff3.1 barely moved their rama map ...
+  they are suppose to move rama map"; `checks/ff21_released_20261021/depth_data_vs_prior.py`). Each epoch end sits at
+  its MAP point. From ff2.1's map the data pull glycine's GLY|X alpha_L shallower every epoch (t +5.1, +5.6), and the
+  0.2-nat per-map prior stops it at +0.07; from pre30's map there is no consistent pull. So the data point to pre30's
+  glycine map, and per-map priors hold 37 maps apart against a pull clear only pooled.
+- **The pooled prior**, mode `pooled` of `training/ff31/rama_basin.py` (plan.md Phase 29; `checks/ff311_20261021/`):
+  each map's offset is its central residue's shared offset (width 0.5, by 10-fold cross-validation) plus its own
+  deviation; pre-proline maps keep only their deviations. **Gauge**: a basin fit fixes a map's six offsets only up to
+  one shared constant, so compare trained runs by their recorded offsets, and fitted libraries only by contrasts or
+  maps. The two pooled runs (`ff311_depths_only` from ff2.1's map, `ff321_depths_only` from pre30's) agreed to their
+  noise in everything the data constrain by step 114, and the user merged them 10-26 (`parameters/ff_3.1`, rama.dat
+  `5b66c78a`).
+- **The training-target defect** (10-27/28, user: "I suspect there is a defect in our training";
+  `scratchpad/ff31_gly_pull_20261027/`, `checks/ff31_fix_20261028/`). ConDiv's native side was a replica with a weak
+  distance restraint (spring 1/3^2, ~1 A RMSD), which holds the fold but not the backbone dihedrals. For glycines native
+  at phi 100-180 the free-native gap stayed -0.070 whatever the beta' offset, so the depth drifted until the prior
+  stopped it. The fix (plan.md Phase 33) holds phi/psi in the native replica with 20 deg springs. A 20 deg spring holds
+  a basin only up to its edge (glycine beta' 0.656 against an ideal 0.726), so a gate threshold set above that ceiling
+  measures the basin's edge, not the springs.
+- **The released pre31 is `ff31_nativefix` at step 76** (user 10-31; plan.md Phase 37): ff_2.1's files and its round-4
+  map. 44 domains at dt 0.009: folded 0.631 against released ff2.1's 0.603 (+0.028 [-0.004, +0.059], p 0.047), mean TM
+  0.682 against 0.681; mdCATH folded 0.515 against 0.488, mean TM 0.731 against 0.727
+  (`checks/ff31_nativefix_release_20261031/`). Upside 3's glpG: 3.15.
 
 ### 1.35 ff_3.1_depth_data keeps glpG's TM4 helical; the cold-rung glycine flip is absent from the corrected chains (2026-10-14/18)
 
-ff3.1 here is the per-map `ff_3.1_depth_data` (retired, 1.34). Asked by the user 10-14:
-`checks/tm4_ff31_20261014/tm4_ff31.py` (remote_jobs.md §5's phi/psi criterion) and
-`~/watch_probe/gly_flip_rungs.py` (midway2), against ff_3.0_gdepth on the same groups.
-- **The corrected chains' block 1** (4.17): TM4 at T 0.70 holds under both force fields in all four
-  variants (0.96-1.00); no TM4 glycine is at phi > 0 at T 0.70; flips sit on the middle and hot rungs
-  (GLY136 or GLY149), GLY143 never.
-- **ff3.0's chains over blocks 1-5** (read 11-04 before deletion, `checks/tm4_ff30_blocks_20261104/`):
-  TM4 holds in the 79HIS backgrounds and frays in the H145A (79ALA) ones (DSSP 0.65-0.75; GLY149 at
-  phi > 0 in 0.26-0.48 of frames in 79ALA_S115T).
-- **The defective chains** (misplaced side-chain beads, 4.17) put ff3.1's 79HIS GLY136 at phi > 0 in
-  43-91% of T 0.70 frames; walkers do not cross the ladder (5.5), so whether the fix removed the
-  cold-rung flip is not established. Warm-rung flips occur under all three force fields.
-- **The table, not the force field, removed ff2.1's unfolding**: fixed-table twins of the 10-09 runs
-  read ff2.1 DSSP alpha 0.644 -> 0.994; over 12 seeds 4.15's ff2.1 0.610 -> 0.944, unwound 9 -> 0 (p
-  0.002).
-- **ff3.1's glycine map alone does not make GLY136 flip** (10-15): at 136 it is ff2.1's map to 0.04
-  E_up, while its other files come from the same retraining as ff3.0's. Only ff3.1 (retrained terms, no
-  glycine penalty) flipped GLY136 at T 0.70: consistent with ff3.0's penalty offsetting what the
-  retraining loosened, in one chain each.
+The per-map pre31 `ff_3.1_depth_data` (retired, 1.34) against pre30 (`ff_3.0_gdepth`) on the same hybrid groups (user
+10-14; `checks/tm4_ff31_20261014/tm4_ff31.py`, remote_jobs.md §5's phi/psi criterion).
+- **The corrected chains' block 1** (4.17): TM4 at T 0.70 holds under both force fields in all four variants
+  (0.96-1.00), with no TM4 glycine at phi > 0; flips sit on the middle and hot rungs (GLY136 or GLY149), GLY143 never.
+  pre30's chains over blocks 1-5 hold TM4 in the 79HIS backgrounds and fray in the H145A (79ALA) ones (DSSP 0.65-0.75).
+- The defective chains put pre31's 79HIS GLY136 at phi > 0 in 43-91% of T 0.70 frames; walkers do not cross the ladder
+  (5.5), so whether the placement fix removed that cold-rung flip is not established.
+- **The table, not the force field, removed ff2.1's unfolding**: fixed-table twins of the 10-09 runs read ff2.1 DSSP
+  alpha 0.644 -> 0.994; over 12 seeds 4.15's ff2.1 0.610 -> 0.944, unwound 9 -> 0 (p 0.002).
+- **pre31's glycine map alone does not make GLY136 flip**: at 136 it is ff2.1's map to 0.04 E_up, so the flip came with
+  its retrained terms, consistent with pre30's glycine penalty offsetting what the retraining loosened (one chain each).
 
 ### 1.36 Which finished force fields are at a fixed point (2026-10-20)
 
@@ -798,84 +757,72 @@ User 10-20: "check if the finished ffs needs no more trainings". Tools in `check
   off-diagonal angular logits fail (p < 4e-6) in every epoch, ~110 coefficients moving inward near
   Adam's ceiling. No-BP is not at a fixed point; its mdCATH folding did not change over steps 38-75.
 - The angular-gradient defect (3.12) left no detectable pull at a defect-engine fixed point.
-- ff_3.1_depth_data and `ff31_depth_all` pass, their depths with no pull. ff_3.0_gdepth's glycine
+- The per-map pre31 runs (`ff_3.1_depth_data`, `ff31_depth_all`) pass, their depths with no pull. pre30's glycine
   alpha_L depth is pulled one way in every epoch (t up to +3.5) but is under the gate's cut over the
   last epoch (p 0.10), so converged by the rule.
-- The ff3.2 rerun on the fixed engine (`ff32_depth_data_angfix`) is at a fixed point at step 76; its
-  pooled glycine map equals ff3.0's within 0.02 E_up.
+- The pre32 rerun on the fixed engine (`ff32_depth_data_angfix`) is at a fixed point at step 76; its
+  pooled glycine map equals pre30's within 0.02 E_up.
 
 ### 1.37 Every force field this workflow trains from ff2.1 folds worse than released ff2.1 (2026-10-21)
 
-User 10-21: does the retraining's loss (1.21) reach the other trained force fields? 44-domain panel at
-dt 0.015, folded fraction (Q at least the all-atom 5th percentile), 4 seeds pooled, paired against
-released ff2.1's 0.615 (`checks/ff21_released_20261021/panel44_trajectory.py`). ff3.1 and ff3.2 here are
-the per-map runs (retired, 1.34):
+User 10-21: does the retraining's loss (1.21) reach the other trained force fields? 44-domain panel at dt 0.015, folded
+fraction (Q at least the all-atom 5th percentile), 4 seeds pooled, paired against released ff2.1's 0.615
+(`checks/ff21_released_20261021/panel44_trajectory.py`). The pre31 and pre32 rows are the per-map runs (1.34):
 
 | run (tag) | start | epoch 0 | 1 | 2 | 3 (step 76) |
 |---|---|---|---|---|---|
 | control, probabilistic side chain (`c9`) | 0.615 | 0.390 | 0.405 | 0.375 | 0.430 |
 | no-BP (`nb`) | 0.615 | | 0.389 | | |
-| ff3.0, glycine depth (`d9`) | 0.603 | 0.477 | 0.457 | 0.439 | 0.464 (released) |
-| ff3.1, data depths (`fd`) | | 0.479 | 0.472 | 0.449 | 0.452 (released) |
-| ff3.1, all depths (`fa`) | | 0.471 | 0.444 | 0.404 | 0.406 |
-| ff3.2 (`f32`, stopped in step 69) | | 0.486 | 0.465 | 0.432 | |
-| ff3.1 rerun, fixed engine (`a31`) | | 0.436 | 0.449 | 0.462 | 0.420 |
-| ff3.2 rerun, fixed engine (`a32`) | | 0.452 | 0.481 | 0.435 | 0.432 |
-| ff3.2 on the fixed native target (`n32`, from the merged ff3.1, 10-28) | | 0.449 | 0.414 | 0.436 | 0.431; epoch 4 (step 95, converged) 0.447 |
+| pre30, glycine depth (`d9`) | 0.603 | 0.477 | 0.457 | 0.439 | 0.464 (released) |
+| pre31, data depths (`fd`) | | 0.479 | 0.472 | 0.449 | 0.452 (released) |
+| pre31, all depths (`fa`) | | 0.471 | 0.444 | 0.404 | 0.406 |
+| pre32 (`f32`, stopped in step 69) | | 0.486 | 0.465 | 0.432 | |
+| pre31 rerun, fixed engine (`a31`) | | 0.436 | 0.449 | 0.462 | 0.420 |
+| pre32 rerun, fixed engine (`a32`) | | 0.452 | 0.481 | 0.435 | 0.432 |
+| pre32 on the fixed native target (`n32`, from the merged pre31, 10-28) | | 0.449 | 0.414 | 0.436 | 0.431; epoch 4 (step 95, converged) 0.447 |
 
-* **Every epoch of every run folds less than ff2.1** (p < 1e-6 each), mostly in the first epoch (-0.13
-  to -0.23), from starts at ff2.1's level: the cost is leaving ff2.1, not the library change or reaching
-  the fixed point. The native-target fix does not change it (`n32` -0.167 at epoch 0, -0.169 at its
-  converged epoch 4; ff3.2 stopped there without the full validation, plan.md Phase 33 item 8).
-* **It holds at the training time step** (dt 0.009: released ff2.1 0.603, the control 0.430) and on
-  TM-score (0.681 against the control's 0.650, p 4e-7).
-* **Peng's benchmark agrees**: every trained force field scores ~0.46-0.49 native against FF2's 0.55;
-  released ff2.1 on the same protocol scores 0.552 (3.15). The retired FF1-form ff3.0 (no `hb` or
-  `sheet` training, 9e) kept alpha3d and homeodomain folded: a lead on the H-bond, not a proof.
-* **The training proteins do not fold better either** (free CA-RMSD flat over four epochs): the
-  objective buys nothing on its own proteins while held-out folding falls.
-* **It is spread over the co-trained files** (`c9_00` resets, `resets_c9_00.txt`: side-chain table
-  +0.089, backbone burial +0.081, H-bond +0.068, adding to about the whole loss); holding some files
-  while the rest train does not remove it (1.21).
-* **No port defect found**: where `ConDiv.py` departs from the SI's wording (the NSE mixes the three
-  coldest replicas 0.6/0.3/0.1; the DSE takes the two replicas bracketing the Rg midpoint above 0.67
-  Rg(coldest) + 0.33 Rg(hottest)), Kleinmann's port does the same (`condiv2.py` 690-735).
+* **Every epoch of every run folds less than ff2.1** (p < 1e-6 each), mostly in the first epoch (-0.13 to -0.23), from
+  starts at ff2.1's level: the cost is leaving ff2.1, not the library change or reaching the fixed point. The
+  native-target fix does not change it (`n32` -0.167 at epoch 0, -0.169 at its converged epoch 4).
+* **It holds at the training time step** (dt 0.009: released ff2.1 0.603, the control 0.430) and on TM-score (0.681
+  against the control's 0.650, p 4e-7).
+* **Peng's benchmark agrees**: every trained force field scores ~0.46-0.49 native against FF2's 0.55; released ff2.1 on
+  the same protocol scores 0.552 (3.15). The FF1-form pre30 (no `hb` or `sheet` training, 9e) kept alpha3d and
+  homeodomain folded: a lead on the H-bond, not a proof.
+* **The training proteins do not fold better either** (free CA-RMSD flat over four epochs): the objective buys nothing
+  on its own proteins while held-out folding falls.
+* **It is spread over the co-trained files** (`c9_00` resets, `resets_c9_00.txt`: side-chain table +0.089, backbone
+  burial +0.081, H-bond +0.068, adding to about the whole loss); holding some files while the rest train does not remove
+  it (1.21).
+* **No port defect found**: where `ConDiv.py` departs from the SI's wording (the NSE mixes the three coldest replicas
+  0.6/0.3/0.1; the DSE takes the two replicas bracketing the Rg midpoint above 0.67 Rg(coldest) + 0.33 Rg(hottest)),
+  Kleinmann's port does the same (`condiv2.py` 690-735).
 
-**What the loss is, measured on ff3.2** (user 10-31: "Check what is wrong in ff3.2 that fails to fold
-protein"; `/project/trsosnic/yinhan/checks/ff32_fold_20261031/`). The trained force field makes every
-state away from the native cheaper relative to it, more the further away. The loss is tertiary: helices
-and strands stay, the domains swell (Rg / Rg(native) 0.995 to 1.024; `fail_mode.py`). Unfolded Peng
-frames become 12.8 E_up cheaper (16 of 16; `peng_full.py`), through backbone burial scale, hydrophobe
-coverage, pair table and H-bond, a directed change, not a random walk. Along the NSE non-native states
-rise against the restrained native, along 0.3 DSE they fall; the backbone burial scale and H-bond
-energies move by the DSE alone (`dir_split.py`). Nothing in the objective measures the native against
-the unfolded state; Peng's fixed budget was the brake (1.23). As a temperature (user 10-31: "Can I view
-this as a temperature shift in ff3.2?"; `peng_scale.py`) it is ff2.1 x 0.942 relative to native, but
-packing weakens (0.92) and backbone desolvation strengthens (1.34) while H-bonds keep their strength, so
-lowering the simulation temperature cannot undo it.
-- *The DSE target is the cause, measured* (plan.md Phase 38 step 1; `checks/ff32_fix_20261031/`): DSE
-  off (`z32_00`) folds 0.575, +0.127 [+0.091, +0.163] p 7e-7 over `n32_00` and -0.040 [-0.076, -0.007]
-  under released ff2.1, the unfolded shift gone; the SI's SARW without the backbone burial term
-  (`s32_00`, A193) changes nothing. Without the DSE the hot chain contracts, which ff3.2's later epochs
-  must not extend (plan.md Phase 38 item 6).
-- *The remaining loss, without the DSE* (user 11-02: "find the source of the remaining loss and try to
-  resolve it"; `/project/trsosnic/yinhan/checks/ff32_rest_20261102/`). The positive phase is pinned to
-  the crystal (restraint ~1.0 A plus 20 deg phi/psi springs) and the negative phase is replicas that
-  stay near native, so the contrast is "crystal over near-native fluctuations"; each protein answers
-  with more packing and coverage, which summed also lowers compact non-native states neither phase
-  contains (Jumper's mechanism, 1.23). Causal by file (`resets_z32_00.txt`): `sidechain.h5` +0.054,
-  `environment.h5` +0.041, `bb_env.dat` -0.096 (the backbone burial change protects folding), signs
-  predicted by `decomp2.py` before the panels ran.
-- *The fix, the native-basin restraint* (`ff32_basin`, tag `w32_00`: the restrained replica held by a
-  one-sided wall at 1.2 d0 on the native CA contacts; plan.md Phase 38 item 10): folding recovers, 0.630
-  against 0.575, +0.055 [+0.022, +0.091] p 0.004, level with released ff2.1 and ff3.1. Mean TM does not
-  resolve the loss on this panel.
-- *Why the two diagnostics grow under the restraint* (11-04, `w32_00`-`02`;
-  `checks/ff32_collapse_20261104/`): every step's replicas start from the native for 8000 tu, so no
-  compact non-native or unfolded state is ever in the contrast. (a) The loose gap (-0.40 / -0.93 / -1.20
-  E_up) is the 11-02 mechanism regrowing. (b) The hot chain compacts through backbone burial. The DSE
-  target was the only term that saw unfolded states, and it held them open; the same backbone-burial
-  change protects the native basin, so neither diagnostic is a term to put back.
+**What the loss is, measured on pre32** (user 10-31: "Check what is wrong in ff3.2 that fails to fold protein";
+`/project/trsosnic/yinhan/checks/ff32_fold_20261031/`). The trained force field makes every state away from the native
+cheaper relative to it, more the further away. The loss is tertiary: helices and strands stay, the domains swell (Rg /
+Rg(native) 0.995 to 1.024). Unfolded Peng frames become 12.8 E_up cheaper (16 of 16) through backbone burial scale,
+hydrophobe coverage, pair table and H-bond, a directed change, not a random walk. Along the NSE non-native states rise
+against the restrained native, along 0.3 DSE they fall; the backbone burial scale and H-bond energies move by the DSE
+alone. Nothing in the objective measures the native against the unfolded state; Peng's fixed budget was the brake
+(1.23). Relative to native it is ff2.1 x 0.942, but packing weakens (0.92) and backbone desolvation strengthens (1.34)
+while H-bonds keep their strength, so lowering the simulation temperature cannot undo it.
+- *The DSE target is the cause* (plan.md Phase 38 step 1; `checks/ff32_fix_20261031/`): DSE off (`z32_00`) folds 0.575,
+  +0.127 [+0.091, +0.163] p 7e-7 over `n32_00` and -0.040 [-0.076, -0.007] under released ff2.1, the unfolded shift
+  gone; the SI's SARW without the backbone burial term (`s32_00`, A193) changes nothing.
+- *The remaining loss, without the DSE* (user 11-02; `checks/ff32_rest_20261102/`). The positive phase is pinned to the
+  crystal (restraint ~1.0 A plus 20 deg phi/psi springs) and the negative phase is replicas that stay near native, so
+  the contrast is "crystal over near-native fluctuations"; each protein answers with more packing and coverage, which
+  summed also lowers compact non-native states neither phase contains (Jumper's mechanism, 1.23). Causal by file
+  (`resets_z32_00.txt`): `sidechain.h5` +0.054, `environment.h5` +0.041, `bb_env.dat` -0.096 (the backbone burial
+  change protects folding).
+- *The native-basin restraint* (`ff32_basin`, tag `w32_00`: the restrained replica held by a one-sided wall at 1.2 d0
+  on the native CA contacts; plan.md Phase 38 item 10) recovers folding, 0.630 against 0.575, +0.055 [+0.022, +0.091]
+  p 0.004, level with released ff2.1 and pre31. But every step's replicas start from the native, so no compact
+  non-native or unfolded state enters the contrast: the loose gap regrows and the hot chain compacts through backbone
+  burial (`checks/ff32_collapse_20261104/`). The DSE target was the only term that saw unfolded states, and it held
+  them open.
+
 ### 1.38 The most-probable-state side chain: what the mode does to the dynamics (2026-11-03)
 
 The PI's variant (plan.md Phase 39): BP as in ff2.1, then each residue keeps its state of largest marginal, and energy
@@ -891,31 +838,29 @@ and derivatives are the chosen states'. Measured with the mode patched into `$P`
   for: no thermostat or time-step change was made, and a folding comparison with BP arms at the same nominal T carries
   the offset. The native's energy is 16-32 E_up above BP's free energy (no side-chain entropy).
 
-### 1.39 ff3.2 turns BBA into one helix: the backbone burial it lost (2026-11-05)
+### 1.39 pre32 turns BBA into one helix: the backbone burial it lost (2026-11-05)
 
-User 11-05: "check why ff3.2 fails so bad on BBA". Peng's BBA native arm (1FME, hairpin 0-12 with GLY8 at the turn,
-helix 13-25): ff3.2 mean TM 0.360, median RMSD 7.70 A, against released ff2.1's 0.416 and 2.41 A. Files:
-`checks/ff32_bba_20261105/`.
-- **The state.** At T 0.65 the native is lost early (folded, RMSD < 3 A, 0.08 against 0.87) and the chain becomes one
-  helix over residues 1-26, GLY8 in alpha_R (0.86; ff2.1 keeps it at phi > 0, 0.98). The folded fraction peaks at T
-  0.74-0.78 and falls on cooling: the force field changed which state is lowest, not where the protein melts.
+User 11-05: "check why ff3.2 fails so bad on BBA" (`checks/ff32_bba_20261105/`). Peng's BBA native arm (1FME, hairpin
+0-12 with GLY8 at the turn, helix 13-25): pre32 mean TM 0.360, median RMSD 7.70 A, against released ff2.1's 0.416 and
+2.41 A.
+- **The state.** At T 0.65 the native is lost early and the chain becomes one helix over residues 1-26, GLY8 in alpha_R
+  (0.86; ff2.1 keeps it at phi > 0, 0.98). The folded fraction peaks at T 0.74-0.78 and falls on cooling: the force
+  field changed which state is lowest, not where the protein melts.
 - **The term** (`bba_decomp.py`, nodes swapped each way on fixed frames): E(all-helix) - E(native-like) goes from -3.23
-  to -6.60 E_up; backbone burial (`bb_sigmoid_coupling_environment`) -2.49, pair table -1.44, glycine maps -0.92,
-  against the other Rama maps +1.14 and the H-bond terms +1.00. The burial term's native preference falls from 4.56
-  to 2.07 E_up with its scale (-0.301 to -0.136).
+  to -6.60 E_up, most of it backbone burial (`bb_sigmoid_coupling_environment` -2.49; pair table -1.44, glycine maps
+  -0.92, against the other Rama maps +1.14 and the H-bond terms +1.00). The burial term's native preference falls from
+  4.56 to 2.07 E_up with its scale (-0.301 to -0.136).
 - **The burial loss comes from the DSE being off.** Only the DSE-off runs halve the scale (`ff32_dse0` -0.161,
   `ff32_basin` -0.136); every other trained force field keeps -0.311 to -0.400. In BBA the all-helix state earns a
   third of the native's burial energy (-2.11 against -6.67), so halving the term costs the native most; on the 44
-  domains the co-trained terms compensate (1.37).
-- **Reach.** mdCATH (89 domains) shows no helix takeover (helix +0.006 of residues; the 26 beta-rich domains fold
-  better, +0.083 [+0.030, +0.139]), but its 10,000 tu from the native barely covers BBA's onset (8,400 tu). WW and
-  NTL9 lean the same way, unresolved. The long Peng arms are the test.
+  domains the co-trained terms compensate (1.37). mdCATH shows no helix takeover, but its 10,000 tu from the native
+  barely covers BBA's onset (8,400 tu).
 
 ### 1.40 At 76 steps the trained terms are still drifting, on steps that are mostly noise (2026-11-06)
 
 `checks/ff32_epochs_20261106/` (`epoch_drift.py`, `noise_scale.py`): per group, each epoch's displacement, the cosine
 between successive epochs' displacements (0: noise about a fixed point; 1: steady drift) and the gradient noise scale.
-- **The force field still drifts at 76 steps**, in both objectives. ff3.2 (`ff32_basin`): pair table `rot` 0.8-1.2% of
+- **The force field still drifts at 76 steps**, in both objectives. pre32 (`ff32_basin`): pair table `rot` 0.8-1.2% of
   its RMS an epoch at cosine +0.70 to +0.79, sheet +0.84 to +0.96, backbone burial -0.301 to -0.136 one way with a
   gradient consistent from step to step (cosine +0.37 to +0.58), the trend behind 1.39. The DSE run
   (`ff32_nativefix`) at step 95 likewise (`rot` +0.70 to +0.82, `hb` +0.82 to +0.97).
@@ -926,7 +871,7 @@ between successive epochs' displacements (0: noise about a fixed point; 1: stead
   127, H-bond 461, coverage 482, hydrophobe 866, burial 1,331, pairs 2,221, so a step of 24 proteins is 1-16% signal;
   in later epochs most groups exceed 456. Larger steps follow the training set's gradient more closely, at CPU cost
   proportional to the proteins per step.
-- More epochs of ff3.2's objective carry its drift on, the burial loss included (one more epoch of the DSE run: +0.016
+- More epochs of pre32's objective carry its drift on, the burial loss included (one more epoch of the DSE run: +0.016
   on the 44 domains, p 0.45).
 
 ### 1.41 The backbone term's loss without the DSE, and what sets the DSE's size (2026-11-09)
@@ -953,12 +898,15 @@ User 11-09: "check if our training workflow still have defect that caused this" 
 - **So** ff2.1's own near-Tm unfolded ensemble keeps about a tenth of the native's H-bond score, released ff2.1
   balances the backbone term at lambda 0.12-0.24, and at 0.3 the DSE moves it away from ff2.1 as the objective is
   written. No trainer defect was found.
-- **h from one 8000 tu native-start visit also measures how fast a force field unfolds at T 1.1** (ff3.4 `f34_03` full
-  validation, 12-05; plan.md Phase 53 step 4, `checks/ff34_fullval_20261204/h/`). Under f34_03, 5 of 24 proteins stay
+- **h from one 8000 tu native-start visit also measures how fast a force field unfolds at T 1.1** (ff3.0, `f34_03`, full
+  validation, 12-05; plan.md Phase 53 step 4, `checks/ff34_fullval_20261204/h/`). Under ff3.0, 5 of 24 proteins stay
   near native in every rung (mean-Rg spread 0.07-0.16 of native-to-SARW; ff2.1 0.87-1.11) and read h 0.50-0.80
   (ff2.1 0.07-0.26); at 32,000 tu four unfold and the paired difference falls from +0.555 to +0.063. **Rule**: h
   compares two force fields only where both unfold the protein within the visit; report each protein's ladder spread
   beside h.
+- **h is our own diagnostic of the trainer, not a validation test** (user 12-19). Neither Jumper nor Peng uses it, and it
+  reads what the trainer's one visit sees, not an equilibrium ensemble. Release rules use Peng's residual H-bond ratio
+  at each force field's Tm from equilibrium T-REMD (11b) instead.
 - **Peng** (relayed by the user). 11-09: ff2.1 used lambda 0.3, he is sure, but its training did not start from
   scratch and may have used a smaller lambda midway; he suggests raising it 0.1, 0.2, 0.3. So a run at 0.3 from ff2.1
   takes the whole pull at once. No code we hold has a schedule or a DSE path (9v; `~/Documents/Train(1).zip` trains
@@ -968,17 +916,17 @@ User 11-09: "check if our training workflow still have defect that caused this" 
 - **The DSE is Peng's FF2 addition** (SI p. 4: "we added a second objective related to training the DSE to be a
   self-avoiding random walk", lambda set empirically to 0.3), for the unfolded state's residual structure, which "is
   essential for accurate prediction of HDX and folding cooperativity" (p. 2). FF1 has none (9t). With the DSE off
-  (ff3.2 from 11-01), none of the tests (mdCATH, Peng's TM, glpG TM4) measures unfolded-state H-bonds, cooperativity or
+  (pre32 from 11-01), none of the tests (mdCATH, Peng's TM, glpG TM4) measures unfolded-state H-bonds, cooperativity or
   HDX m-values.
 
-### 1.42 One scalar carries most of ff3.3's folding loss; ff2.1's burial edit is not why the trainer moves it (2026-11-10; TM 11-11)
+### 1.42 One scalar carries most of pre33's folding loss; ff2.1's burial edit is not why the trainer moves it (2026-11-10; TM 11-11)
 
 User 11-10: "Assume DSE is not the problem ... find other cause", then "since ff2.1 further trained also has this sharp
 drop, and we are sure DSE=0.3 in ff2.1, there has to be something else". Files: `checks/ff33_cause_20261110/`
 (README); plan.md Phase 38 items 15-19. 1.43 settles the conclusion (ff2.1 is a stopped point); the measurements stand.
-- **The backbone burial scale carries most of ff3.3's loss** (TM, `reset_tm.txt`): `r33_13` against `p57_09` -0.024
+- **The backbone burial scale carries most of pre33's (`ff33_ramp57`) loss** (TM, `reset_tm.txt`): `r33_13` against `p57_09` -0.024
   [-0.037, -0.014]; `p57_09`'s `bb_env.dat` put back recovers +0.014 [+0.005, +0.023], and no other file is resolved.
-  The scale: ff2.1 -0.301; the control (DSE 0.3) -0.404 at epoch 0; DSE off -0.161 to -0.018; ff3.3 -0.122, -0.255.
+  The scale: ff2.1 -0.301; the control (DSE 0.3) -0.404 at epoch 0; DSE off -0.161 to -0.018; pre33 -0.122, -0.255.
 - **From ff2.1 the loss is spread** over the side-chain table, the burial and the H-bond file (1.37's resets). Jumper's
   half rate (`jl_00`) at step 38 equals the control's step 19 (+0.002 [-0.009, +0.013]): the rate sets only the speed.
 - **Not ff2.1's undocumented burial edit** (ff_2.0 and ff_2.1 differ only in `environment.h5`, Peng's commit
@@ -1010,7 +958,7 @@ controller (10.58). What must be reliable is the stopping point.
   mdCATH, Peng's 32 arms and glpG judge once. The chosen checkpoint is the earliest within one standard error of the
   best mean TM (paired over the 44), its RMSD not worse by more than one; a run stops when two epochs lie more than two
   standard errors under the best.
-- **ff3.3.** Each raise of the weight costs TM and the stage recovers it (0.698 at ff3.2, 0.687 at lambda 0.1, 0.681 at
+- **pre33 (`ff33_ramp57`).** Each raise of the weight costs TM and the stage recovers it (0.698 at pre32, 0.687 at lambda 0.1, 0.681 at
   0.2, 0.680 at 0.3's epoch 19). `r33_19` is chosen, level with released ff2.1 (-0.003 [-0.011, +0.006]); epochs 22
   and 23 lie -2.7 and -2.4 standard errors under it, so the stopping rule fired.
 - **No weight holds ff2.1 in place**: one epoch at a weight rising 0 to 0.06 still loses -0.012 [-0.020, -0.004] (the
@@ -1020,39 +968,31 @@ controller (10.58). What must be reliable is the stopping point.
   ubiquitin +0.094) that neither set contains. A checkpoint the panel chooses is mdCATH's choice, not necessarily
   Peng's.
 
-### 1.44 Which parts of ff3.3 fail BBA (2026-11-12)
+### 1.44 Which parts of pre33 fail BBA (2026-11-12)
 
 User 11-12: "Look at the ff and check what part of ff fail it" (10.59). Files: `checks/ff33_bba_20261112/` (README).
-BBA folded: cold replica (T 0.65) Ca-RMSD < 3 A; BBL: TM > 0.5 at T 0.70; each swap is read by a block-SE rule fixed
-before it ran.
-- **The state.** ff3.3's cold chain becomes one helix (helical run of 20 or more in 62% of frames; ff2.1 0.02), GLY8 at
+pre33 here is `ff33_ramp57` (`r33_19`). BBA folded: cold replica (T 0.65) Ca-RMSD < 3 A; BBL: TM > 0.5 at T 0.70; each
+swap is read by a block-SE rule fixed before it ran.
+- **The state.** pre33's cold chain becomes one helix (helical run of 20 or more in 62% of frames; ff2.1 0.02), GLY8 at
   phi > 0 0.31 (ff2.1 0.98), the non-glycine hairpin residues in alpha_R 0.66-0.78.
 - **Energy splits rank nodes; only swaps decide populations.** The fixed-frame split put the change in `sidechain.h5`
   -1.87, `rama.dat` -1.56 and `environment.h5` -1.02 E_up; the swaps overturned it.
-- **ff3.3's Rama map loses BBA, its non-glycine rows likely most** (`read_swaps_1116.txt`): ff2.1 0.848, ff3.3 0.093;
-  ff3.3 with ff2.1's map 0.580 and with ff2.1's non-glycine rows (`ff_bba_33nongly21`) 0.518 restore; ff2.1 with
-  ff3.3's map 0.349 loses; ff2.1's glycine maps (0.280), `sidechain.h5` (0.219) or `environment.h5` (0.129) do not
-  restore. Non-glycine against glycine rows is 1.8 SE apart. The user's reading ("the updated Rama map cause BBA to be
-  unstable") was right and my pushback wrong (10.61). During ff3.3's ramp the map moved 0.11-0.40 nats toward alpha_R
-  in 18 of 19 non-glycine, non-proline types, beyond its prior's widths.
+- **pre33's Rama map loses BBA, its non-glycine rows likely most** (`read_swaps_1116.txt`): ff2.1 0.848, pre33 0.093;
+  pre33 with ff2.1's map 0.580 and with ff2.1's non-glycine rows (`ff_bba_33nongly21`) 0.518 restore; ff2.1 with
+  pre33's map 0.349 loses; no other file restores. The user's reading ("the updated Rama map cause BBA to be unstable")
+  was right and my pushback wrong (10.61). During pre33's ramp the map moved 0.11-0.40 nats toward alpha_R in 18 of 19
+  non-glycine, non-proline types, beyond its prior's widths.
 - **`p57_09`'s BBA loss is its weak burial scale** (`read_step4_full_1117.txt`): 0.358, and with ff2.1's `bb_env.dat`
-  (`ff_bba_32bbenv21`, scale -0.018 -> -0.301) 0.656, +2.2 SE past the midpoint. So BBA has two causes in two force
-  fields. `32bbenv21` passes the BBL side check (0.223 against ff2.1's 0.152). The DSE redo `g33_14` loses BBA (0.279)
-  and BBL (0.031), where `p57_09`, with a weaker scale, folds BBL 0.285: that BBL loss is not the scale; open.
-- **BBL is a side check, BBA the toggle** (user 11-16): ff2.1 minus ff3.3 on BBL is +0.040 at 1.2 SE pooled over native
-  and de novo arms, and a 0.04 loss needs about four more native arms of each. The arms are independent despite
-  `bench_run.py`'s shared `--seed 1`.
+  (`ff_bba_32bbenv21`, scale -0.018 -> -0.301) 0.656. So BBA has two causes in two force fields.
+- **BBL is a side check, BBA the toggle** (user 11-16): a 0.04 BBL loss needs about four more native arms of each. The
+  arms are independent despite `bench_run.py`'s shared `--seed 1`.
 - A static all-helix energy gap does not screen BBA (Spearman 0.74 against the rule's 0.8).
 - **The loss is not BBA's alone**: `p57_09` is below ff2.1 on 13 of 16 Peng native arms (sign test p 0.02), the losers
   hairpin, sheet or long-loop proteins.
-- **The trade-off with TM4 runs through the map.** On Upside 3 every trained map helps TM4 (ff2.1 0.44, the ff3.x maps
-  0.74-0.98) while every ff3.x loses BBA and BBL. The hybrid reads neither burial file (10.68), so the burial scale
-  cannot move TM4. Block 1 of the swaps (`upside3_validation/glpg_<tag>/`, line 0.645): `33nongly21` 0.747 / 0.773
-  holds, `33rama21` 0.662 / 0.488 and `r33_19` 0.555 / 0.570 break, so ff3.3's non-glycine rows cost TM4 as they cost
-  BBA, and its glycine rows carry TM4. One block and seed each.
-- **The DSE-part redos do not carry ff3.3's map defect** (hairpin offset alpha_R - beta: ff3.3 -0.228, redos +0.085 to
-  +0.115) but carry `p57_09`'s weak scale (-0.017 to -0.131). `g33_14` and `g33_15` share a map and differ in scale, so
-  their Peng arms test 1.39 directly.
+- **The trade-off with TM4 runs through the map.** On Upside 3 every trained map helps TM4 (ff2.1 0.44, the trained
+  maps 0.74-0.98) while each of those force fields loses BBA and BBL; the hybrid reads neither burial file (10.68). In
+  glpG block 1 (`upside3_validation/glpg_<tag>/`) pre33's non-glycine rows cost TM4 as they cost BBA, and its glycine
+  rows carry TM4 (one block and seed each).
 
 **A failure the user names stays open until its own test reads it: here BBA's and BBL's Peng arms, not the 44-domain
 panel, which holds neither protein. Read every arm a rule was written for before starting the next fix. Before masking
@@ -1074,45 +1014,40 @@ run lacks (lattice copies, other chains, ligands) carry 1.37's crystal advantage
   enumeration on 29 of 29 domains.
 - Files: `scratchpad/xtal_contacts_20261118/` (Mac), `checks/xtal_contacts_20261118/` (cluster).
 
-### 1.46 Both ff3.3 lines lose BBA and BBL by the side-chain file, and accuracy by it, by swap (2026-11-21)
+### 1.46 Both pre33 lines lose BBA and BBL by the side-chain file, and accuracy by it, by swap (2026-11-21)
 
 User 11-21: "Check why BBA and BBL fails and if we could improve ff design or training process" (plan.md Phase 38 item
-33). Files `checks/ff33_bbabbl_20261121/` (README): Peng arms of `ff3x_bbenv21` (`x3_*`) and, under Peng's settings,
+33; `checks/ff33_bbabbl_20261121/`, README): the pre33 lines `ff3x_bbenv21` (`x3_*`) and, under Peng's settings,
 `ff3p_bbenv21` (`xp_*`), both started from `ff_bba_32bbenv21` (BBA 0.656, BBL 0.223).
-- **The state is 1.39's again** (BBA's hairpin helical, BBL's loop rearranged), and on the ff3.x line the map's hairpin
-  offsets stay at the start's. Energy splits put most of the change in `sidechain.h5` (its hydrophobe coverage table
-  the largest node in 8 of 9), which Peng's settings move 2-3 times as far. My prediction, the burial scale, was wrong.
-- **The swaps decide it.** BBA: `x3_03` with the start's `sidechain.h5` 0.432 against 0.034 (restores), the start with
-  `x3_03`'s 0.227 (loses), `xp_03` with the start's 0.531 against 0.085 (restores); BBL 0.767 against 0.005, 0.001,
-  0.377 against 0.029. The trained side-chain file is necessary and sufficient for BBL's loss, sufficient to lose BBA,
-  and carries most of BBA's loss. It also took the accuracy: with the start's file `x3_03` gains +0.042 [+0.030,
-  +0.058] and `xp_03` +0.047 TM on the 44 domains, and `x3_03`'s other files are then level with released ff2.1.
-- **TM4's loss in `x3_03` is the sum of three trained arrays** (glpG block 1 swaps, `tm4/tm4_sw_x303_*.txt`; `x3_03`
-  0.267, the start 0.773): the start's `hbond.h5` 0.858, `rama.dat` 0.795, pair table 0.626, each lifting TM4 by
-  0.36-0.59.
-- **The DSE rows undid the glycine fix, through a bug introduced 11-14 (10.78).** Over 48 steps of `ff3x_u3` the DSE
-  rows raised glycine's alpha_R and lowered its alpha_L in every step (+105, -294) while the NSE rows netted the other
-  way. The SARW read ff2.1's fixed `parameters/common/rama.dat` while the model used the round's library, so every DSE
-  row compared the trained model with a coil on ff2.1's map (every run from `ff33_sarwfix57` to `ff3x_u3`). Fixed: the
-  SARW runs on the round's map (`training/ConDiv.py`; `rama_basin.py` "THE DSE TERM").
+- **The swaps decide it** (my prediction, the burial scale, was wrong). The trained `sidechain.h5` is necessary and
+  sufficient for BBL's loss, sufficient to lose BBA, and carries most of BBA's loss (BBA: `x3_03` with the start's file
+  0.432 against 0.034, the start with `x3_03`'s 0.227; BBL 0.767 against 0.005). It also took the accuracy: with the
+  start's file `x3_03` gains +0.042 [+0.030, +0.058] and `xp_03` +0.047 TM on the 44 domains.
+- **TM4's loss in `x3_03`** (0.267 against the start's 0.773) is the sum of three trained arrays: the start's
+  `hbond.h5`, `rama.dat` or pair table each lifts TM4 by 0.36-0.59.
+- **The DSE rows undid the glycine fix, through a bug introduced 11-14 (10.78).** The SARW read ff2.1's fixed
+  `parameters/common/rama.dat` while the model used the round's library, so every DSE row (every run from
+  `ff33_sarwfix57` to `ff3x_u3`) compared the trained model with a coil on ff2.1's map. Fixed: the SARW runs on the
+  round's map (`training/ConDiv.py`; `rama_basin.py` "THE DSE TERM").
 - **Audit for the same class** (user 11-23): the depths' prior was centred on ff2.1's map while the run started from
-  `p57_09`'s depths, and drew the offsets' rms from 0.269 to 0.106 in four rounds. Fixed: the priors are centred on the
-  run's start (`rama_basin.py`). The rest of the trainer checked clean.
+  `p57_09`'s depths. Fixed: the priors are centred on the run's start (`rama_basin.py`). The rest of the trainer checked
+  clean.
 - **The side-chain tables random-walk; the H-bond energies drift** (successive-epoch cosines +0.0 to +0.3 against +0.86
   to +0.98). Both lines ran the published side-chain rate 0.125, not 10x smaller as I told the user 11-22. Upside's
   `AdamSolver` has no decay, so minibatch noise is never averaged out; Jumper argues for small minibatches only "as long
   as the parameter step sizes decrease appropriately" (thesis ch. 3 p. 68), yet Peng's FF2 file
   (`ConDiv_t2.00_20201211.py` 704-707) and Jumper's original (`~/Documents/ConDiv.tar`, 441-444) both have the decay
   commented out. FF1's and FF2's released sets are stopped points of such walks.
-- **The last checkpoints' Peng arms** (`checks/ff33_fullval_20261120/interim_struct/`): `xp_03` unfolds (four proteins
-  lose the native, three never fold de novo); `x3_03` misfolds while compact (BBA median Ca-RMSD 6.1 A against 2.4).
+- The last checkpoints' Peng arms (`checks/ff33_fullval_20261120/interim_struct/`): `xp_03` unfolds, `x3_03` misfolds
+  while compact.
 
 ### 1.47 The Upside 3 retrain splits the helix and sheet H-bond energies, pushed by proteins without native sheet (2026-11-25)
 
-User 11-25, on BBA's recurring loss: "we might need a ff design change". Files `checks/ff3x_u3r_20261123/`
-(`hb_contrast_by_ss.py`, `nse_dse_split/`) and `checks/u3ref_20261123/` (the arm reads).
-- **The drift.** ff3x_u3r strengthens E_alpha (ff2.1 -1.961, -2.101 at epoch 4) and weakens E_beta (-1.946, -1.558): a
-  helical H-bond beats a sheet one by 0.54 E_up (ff2.1 0.015). E_beta weakens in 35 of 37 steps, pushed by all-alpha
+User 11-25, on BBA's recurring loss: "we might need a ff design change". The run is the pre3x retrain `ff3x_u3r`
+(checkpoints `ur_*`). Files `checks/ff3x_u3r_20261123/` (`hb_contrast_by_ss.py`, `nse_dse_split/`) and
+`checks/u3ref_20261123/` (the arm reads).
+- **The drift.** `ff3x_u3r` strengthens E_alpha (ff2.1 -1.961, -2.101 at epoch 4) and weakens E_beta (-1.946, -1.558):
+  a helical H-bond beats a sheet one by 0.54 E_up (ff2.1 0.015). E_beta weakens in 35 of 37 steps, pushed by all-alpha
   (-1.26 each) and alpha/beta (-0.88) proteins against all-beta (+0.77): one global E_beta pays in every real sheet for
   the sheet-type H-bonds that sheet-poor proteins' ensembles hold.
 - **The divergence files keep NSE + lambda DSE summed per field**, so a split needs a rerun: future trainers should
@@ -1124,29 +1059,18 @@ User 11-25, on BBA's recurring loss: "we might need a ff design change". Files `
   near-native free ensembles over-burying the backbone in 15 of 16. So the H-bond split is the objective's (an
   H-bond-free SARW; 1.23's H-bond-carrying reference is its remedy), and the burial fall is the native-side data or
   form. Limits: one visit a protein, 2-6 proteins a class.
-- **The checkpoints by the four tests** (test 1 the 44-domain mean TM, ff2.1 0.676; test 2 BBA folded, ff2.1 0.755,
-  start 0.585; test 3 BBL TM > 0.5, ff2.1 0.257, start 0.451; test 4 glpG TM4 DSSP alpha mean / last quarter, bar
-  0.645; every arm healthy):
-
-  | | test 1 | test 2 | test 3 | test 4 |
-  |---|---|---|---|---|
-  | `ur_00` | 0.683 | 0.495 holds | 0.282 fails | 0.429 / 0.484 fails |
-  | `ur_01` | 0.687 | 0.470 holds | 0.247 holds (blocks fall to 0.000) | 0.392 / 0.332 fails |
-  | `ur_02` | 0.690 | 0.661 holds | 0.244 holds (blocks swing) | 0.865 / 0.810 passes |
-  | `ur_03` | 0.693 | 0.010 fails | 0.219 holds (falling) | 0.907 / 0.877 passes |
-  | `ur_04`, `ur_05`, `ur_07` | 0.687, 0.692, 0.679 | 0.000 fail | 0.267, 0.197, 0.099 fail | not read |
-  | `ur_08` | 0.680 | 0.123 fails | 0.346 holds | not read |
-  | `ur_06`, `ur_09` | 0.690, 0.675 | not read | not read | not read |
-
-  `ur_02` is the one checkpoint through all four (test 4 on one draw), and by the user's rule (11-26) it started
-  ff3x_u3p (plan.md Phase 44 step 6). From `ur_03` on no checkpoint holds BBA; the remaining tests were cancelled 11-27
-  at the user's word. A trend within an arm inflates the block SE that lets test 3 hold. Test 4's references: ff2.1 on
-  Upside 3 0.880 / 0.892 (one run; an earlier run lost TM4, 0.44, engine fixes or chance not separated), the start
-  0.777 / 0.755. The four draws follow the release (0.53, 0.53, 0.76, 0.82 give 0.43, 0.39, 0.87, 0.91; 3.16).
+- **The four tests** (test 1 the 44-domain mean TM, ff2.1 0.676; test 2 BBA folded, ff2.1 0.755, start 0.585; test 3
+  BBL TM > 0.5, ff2.1 0.257, start 0.451; test 4 glpG TM4 DSSP alpha mean / last quarter, bar 0.645). `ur_02` was the
+  one checkpoint through all four (0.690, 0.661, 0.244, 0.865 / 0.810; test 4 on one draw), and by the user's rule
+  (11-26) it started `ff3x_u3p` (plan.md Phase 44 step 6). From `ur_03` on no checkpoint read holds BBA (0.000-0.123)
+  while test 1 stays at 0.675-0.693; the remaining tests were cancelled 11-27 at the user's word. A trend within an arm
+  inflates the block SE that lets test 3 hold. Test 4's references: ff2.1 on Upside 3 0.880 / 0.892 (one run; an
+  earlier run lost TM4, 0.44, engine fixes or chance not separated), the start 0.777 / 0.755; the four draws follow the
+  release (3.16).
 - **The helix/sheet split is not what loses BBL at epoch 0**: at `ur_00` the split is 0.095, while the burial scale has
   moved -0.301 -> -0.235 (then -0.188, -0.102, -0.059).
 
-### 1.48 What fails in ff3x_u3r's checkpoints, term by term (2026-11-26; plan.md Phase 44)
+### 1.48 What fails in the pre3x retrain's checkpoints (`ff3x_u3r`), term by term (2026-11-26; plan.md Phase 44)
 
 User 11-26: "find out what caused them, and propose a next round of training that will fix them". Files:
 `checks/ff3x_u3r_20261123/diagnose_20261126/`. `stability_terms.py` and `panel_stability.py` ablate each leaf node on the
@@ -1172,10 +1096,9 @@ direction, not its full size.
 - **The common thread: the few parameters that touch every protein drift far.** Adam steps every parameter at a
   similar nominal rate; the 12 H-bond numbers, 4 burial numbers, 20 sheet energies and 80 environment scalars each touch
   every protein (against 21,600 pair entries that each touch a few), drift monotonically, and each failure traces to
-  one of them. Hence
-  ff3x_u3p's priors on these groups (`training/set_priors.py`): its relaxation visit from `ur_02` showed the NSE alone
-  pulling every H-bond energy and the burial scale stronger, giving widths 0.010 (E_alpha), 0.017 (bias), 0.0042
-  (burial scale). A balanced glycine start, with a prior on the balance, was tried and removed the same evening (user:
+  one of them. Hence the priors of pre33 (`ff3x_u3p`) on these groups (`training/set_priors.py`): its relaxation visit
+  from `ur_02` showed the NSE alone pulling every H-bond energy and the burial scale stronger, giving widths 0.010
+  (E_alpha), 0.017 (bias), 0.0042 (burial scale). A balanced glycine start, with a prior on the balance, was tried and removed the same evening (user:
   "We do not need to set GLY"; 10.81).
 - **Rare Rama cells moved through the shared offsets** (user 11-26: "if we train all basin depths without restriction
   the rare region goes off"; `rare_cells.py`). Of 5,040 (map, basin) cells 2,588 have under 5 native sites; the 20
@@ -1198,30 +1121,24 @@ direction, not its full size.
   response overstates large moves. Files: `checks/ff3x_u3p_20261126/` (`set_priors_ff21.txt`, `penalty_criterion.txt`,
   `penalty_heldout.txt`).
 
-### 1.49 ff3x_u3p's checkpoints: accuracy rises, BBA holds, BBL is the open test (2026-11-28)
+### 1.49 pre33's checkpoints (`ff3x_u3p`): accuracy rises, BBA holds, BBL is the open test (2026-11-28)
 
-The run from ff2.1 under priors (plan.md Phase 44 step 6), read by the checkpoint rule against ff2.1's Upside 3
-references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126/read_bba_bbl_up_EE.txt`).
-- **Test 1 rises to epoch 4, then levels**: mean TM against ff2.1 +0.007, +0.014, +0.021, +0.028, +0.032, +0.030,
-  +0.028, +0.029, +0.028, +0.031 at `up_00`-`up_09` (`up_03` [+0.015, +0.043], Ca-RMSD -0.297 [-0.497, -0.131] A;
-  `up_09` [+0.019, +0.046], 36 of 44 higher). The gain leans helical early (Spearman with strand fraction -0.34 at
-  `up_03`), the lean gone by `up_09` (-0.12). It is large on a minority, mostly domains ff2.1 holds poorly (Spearman
-  with ff2.1's TM -0.53), and grows over epochs, so it is not regression to the mean (`scratchpad/u3p/panel_spread.py`).
+pre33 in its second use: the run from ff2.1 under 1.48's priors (`ff3x_u3p`, checkpoints `up_*`; plan.md Phase 44 step
+6), read by the checkpoint rule against ff2.1's Upside 3 references (`checks/u3ref_20261123/read_t1_up_EE.txt`,
+`checks/ff3x_u3p_20261126/read_bba_bbl_up_EE.txt`).
+- **Test 1 rises to epoch 4, then levels** at about +0.03 mean TM over ff2.1 (`up_03` +0.028 [+0.015, +0.043], Ca-RMSD
+  -0.297 A; `up_09` +0.031, 36 of 44 higher). The gain is large on a minority, mostly domains ff2.1 holds poorly
+  (Spearman with ff2.1's TM -0.53), and grows over epochs, so it is not regression to the mean
+  (`scratchpad/u3p/panel_spread.py`).
 - **The prior-held groups stay near ff2.1** (1.48's failures do not recur): the H-bond energies together about 0.03
   stronger, burial scale -0.28 to -0.30, map offsets rms 0.03. The side-chain splines, with no prior, double from
   `up_03` to `up_08` (pair 1.8% -> 4.1% of ff2.1's rms).
-- **Tests 2-3**, `up_00`-`up_06`: BBA folded 0.758, 0.682, 0.784, 0.741, 0.681, 0.646, 0.624 (ff2.1 0.755); BBL 0.205,
-  0.179, 0.177, 0.365, 0.249, 0.146, 0.193 (ff2.1 0.257). Only `up_03` holds both cleanly, `up_04` on thin margins; the
-  others fail BBL, BBA or both on the full window or the last half, and none unfolds as ff3x_u3r did. BBA's fall over
-  the last five is within one arm's noise (10.79) and not traced to a group; every read is against one ff2.1 trajectory.
-- **Test 4**: `up_03` passes on four seeds' full blocks (0.714 / 0.711, seeds 0.70-0.73; `tm4_up_03_sS.txt`), so
-  **`up_03` passes all four tests**, the bar set for adopting `up_09` directly. `up_04` passes too (0.716 / 0.706, seeds
-  0.51-0.92). The releases unwind TM4 in some seeds, `up_09`'s most (`release_up_*.txt`), and block 1 follows the
-  release (3.16), so `up_09` may fail test 4.
+- **Tests 2-4**: only `up_03` holds BBA and BBL cleanly (0.741 and 0.365; ff2.1 0.755 and 0.257) and passes TM4 on four
+  seeds' full blocks (0.714 / 0.711), so `up_03` passes all four tests. The others fail BBL, BBA or both, the fall
+  within one arm's noise (10.79); none unfolds as `ff3x_u3r` did.
 - **The map step finds nothing on held-out proteins**: in all 10 rounds the held-out map-level gap stays at
-  0.9997-1.0006; `up_09`'s pooled maps sit 0.5% of probability from ff2.1, its largest moves making the helix formers'
-  alpha_R shallower (LEU, GLU, ALA). For glycine the contrast sees a quarter of its alpha_L excess (1.52), and 3.16
-  places TM4's opening in the H-bonds.
+  0.9997-1.0006; `up_09`'s pooled maps sit 0.5% of probability from ff2.1. For glycine the contrast sees a quarter of
+  its alpha_L excess (1.52), and 3.16 places TM4's opening in the H-bonds.
 
 ### 1.50 Enlarging the training and test sets: what the sources say, and the pools (2026-11-29; plan.md Phase 45)
 
@@ -1252,7 +1169,7 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
 
 - **Most large training proteins are single domains** (1,330 of 2,427 of 151-500 residues; 385 two, 700 unlabelled), so
   cutting into domains does not bring them under 150. Training residues: 176k small, 637k large, the 456's 50k.
-- **Cost of one visit** (14 systems, 8,000 tu; midway2 broadwl, 229 proteins of ff3x_u3p's epoch 9): wall = 2.65 N^1.31
+- **Cost of one visit** (14 systems, 8,000 tu; midway2 broadwl, 229 proteins of `ff3x_u3p`'s epoch 9): wall = 2.65 N^1.31
   s, 31 min at 150 residues, 78 at 300, 152 at 500; checked to 394 residues, extrapolated beyond. **A crop visit costs
   1.07 whole-protein visits** at its protein's length.
 - **An epoch of the expanded set** (`scratchpad/trainset_20261129/scripts/train_time.py`; 4,146 training proteins, 73
@@ -1260,7 +1177,7 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
 - **GPUs.** midway3 `gpu` bills GPUs + 1.5 max(CPUs, memory GB / 4) SU an hour. beagle3 carries the same Slurm `billing` weight but consumes no SUs (RCC allocations page; the 11-30
   beagle3 jobs are absent from the 2026-2027 usage; plan.md Phase 48 D6). Device memory grows
   as systems x (longest length)^2 (about 20 GB for 88 systems of 169-242 residues). An A100 visit takes 26 min plus
-  0.6 s per unit of n^1.31: a 456-set step is 97 min on 4 A100s, about 45 on 16 and 36 on 32; ff3x_u3p's CPU steps
+  0.6 s per unit of n^1.31: a 456-set step is 97 min on 4 A100s, about 45 on 16 and 36 on 32; `ff3x_u3p`'s CPU steps
   took a median 36 min on 798 cores. A retrain is about 6 days on 4 A100s against 2.2 on 32, the 4-GPU form using a
   third of the GPU-hours. The device first refused ConDiv's visit (no device `WallSpring`, one potential graph per
   process); plan.md Phase 48 ported it.
@@ -1283,7 +1200,7 @@ references (`checks/u3ref_20261123/read_t1_up_EE.txt`, `checks/ff3x_u3p_20261126
 ### 1.52 ff2.1's Rama error by native context: glycine's own excess is one-signed, the cancellation is generic (2026-11-30; plan.md Phase 50)
 
 User 11-30: "run the test you proposed". `/project/trsosnic/yinhan/checks/rama_context_20261130/` (copies in
-`scratchpad/rama_context_20261130/`): ff3x_u3p's relaxation visit (ff2.1 and NDRD's map on Upside 3), each residue's
+`scratchpad/rama_context_20261130/`): `ff3x_u3p`'s relaxation visit (ff2.1 and NDRD's map on Upside 3), each residue's
 `depth_nse_gap`, context the native basin.
 - **Glycine's specific pull is one-signed**: glycine minus the other types in the same native basin is positive in
   every context (alpha_R +0.042, alpha_L +0.046, pPII +0.040; intervals off 0), the same held out, so the rule fails for
@@ -1293,23 +1210,23 @@ User 11-30: "run the test you proposed". `/project/trsosnic/yinhan/checks/rama_c
   quarter of glycine's excess. Elsewhere 4 of 84 (type, basin) pairs pass, all small.
 - **Limits.** "Specific" includes glycine's own sterics. Whether NDRD's glycine depth is too deep in absolute terms
   needs a selection-free reference (plan.md Phase 50).
-- **ff3.3 and TM4's trap (3.16)**: the six maps TM4's glycines read lose 0.007-0.074 E_up of alpha_L against alpha_R,
+- **pre33 (`ff3x_u3p`) and TM4's trap (3.16)**: the six maps TM4's glycines read lose 0.007-0.074 E_up of alpha_L against alpha_R,
   against NDRD's preference of about 1.4 E_up. A TM4 glycine is flipped at the release's end in 3 of 28 `up_EE` runs and
-  0 of 2 ff2.1 runs; ff2.1's failing 10-23 run flipped in the REMD, so ff3.3's verdict awaits finished blocks.
+  0 of 2 ff2.1 runs; ff2.1's failing 10-23 run flipped in the REMD, so pre33's verdict awaits finished blocks.
 
-### 1.53 ff3.3's Rama prior held the map at ff2.1; a looser one moves it on the DSE (2026-11-30; plan.md Phase 52, ff34.md)
+### 1.53 pre33's Rama prior held the map at ff2.1; a looser one moves it on the DSE (2026-11-30; plan.md Phase 52, ff30.md)
 
-- **ff3.3 did not change the map.** At `up_03` a coil map's moved probability is median 0.15%, at most 6.3% (ff3.1 4.2%,
+- **pre33 (`ff3x_u3p`) did not change the map.** At `up_03` a coil map's moved probability is median 0.15%, at most 6.3% (pre31 4.2%,
   20%). The graded width never exceeds 0.15, and glycine's data (alpha_L 1,070 sites, alpha_R 566) is split over 40
-  maps, so each glycine depth sat at 0.05-0.08. ff3.3's 44-domain gain is its side-chain file (Phase 51: `sidechain.h5`
+  maps, so each glycine depth sat at 0.05-0.08. pre33's 44-domain gain is its side-chain file (Phase 51: `sidechain.h5`
   alone +0.027 TM, `rama.dat` +0.008).
-- **Looser laws** (`checks/ff34_20261130/check_u3c_visit.txt`, table in ff34.md) move the map more and leave the
-  held-out native map-level gap worse (0.50 / 400 with the thin cap 1.023, 1.00 / 100 1.38; ff3.3 1.000) while the DSE
+- **Looser laws** (`checks/ff34_20261130/check_u3c_visit.txt`, table in ff30.md) move the map more and leave the
+  held-out native map-level gap worse (0.50 / 400 with the thin cap 1.023, 1.00 / 100 1.38; pre33 1.000) while the DSE
   term improves; with no DSE curvature, the width sets how far they go.
 - **Glycine** (user: it should be able to move under the spring; 10.85). Without a spring glycine's E(aL) - E(aR) rises
   +0.63 but its maps scatter (single maps to +4.2), so its per-map data need one. Under one law for every residue it
   moves 4% of that free move at 0.20 / 400, 22% at 0.50 / 400, 51% at 0.50 / 100 (held-out gap 1.118), 75% at 0.70 / 50.
-  A cap of 0.01 below 5 native sites holds every such cell at 0.000. **ff3.4 runs 0.50 / 100 with the cap (user,
+  A cap of 0.01 below 5 native sites holds every such cell at 0.000. **The ff3.0 training runs 0.50 / 100 with the cap (user,
   11-30).**
 
 ## 2. The hybrid model: what each side supplies
@@ -1564,11 +1481,11 @@ post-fix (`inner_steps = 4`, ceiling 0.90) 7 of 481,040 (0.0015%), with the ceil
 time, so not a temperature-lowering artefact. The 7 match 3.10a's 2.607 A window; `inner_steps = 8` would cover it at
 about 3.6x cost. The rollback machinery absorbs the residual rate.
 
-### 3.11 Every glpG TM4 test since the coverage nodes ran on the retired ff3.0's coverage tables (2026-10-07; FIXED)
+### 3.11 Every glpG TM4 test since the coverage nodes ran on the FF1-form pre30's coverage tables (2026-10-07; FIXED)
 
 - **Defect.** `patch_glpg.py` writes a force field's `rama_pot`, H-bond energies and rotamer pair table into a glpG
   seed, assuming the hybrid has no `hbond_coverage` or `hbond_coverage_hydrophobe` node. The live seeds have both, and
-  their `interaction_param` kept the retired FF1-form ff_3.0 tables (git `9723c12f`). Every local TM4 force field,
+  their `interaction_param` kept the FF1-form pre30 tables (git `9723c12f`). Every local TM4 force field,
   "ff21_released" included, and `validate_ff.sh`'s cluster seeds ran beside them; a pair table is right only beside
   the coverage it was trained with (4.5).
 - **Size**: rotamer energy at the seed frame -19.3 as tested against -121.7 with its own coverage (ff2.1 side chains),
@@ -1587,7 +1504,7 @@ about 3.6x cost. The rollback machinery absorbs the residual rate.
   gradient on L[a,b] was therefore sig' (D_a + D_b) instead of proportional to D_a.
 - **Measured** (1aba, central differences): trainer over true gradient on off-diagonal angular logits median 5.1
   (single-state), 1.11 (multi-state, range -4046 to +894, some signs flipped); diagonal angular and radial exactly 2x.
-- **Scope.** 5,700 of the 31,420 `rot` coefficients in every ConDiv run of the campaign (ff3.0, ff3.1, ff3.2, the
+- **Scope.** 5,700 of the 31,420 `rot` coefficients in every ConDiv run of the campaign (pre30, pre31, pre32, the
   control, no-BP), probably ff2.1's original training. Simulation energies and forces do not use this path. The
   misdirected logits moved as far as the radial ones; the effect on any force field is not measured. Under Adam a
   coordinate's step size says nothing about whether its gradient is right.
@@ -1596,7 +1513,7 @@ about 3.6x cost. The rollback machinery absorbs the residual rate.
   sets. Verified on midway2 (`checks/angfix_20261018/`): energy, forces and every derivative bitwise except the angular
   slots, the hybrid glpG seeds bitwise, every angular entry equal to its tied central difference (ratio 1.000). The
   trainer's angular gradient is now 2.000x the true one, as every radial coefficient is; that uniform 2x stays (it sets
-  the regulariser's weight, as in ff2.1's training). Installed in `$P/obj` 08:35 10-18; ff3.0, ff3.1, ff3.2 and both
+  the regulariser's weight, as in ff2.1's training). Installed in `$P/obj` 08:35 10-18; pre30, pre31, pre32 and both
   ff2.1 retrainings carry the defect.
 
 ### 3.13 `environment_coverage_hb` typed each covering side chain with another residue's type (2026-10-19; FIXED)
@@ -1861,7 +1778,7 @@ row is fixed; what was found and left unchanged follows the table. Full row text
 | A232 | `example/16.MARTINI/run.py` | no | one unchunked REMD job (~170 days) | never finishes | prep job, then `--time-limit` blocks to `n_blocks` (user 10-22) |
 | A233 | `run_sim_1afo_full.sh` | no | `env_shared.sh` | ran Upside 2 | `env_upside3.sh` |
 | A234 | prep `--force-field`; `run.py` | no | ff2.1 hard-coded | others untestable (3.15) | required `--force-field` (`FORCE_FIELD`); martini.h5 stays ff_2.1's (user 10-26) |
-| A235 | `validate_hybrid_workflow_args` | no | whole `sidechain.h5` compared | ff3.0 refused | `SIDECHAIN_TABLE_DATASETS` only (user 10-26) |
+| A235 | `validate_hybrid_workflow_args` | no | whole `sidechain.h5` compared | pre30 refused | `SIDECHAIN_TABLE_DATASETS` only (user 10-26) |
 | A236 | `dihedral_spring`; ITP reader; DDM ITP | no (new) | no dihedral; constraints skipped | DDM torsions missing | type-1 spline; `FLEXIBLE`; cgmartini ITP: GROMACS 2026.4 to 1.2e-6 (user 10-26) |
 | A237 | `tests/index_oracle.py` | no | pre-A155/A168 expectations | false mismatches | 28 fixtures 0 |
 | A238 | `hbond.cpp` `compute_value`; device | yes | zero-count skip | force-energy mismatch 1e-6 | removed (user 10-29) |
@@ -1893,21 +1810,21 @@ defect (4.17). Read with 3.16: each run's TM4 is one draw, set by its release tr
   1.333 +- 0.118 A (the hybrid's own scatter); TM1 30-48 helix 0.986 / 0.956 at T 0.70; other helices DSSP alpha
   0.76-0.93 against 0.70-0.98. The log's "hbonds" column differs by definition (summed `hbond` score 174 against 195).
 * **TM4 (135-151) is lost in stage 7.0**, the first stage in which the protein moves (180 tu at T 0.8647, 3.16): DSSP
-  alpha 1.00 through 6.0-6.6, 0.41 by 7.0's last tenth, TM1 1.00; block 1 0.44 at T 0.70 (Upside 2 ff3.0 0.96).
-* **The test.** ff3.1 (ff2.1 with only rama.dat trained; A234) also loses TM4 in 7.0; ff3.0 (A235, user 10-26: "do submit
+  alpha 1.00 through 6.0-6.6, 0.41 by 7.0's last tenth, TM1 1.00; block 1 0.44 at T 0.70 (Upside 2 pre30 0.96).
+* **The test.** pre31 (ff2.1 with only rama.dat trained; A234) also loses TM4 in 7.0; pre30 (A235, user 10-26: "do submit
   ff3.0"), the one force field with a fully fixed Upside 2 run, holds it near 0.82. Rule fixed before the run: a hold means
-  ff2.1's loss is its own, and what holds TM4 lies in ff3.0's terms other than the map.
+  ff2.1's loss is its own, and what holds TM4 lies in pre30's terms other than the map.
 * **REMD**, TM4 DSSP alpha at T 0.70 (T 0.795):
 
   | run | block 1 | block 2 | block 3 | block 4 |
   |---|---|---|---|---|
   | ff2.1 | 0.44 (0.39) | 0.26 (0.34) | 0.14 (0.21) | 0.05 (0.17) |
-  | ff3.1, the 10-26 merge | 0.42 (0.39) | | | |
-  | ff3.1, released (`ff31_nativefix` step 76) | 0.74 (0.71) | | | |
-  | ff3.0 | 0.85 (0.81) | 0.82 (0.85) | 0.85 (0.82) | |
-  | Upside 2 ff3.0, placement fixed | 0.96 (0.93) | | | |
+  | pre31, the 10-26 merge | 0.42 (0.39) | | | |
+  | pre31, released (`ff31_nativefix` step 76) | 0.74 (0.71) | | | |
+  | pre30 | 0.85 (0.81) | 0.82 (0.85) | 0.85 (0.82) | |
+  | Upside 2 pre30, placement fixed | 0.96 (0.93) | | | |
 
-  ff3.0 holds 137-151 at Upside 2's level (135-136 never helical); done at 3 blocks. Released ff3.1 falls within its one
+  pre30 holds 137-151 at Upside 2's level (135-136 never helical); done at 3 blocks. Released pre31 falls within its one
   block (last quarter 0.64, losing 135 and 146-151); whether it settles is not measured. Only TM4 separates the runs (KE,
   C-N and TM1 equal).
 * **The core (pure-protein ff2.1) against Upside 2** (`/project/trsosnic/yinhan/checks/u3_vs_u2_20261027/`):
@@ -1931,7 +1848,7 @@ User 11-25: "We assumed that this is a rama map issue, and it looks like somethi
 * Every run starts to unwind TM4 within 2-51 tu of the release (stage 7.0, t 918-1098), at the ends 135-138 (GLY136) and
   146-151 (GLY149); by 7.0's last tenth TM4 spans 0.18-0.96 across runs. All 48 replicas start from that trajectory's last
   frame, so it sets block 1 (r 0.80 over 22 runs); one block (~2100 tu) does not forget the start.
-* **So** every TM4 number since 10-26, 3.15's "ff3.1 loses, ff3.0 holds" and each checkpoint's test 4 included, is one draw
+* **So** every TM4 number since 10-26, 3.15's "pre31 loses, pre30 holds" and each checkpoint's test 4 included, is one draw
   per force field; it neither supports nor rules out the map. The spread over release outcomes is not measured.
 * **What the loss is**: i -> i+4 H-bonds break while phi/psi stay helical, first at an end, before any glycine flips.
   Per-term ablation: only the H-bond term holds a span; MARTINI, rotamer, Rama and depth push TM4 no harder than other
@@ -1968,6 +1885,36 @@ energy's gradient (Phase 48's "not the gradient" used FD steps larger than the b
   mean TM 0.676 against 0.681, -0.006 [-0.015, +0.003], p 0.45; uc_EE tests compare against `uc_ff21`. ff2.1's relaxation
   visit on the fixed engine: 456 of 456 visits without a tear (Fisher p 1.0 against one), so the evidence is the
   reproducer and the bounded force.
+
+### 3.18 Blow-ups from native non-proline cis peptides: the dihedral springs are singular at a straight angle (2026-12-18; OPEN)
+
+Membrane training step 9 (plan.md Phase 56) printed a peptide C-N of 3.72 A for 5h36. The visit was rerun with its seed
+(`/project/trsosnic/yinhan/checks/memb_tear_20261218/`; 1,608 of 1,608 per-frame log lines equal), then its first
+20 tu at 0.09 tu a frame (`fine/`; Upside's frames are whole rounds of 3 inner steps, so 0.1 tu became 0.09). The fine
+run recenters at every frame and so parts from the original (2-11 A apart at t = 9.99 and 19.98): it is a second
+instance of the event, not the same trajectory.
+* **Trigger.** 5h36's native has non-proline cis peptides (Q83-S84, R146-E147 in each of three chains, omega 5-6 deg).
+  `Spring_omega` holds every non-`CPR` peptide trans at k 30, so each starts 174 deg from its minimum with 138.5 E_up;
+  every replica flips all six past 90 deg within 0.18 tu.
+* **Mechanism.** The flip heats the backbone around it. In fine replica 1, C471-N472-CA472 reached 179.2 deg at
+  t = 0.54; omega is undefined there, and `Spring_omega`'s force on C471, N472, CA472 was 3,362-5,115 E_up/A (at most
+  160 before; `rama_map_pot`, whose phi runs through the same angle, 445). The dihedral gradient goes as 1 / sin of
+  the bond angles. `Spring_angle` is harmonic in cos(theta) (up.md), so its restoring force goes as sin(theta) and
+  vanishes at 180 deg. One frame later the C-N bond was 8.18 A and the potential up by 3,000 E_up.
+* **Course.** The bond then swung between 0.4 and 8 A frame to frame, with the replica's KE/1.5kT at 1.8-3.1, which is
+  thousands of E_up against the springs' 831 at the start: numerical energy, not released strain. The one exploding
+  configuration climbed the ladder at each exchange (5 tu): replicas 1, 2, 3, 4 over 0.63-4.95, 5.04-9.99,
+  10.08-14.94 and 15.03-19.98 tu, still exploding at 20 tu. The original visit caught it once (replica 2 at
+  t = 9.99: the 3.72 A, KE/1.5kT 1.37); every other saved frame of that visit has KE/1.5kT at most 1.15.
+* **Reach.** Non-proline peptides with a native omega within 90 deg of cis: 5 of 45 training proteins (18 bonds: 4dxw,
+  4twk, 5h36, 5hvx, 5wo6) and 9 of 54 validation proteins (17 bonds: 3qe7, 4dve, 4j05, 4lxj, 4p79, 4quv, 4u4v, 4xp9,
+  5i20). Peng's training read the same inputs (43 of 45 coordinate-equal). A visit's contrast skips its first 200 tu;
+  every training visit of steps 0-9 has post-start KE/1.5kT 1.008-1.013 and C-N at most 2.11 A apart from this
+  one, and the validation's reference arm at most 2.06 A, so no blow-up has been seen past a start. Not measured: how long one
+  lasts in general, and whether one ever starts mid-run.
+* **Open.** What changes is the user's decision: the inputs (these peptides are outside Upside's model, which has
+  trans and `CPR` only), the engine (a torsion form that stays finite as an angle straightens, or an angle term that
+  resists 180 deg), or nothing for the training, whose contrast window has not seen one.
 
 ## 4. What the hybrid gets wrong, and what is still open
 
@@ -2028,7 +1975,7 @@ Before 3.10's temperature fix TM4 lost helix in every variant. Kept so it is not
 protein-lipid attraction is full dry-MARTINI, never balanced against it. The test is ConDiv with membrane proteins in the
 set; scaling SC-env or BB-env down is forbidden.
 
-### 4.5 Lessons from the FF1-form ff3.0 retrain (2026-09-07 to 09-09; trainer retired 2026-09-24)
+### 4.5 Lessons from the FF1-form pre30 retrain (2026-09-07 to 09-09; trainer retired 2026-09-24)
 
 * Parameters random-walk while the objective plateaus (drift ~ sqrt(lag)): a downstream observable must choose the step.
 * Runs sharing history are not replicates (branch at step 0; never pair force fields from different steps). Retraining
@@ -2043,7 +1990,7 @@ set; scaling SC-env or BB-env down is forbidden.
 
 On the old side-chain/lipid table (whose defect caused the TM1 and TM4 losses, 4.13, 4.15), 12 seeds per set (scripts of
 4.6-4.9 on midway2 `checks/tm1_hbmem_20261009/`): TM1 lost structure in every set at its middle 32-38, at the bilayer
-centre (ff2.1 unwound it, ff3.0 made a pi-bulge); TM2 was lower under ff3.0 (0.79 against 0.91, p 0.04); TM5 within noise.
+centre (ff2.1 unwound it, pre30 made a pi-bulge); TM2 was lower under pre30 (0.79 against 0.91, p 0.04); TM5 within noise.
 
 ### 4.7 Nothing in the hybrid charges for an unpaired backbone in the acyl core (2026-10-09)
 
@@ -2060,14 +2007,14 @@ Option A (user 10-09): E = sum over backbone donors and acceptors of (1-p)^2 [f_
 `protein_hbond`, f from `parameters/ff_2.1/membrane.h5` hb_energy (paired baseline left to MARTINI's helix-typed BB),
 written as the engine's `hb_membrane_potential` by `scratchpad/glpg_tm1_hbmem/add_hbmem.py`, half-thickness 15.9 A (GL1/GL2
 mid-plane), centre z = 0. TM1 0.79 -> 0.90 (p 0.03), TM4 0.71 -> 0.82 (p 0.02). Its tears were the old table's kicks on
-MET142 (4.10). On ff3.0: 4.11, 4.14.
+MET142 (4.10). On pre30: 4.11, 4.14.
 
 ### 4.9 Transient backbone excursions sit where the helices fail (2026-10-09)
 
 On the old table, 61 of 9,624 frames held a one-frame peptide C-N above 2 A, clustered in TM1 33-36, TM4 137-146 and loop
 74-82, under the TM4 test's 3000 E_up jump threshold (so uncounted). Cause: the table's single-evaluation kicks (4.10).
 
-### 4.10 The TM1-middle kicks come from the side-chain/lipid table's sampling (local ff3.0, 2026-10-09)
+### 4.10 The TM1-middle kicks come from the side-chain/lipid table's sampling (local pre30, 2026-10-09)
 
 Mac Studio `scratchpad/glpg_tm1/kick_ff30/`; the table built here was replaced in Upside 3 (A76, A192). A probe build
 caught single evaluations up to 33,260 E_up/A on MET34/35's CA, all from the rotamer node's side-chain/lipid table: a
@@ -2076,7 +2023,7 @@ one bead frame left about two directions per cos node; 600 directions x 12 frame
 E_up) and removes the kicks (largest |dE/dx| 187-236 against 32,572-65,012 E_up/A). Every hybrid run before 10-10 read the
 old table.
 
-### 4.11 The membrane H-bond term on ff3.0: TM1 leans more helical, no tears (2026-10-10)
+### 4.11 The membrane H-bond term on pre30: TM1 leans more helical, no tears (2026-10-10)
 
 Option A on d9_03 with the old table, 12 seeds: TM1 0.818 against 0.685, +0.133 [-0.000, +0.259], p 0.073, not resolved.
 
@@ -2100,7 +2047,7 @@ Option A on d9_03 with the old table, 12 seeds: TM1 0.818 against 0.685, +0.133 
 
 ### 4.13 The converged side-chain/lipid table holds TM1, with no training and no new term (2026-10-10)
 
-ff3.0 (d9_03) with only `rotamer_full_energy_eup` replaced by the 600 x 12 table, 12 seeds against 12 on the old table:
+pre30 (d9_03) with only `rotamer_full_energy_eup` replaced by the 600 x 12 table, 12 seeds against 12 on the old table:
 TM1 (readout fixed before the run) 0.931 against 0.685, +0.246 [+0.146, +0.341], p 0.002, resolved; TM4 0.924 against
 0.726, p 0.10; healthy. TM1's loss was the table, not missing physics or the force field.
 
@@ -2123,7 +2070,7 @@ rebuilt for Upside 3 (A76, A192). `py/martini_build_tables.py` takes the samplin
 
 TM4 on the fixed table (12 seeds, last-block DSSP alpha): ff21_released_sc (ff2.1) 0.944 against its old-table 0.610,
 +0.334 [+0.160, +0.527], p 0.002, so **on the fixed table ff2.1 holds TM4** and the loss round-4 training targeted was the
-table. Against gdepth_start_sc (0.947): d9_01_sc 0.925 (p 0.45), d9_02_sc 0.916 (p 0.17), d9_03_sc (ff_3.0_gdepth) 0.884,
+table. Against gdepth_start_sc (0.947): d9_01_sc 0.925 (p 0.45), d9_02_sc 0.916 (p 0.17), d9_03_sc (pre30) 0.884,
 -0.063 [-0.124, -0.001], p 0.13. No candidate improves on ff2.1 or is resolved from its start; TM4's 147-151 frays step by
 step across ff30_gdepth_dt009's epochs, no step resolved.
 
@@ -2131,7 +2078,7 @@ step across ff30_gdepth_dt009's epochs, no step resolved.
 
 The PI's question for an H145A model (midway2 `checks/tm5_tm6_contacts_20261013/`). TM5 stays helical (matches HXMS
 peptide 162-169, 5.5) but leaves TM6 for TM2 at both rungs, in the hybrid and the implicit model and every hybrid chain,
-so it is not H145A's, ff3.0's or the coupling's; T 0.70 and 0.80 maps differ no more than repeats. Every helix pair loses
+so it is not H145A's, pre30's or the coupling's; T 0.70 and 0.80 maps differ no more than repeats. Every helix pair loses
 start packing in both models, so neither shows H145A's TM5 undocking in the real protein.
 
 ### 4.17 Every hybrid seed places its side-chain beads at the wrong rotamer geometry (2026-10-17)
@@ -2270,9 +2217,9 @@ protein-environment interaction is the residue-resolved `martini_sc_table_1body`
 cannot create protein-NP electrostatic steering, and charge-driven footprinting is not reproducible from first principles.
 Ion counts must follow the charges the topology carries (A72; the NP box had net +15 e from assuming albumin at -15).
 
-### 5.3d The retired ff3.0's dG profile, and which ff2.1 profile is valid (2026-09-13)
+### 5.3d The FF1-form pre30's dG profile, and which ff2.1 profile is valid (2026-09-13)
 
-The retired FF1-form ff3.0 raised protection along the whole chain against ff2.1; the four variants were
+The FF1-form pre30 raised protection along the whole chain against ff2.1; the four variants were
 indistinguishable. Quote one censoring criterion (the `censored` flag and the sentinel count differ). Not an ff2.1
 reference: `glpG_POPEPOPG_dG_2026-08-27/` (protein frozen, 3.4); the valid one is `<V>/hdx/results/` (48 rungs).
 
@@ -2330,9 +2277,9 @@ this waterless simulation, which 1.6 rules out unless decided deliberately.
   candidates are the midplane backbone H-bond cost (4.8, 4.14), packing balanced only against soluble proteins (4.4), and
   the untested rotamer 1-body (4.1); glycine's map is the one core parameter specific to TM4.
 
-### 5.6 One REMD block does not converge glpG's dG: block 2 against block 3 on the placement-fixed ff3.0 chains (2026-10-22)
+### 5.6 One REMD block does not converge glpG's dG: block 2 against block 3 on the placement-fixed pre30 chains (2026-10-22)
 
-User 10-22: the ff3.0 glpG dG plot, "and I will see if we need longer run". Four ff_3.0_gdepth chains on repaired seeds,
+User 10-22: the pre30 glpG dG plot, "and I will see if we need longer run". Four pre30 (`ff_3.0_gdepth`) chains on repaired seeds,
 blocks 2 and 3 separately (figures of blocks 2-3 pooled in `~/Downloads/glpG_HDX_ff3.0_blocks_20261022/`, MacBook Pro).
 * No ladder round trip in any block. PS at 298 K: 63-74 amides (TM cores) censored in both blocks; of those resolved in
   both, block 3 - block 2 RMS 0.68-0.91 kcal/mol against a jackknife sigma median 0.11-0.14.
@@ -2348,7 +2295,7 @@ blocks 2 and 3 separately (figures of blocks 2-3 pooled in `~/Downloads/glpG_HDX
 ### 5.7 What Upside REMD on ubiquitin gives an HDX training term (H1, 2026-10-28)
 
 User 10-28: HDX, then large proteins, then IDRs as training terms (`upside3.md` 8.2). Peng-benchmark ubiquitin arms (ff2.1
-and ff_3.0_gdepth native, 14 rungs 0.800-0.940; ff3.0 de novo); rules fixed before the data: first 10% dropped, targets
+and pre30 (`ff_3.0_gdepth`) native, 14 rungs 0.800-0.940; pre30 de novo); rules fixed before the data: first 10% dropped, targets
 273 K and 300 K at T_up = 0.85 T / 298 K, censored at RT ln(Kish ESS), folded < 5 A CA-RMSD over 2-73.
 `scratchpad/hdx_term_20261028/` (`results/results.txt`).
 * The pipeline reproduces Peng's FF2: Spearman 0.90 against Table S10 at 300 K; against experiment censored Spearman
@@ -2357,7 +2304,7 @@ and ff_3.0_gdepth native, 14 rungs 0.800-0.940; ff3.0 de novo); rules fixed befo
   (experiment 4.9-8.5); 8.5 needs ESS 6.4e6, ~200x this run (one ConDiv step is 1/319 of it).
 * ff2.1 opens the seven urea-assigned globally exchanging amides by folded-state fluctuations at 3.5-7.0 kcal/mol, where
   experiment needs global unfolding at 7.7-8.5 (Boltz-2's failure, `diffusion_dynamics.md` Phase 1).
-* ff3.0's ubiquitin melts ~0.06 T_up lower than ff2.1's, unseen by the benchmark's TM; not converged. Candidate cause:
+* pre30's ubiquitin melts ~0.06 T_up lower than ff2.1's, unseen by the benchmark's TM; not converged. Candidate cause:
   findings 1.37. The estimator reads trained burial weights, so its definition moves with the force field (0.12 kcal/mol
   RMS). Peng compares at 300 K, where global stability matches; at 273 K ff2.1's censored Spearman is 0.394.
 * **Training data are per domain, not per amide**: Ferrari et al. (Nature 2026, doi:10.1038/s41586-026-10465-z; Zenodo
@@ -2366,7 +2313,7 @@ and ff_3.0_gdepth native, 14 rungs 0.800-0.940; ff3.0 de novo); rules fixed befo
 
 ### 5.8 The lone finite points inside the hybrid's TM bands are flickers of the 7.00 A tail-contact test (2026-11-01)
 
-User 11-01: finite points inside off-scale TM bands in the 10-22 ff3.0 figures (79HIS, blocks 2-3, PDB numbering).
+User 11-01: finite points inside off-scale TM bands in the 10-22 pre30 figures (79HIS, blocks 2-3, PDB numbering).
 * An amide off scale at all plotted T has zero exchange events in 318k frames; lone points rest on 1-40 events on a few hot
   rungs, not on the A61 shift. In those frames the amide sits at the midplane with tail beads all around; only its nearest
   tail stepped from 5-6 A to 7.0-8.0 A. The tail-tail radius is applied to amide N-tail pairs, whose core shell peaks at
@@ -2391,7 +2338,7 @@ User 11-01: finite points inside off-scale TM bands in the 10-22 ff3.0 figures (
 
 ### 6.1 Glycine Ramachandran maps: mirror convention and checking traps
 
-"Symmetrise every glycine map" was the retired ff3.0 (GLY_sym.md §4), gone from `upside_config.py`; ff3.0's library makes
+"Symmetrise every glycine map" was the FF1-form pre30 (GLY_sym.md §4), gone from `upside_config.py`; the later pre30's library makes
 only `GLY|GLY` mirror-symmetric, checked by `build_gly_library.py`.
 * **The mirror is `(phi,psi) -> (-phi,-psi)` with a roll**: on the 72-point grid from -180, index i maps to (-i) % 72:
   `np.roll(np.roll(m[..., ::-1, ::-1], 1, -2), 1, -1)`, or `m[np.ix_(mir, mir)]` with `mir = (-np.arange(n)) % n`. A plain
@@ -2633,13 +2580,13 @@ E_beta*sheet_score + E_other*turn_score`, summed as `sum_i hb_number1[i] * Ehbon
 less. The coupling pushes a doubly-bonded helical glycine toward phi<0 by ~0.38 E_up against ff2.1's -1.238 E_up rama
 pull toward alpha_L: rama wins ~3x, a mechanism for glpG TM4 and lambda's H2 (11d). FF2's ConDiv fitted entries 0-3 of
 the node's 12; the boundaries 4-11 are hand-set with no engine derivative (9v). `E_other` and glycine's alpha_L depth
-are near-degenerate and the energies are shared by all 20 types, so ff3.0 gives glycine its own offsets (1.15, 1.17).
+are near-degenerate and the energies are shared by all 20 types, so pre30 gives glycine its own offsets (1.15, 1.17).
 
 ---
 
-## 9d. The retired ff3.0's benchmark split by native/de novo, not by topology (2026-09-18/19)
+## 9d. The FF1-form pre30's benchmark split by native/de novo, not by topology (2026-09-18/19)
 
-The retired ff3.0 (FF1-form trainer, symmetrised glycine maps) against FF2 on the 32 Peng arms: native +0.039 mean TM,
+The FF1-form pre30 (FF1-form trainer, symmetrised glycine maps) against FF2 on the 32 Peng arms: native +0.039 mean TM,
 de novo -0.030, native minus de novo positive in 13 of 16 pairs (sign test p = 0.021), regressions in every topology. Do
 not read a partially scored benchmark: p went 0.039 (n 9), 0.092 (13), 0.035 (15), 0.021 (16).
 
@@ -2654,7 +2601,7 @@ chiral context is in GLY_sym.md §2a. Facts still used:
   ConDiv (SI p. 2), stopped at 76 iterations without a convergence test (1.23); FF1 trained `hb` and `sheet` as single
   scalars. Energy is exactly linear in entries 0-3, so `apply_param_scale(hb_scale=...)` (`--hb-scale`) scans them by
   config rebuild.
-* The port's GLY palindrome baked into the old ff_3.0 `sidechain.h5` was removed. `training_list` is shuffled unseeded.
+* The port's GLY palindrome baked into the FF1-form pre30 `sidechain.h5` was removed. `training_list` is shuffled unseeded.
   Clone a run directory from the most recently fixed one, not the most successful.
 * Test a fixed point with the exact sign-flip test on `||mean g|| / mean|g|` (`ConDiv.py gate`); the pairwise-cosine
   t-statistic is anti-conservative and partial n misleads (sheet t = +3.91 at n 3, -0.01 at n 6).
@@ -2671,7 +2618,7 @@ chiral context is in GLY_sym.md §2a. Facts still used:
 
 `gly_awh14` (10 dipeptides, 100 ns): glycine's chiral-mean left-handed bias is -0.246 under ff14SB and -0.291 under
 ff99SB-ILDN, agreeing within the ~20% uncertainty, both achiral blanks on zero, both far from the library's -1.24 and
-ff3.0's 0. Per-system values disagree (LR +0.026 against -0.413). Both are AMBER; CHARMM36m has not been run.
+the FF1-form pre30's 0. Per-system values disagree (LR +0.026 against -0.413). Both are AMBER; CHARMM36m has not been run.
 
 ## 9s. Track A's end point, and rama31's handedness (2026-09-24)
 
@@ -2692,8 +2639,8 @@ was missing too. Replacement: 9v.
 
 `environment.h5` holds a spline (`energies`, `--environment-potential-type=0`) and a sigmoid (`scale`/`center`/
 `sharpness`, type 1, the `upside_config` default and the SI's FF2 form); the FF1-form ConDiv hard-coded 0. Native minus
-1.6x-expanded ubiquitin, side-chain burial: ff_2.1 sigmoid -20.6, ff_2.1 spline -0.6, trained ff_3.0 spline +0.6. So
-ff2.1's spline is a vestige, the port trained FF1's form, and the ff3.0-vs-ff2.1 benchmark compared two burial forms.
+1.6x-expanded ubiquitin, side-chain burial: ff_2.1 sigmoid -20.6, ff_2.1 spline -0.6, trained pre30 spline +0.6. So
+ff2.1's spline is a vestige, the port trained FF1's form, and the pre30-vs-ff2.1 benchmark compared two burial forms.
 Peng's 2022 membrane trainer (`Train(1).zip`) confirms FF2-era runs used type 1 with `bb_environment` on.
 
 ## 9v. The FF2 trainer: found, adapted, and what the port had wrong (2026-09-24)
@@ -2910,7 +2857,7 @@ its reference scale; no single frames or per-seed orderings. State an unexpected
 User correction. Verify changes to a proven pipeline without submitting: `bash -n`, stubbed runs of changed branches,
 `--test-only`, comparing written files. A real test run needs a reason and the user's approval.
 
-### 10.17 ff3.0 is a controlled comparison: same data, same workflow (2026-10-06)
+### 10.17 pre30 is a controlled comparison: same data, same workflow (2026-10-06)
 
 User correction. Never propose new data, contrast weights or workflow changes as a fix; the only design change is
 glycine's (plan.md Project Goal). Attribute a drift against the same workflow without the glycine change
@@ -3108,7 +3055,7 @@ paper's summary table (Table S14: dG and m) and compute each the data allow, or 
 ### 10.51 Before deleting a run's files, find every reader of them (2026-11-04)
 
 Grep the pipeline for later readers, the paired arm included; an arm is scored only when its score file exists.
-Deleting ff3.1's native replicas left 9 de novo arms unscorable (`score_arms_ff.py` calibrates on the native arm).
+Deleting pre31's native replicas left 9 de novo arms unscorable (`score_arms_ff.py` calibrates on the native arm).
 
 ### 10.52 Propose the next step; stopping is the user's call (2026-11-06)
 
@@ -3134,7 +3081,7 @@ lost their extracted venv. On RAM-backed nodes (midway3-0283) `$SLURM_TMPDIR` co
 ### 10.56 An in-house screen is not the judged outcome (2026-11-10)
 
 User 11-10, on Peng's paper having no folded fraction: "Then we do not care about it at all." Decide on metrics the
-paper or group reports (mdCATH TM, Peng's 32 arms, glpG); a screen may only flag (ff3.2's +0.091 in the folded fraction was
+paper or group reports (mdCATH TM, Peng's 32 arms, glpG); a screen may only flag (pre32's +0.091 in the folded fraction was
 +0.018 in mdCATH TM).
 
 ### 10.57 Test a waiter under its own shell options; check job ids (2026-11-11)
@@ -3154,7 +3101,7 @@ schedule or controller, until the cause is located.
 
 User 11-12: "you only look at training. Look at the ff and check what part of ff fail it." Find the state, the terms that
 favour it, the residues, and the file whose swap restores the native, before changing the training (BBA, lost since
-ff3.1).
+pre31).
 
 ### 10.60 A term must not need the fold to be known: Upside folds de novo (2026-11-13)
 
@@ -3167,15 +3114,15 @@ training-side changes and structure-blind terms (`upside3.md` 8.3.5 D1).
 ### 10.61 Map results do not transfer; fixed frames are not populations (2026-11-13)
 
 Do not argue against the user's mechanism from another version or fixed-frame energies; name the causal test. The
-one-file swaps (1.44) showed the user right: ff3.3's map alone loses half of BBA.
+one-file swaps (1.44) showed the user right: pre33's map alone loses half of BBA.
 
-### 10.62 ff3.x is FF2's training with the Rama depths trainable (2026-11-13)
+### 10.62 An ff3 training is FF2's training with the Rama depths trainable (2026-11-13)
 
 User 11-13: "We want the 3.x only make Rama map trainable, and everything else to be the same", then "But we are suppose
 to train all parameters together, right? Check what jumper and Peng said." Jumper's thesis p. 42-43 and Peng et al.
 JCTC 2022 p. 551 train all parameters jointly (SI: lambda 0.3, 456 proteins, 19 batches, 76 iterations) with a
-low-capacity Rama term (thesis p. 83). ff3.x changes FF2's training only by the map's trainable depths; every term trains
-jointly, every setting stays the SI's (`ff32_nativefix` matches; ff3.1-ff3.3 depart).
+low-capacity Rama term (thesis p. 83). An ff3 training changes FF2's training only by the map's trainable depths; every term trains
+jointly, every setting stays the SI's (`ff32_nativefix` matches; pre31-pre33 depart).
 
 ### 10.63 Every trained parameter gets both targets (2026-11-13)
 
@@ -3187,14 +3134,14 @@ gradient's form for such parameters: 10.65, 10.78.
 
 Before recommending a design, run, remedy or measurement, search the record: earlier runs and their validation, findings
 for the quantity as well as the lead's name, the 10.x lessons, the running trainer's code. Missed: glycine-only depths
-(ff3.0 tried them, 1.44), persistent chains (already in every trainer since ff3.2), `ff33_sisarw57` (repeated 1.37), a
+(pre30 tried them, 1.44), persistent chains (already in every trainer since pre32), `ff33_sisarw57` (repeated 1.37), a
 step-0 balance measurement (on record in 1.42).
 
 ### 10.65 The DSE's SARW carries the trained map (2026-11-14)
 
 Audit of `ff33_dsemap57` (user 11-14: "check if the DSE is properly fixed, and if there are other bugs";
 `checks/ff33_dsemap_20261113/audit_20261114/`):
-- The SARW reads the round's trained library in every ff3.x run, so the DSE's reference moves with the depths (its
+- The SARW reads the round's trained library in every pre30-pre33 run, so the DSE's reference moves with the depths (its
   alpha_R fell 0.049 by epoch 17).
 - For a parameter both ensembles carry, the contrastive step is not the DSE's gradient: the descent direction is
   (p_U - p_S)/T + Cov_S(V_other, w)/T^2, and the step applied only (p_U - p_S), a push the map cannot remove.
@@ -3266,7 +3213,7 @@ mechanisms only when it fails.
 ### 10.74 Check every job's engine (2026-11-22)
 
 Name each job's engine (env file, binary md5) at submission and when reading results, against the intended one (Upside
-3, synced to the ledger). ff3.3's training and validation had run on pre-audit Upside 2 for days.
+3, synced to the ledger). pre33's training and validation had run on pre-audit Upside 2 for days.
 
 ### 10.75 A retrain carries earlier findings (2026-11-22)
 
@@ -3315,7 +3262,7 @@ Merged into 10.71.
 ### 10.83 Keep training while checkpoints are tested (2026-11-27)
 
 User 11-27: "you should continue training instead of stopping." Test each epoch's checkpoint beside the running
-training; failing trends go to the user. ff3x_u3p sat idle 9.5 h after its pilot.
+training; failing trends go to the user. `ff3x_u3p` sat idle 9.5 h after its pilot.
 
 ### 10.84 Count per-user limits beside a training (2026-11-29)
 
@@ -3368,15 +3315,19 @@ CB, while the engine takes CBs only; the engine's agreement with the target (rms
 (0.195), and I found it only when I measured the engine directly (11h). After any fit in a prototype, run the engine
 on the fit's own data and criterion and require the prototype's number before using the constants.
 
-### 10.91 CPU work on beagle3: a portable runtime, files on /project (2026-12-17)
+### 10.91 No CPU-only jobs on beagle3; a portable runtime for midway2 and midway3 (2026-12-17, revised 12-18)
 
-beagle3 consumes no SUs (RCC's allocations page; the 11-30 beagle3 jobs are absent from the 2026-2027 usage). It
-takes CPU-only jobs under `pi-trsosnic` (not `beagle3-users`), the submit filter assigns QOS `beagle3-prio`, and a
-user runs at most 12 jobs, 256 CPUs and 8 nodes; it is midway3's Slurm, so submit from midway3
-(`slurm/beagle3.args`). Keep its runs' files on `/project`: `/beagle3` has a group cap of 1.39 M files (user 12-17).
-A tree whose `.venv` is built on midway2's `/software` python cannot run there; the GPU tree's `pyrt`-based venv is
-byte-identical to the midway2 training venv (interpreter, `libpython`, all compiled and `.py` package files) and runs
-on all three, and its `env.sh` sources midway2's module init only where no `module` exists, since on midway3 that file
+**Lesson (12-18).** beagle3's 44 nodes are GPU nodes (32 cores, 4 GPUs each). Our membrane training ran CPU-only there
+from 12-17 (120 cores over 7 nodes, the GPUs idle) and drew a complaint on 12-18; the chain was cancelled at 10:31 and
+moved to caslake. "Consumes no SUs" and "the scheduler accepts it" settled what the job cost us. They did not settle
+whose resources it takes: a CPU-only job on a GPU node holds the cores and memory a GPU job needs. Before using any
+partition, read its nodes (`sinfo -p <p> -o "%N %G %c %m"`); a partition whose nodes carry GPUs takes GPU jobs only,
+whatever it bills. (Its facts: QOS `beagle3-prio` under `pi-trsosnic`, 12 jobs, 256 CPUs, 8 nodes a user; GPU jobs
+are allowed there, user 11-30; files stay on `/project`, since `/beagle3` has a group cap of 1.39 M files.)
+
+A tree whose `.venv` is built on midway2's `/software` python cannot run on midway3 (caslake, beagle3); the GPU tree's
+`pyrt`-based venv is byte-identical to the midway2 training venv (interpreter, `libpython`, all compiled and `.py`
+package files) and runs on all of them, and its `env.sh` sources midway2's module init only where no `module` exists, since on midway3 that file
 replaces Lmod. Same bytes are not the same results: midway3 has glibc 2.28 against midway2's 2.17, so the trees'
 regress records are compared across the platforms before a run is taken as equal. A tree synced without `example/`
 fails `tests/fixtures.py`, which reads five example structures. midway3's Slurm is 20.11.8 (midway2's 23.02): there a
@@ -3434,7 +3385,16 @@ benchmark is in its SI.
   (`asford/protease_experimental_analysis`, `workspace/four_rds_modelpred_*.csv`, `rd1234_allnames`) with `GSS` /
   `LESSGGS` padding (40 residues for EHEE, 43 otherwise); Tsuboyama 2023 (Zenodo 7992926) holds 10 of the 13 as Rosetta
   models. Upside writes `/output/hbond` only at `--log-level detailed` (the default when absent, `src/main.cpp:927`);
-  the Peng-benchmark runners pass `basic`. Upside 3's use: `upside3.md` section 6; ff3.4's run: plan.md Phase 54.
+  the Peng-benchmark runners pass `basic`. Upside 3's use: `upside3.md` section 6; ff3.0's run: plan.md Phase 54.
+* Residual H-bonds of the DSE (main text p. 552, Fig 3B; SI Fig S7; read 12-19). At the Tm, the H-bond distribution
+  is split "at the minimum value between the two peaks"; "the ratio of the non-NSE H-bond fraction to the NSE H-bond
+  fraction decreased from 38-50% to 20-31%" from FF1 to FF2 on two Rocklin designs, ubiquitin and L50E. Fig S7's FF2
+  means, DSE / NSE: EHEE_rd2_0005 4.5 / 19.6, HEEH_rd4_0097 5.8 / 20.8, Ub 5.6 / 27.8, L50E 8.1 / 26.2; FF1 on
+  EHEE_rd2_0005 is unimodal, and FF1+'s shallow dip there (about 0.7 of the lower peak) is still split. It is a
+  reported result, not a pass/fail test, and the paper's stated aim for the DSE term ("residual H-bonded structure
+  must be minimal in the denatured state ensemble", p. 550). On synthetic melts with Fig S7's HEEH means the split
+  reads r 0.017-0.024 under the state labels' ratio (`tcal_fit.py selftest`), because the DSE tail past the dip counts
+  as NSE: the method's own bias, shared by Peng's numbers. Since 12-19 it is ff3.0's (`f34_03`) unfolded-state test (plan.md Phases 53-54).
 
 ## 11c. Peng's benchmark trajectories on midway2 are FF1, not FF2 (measured 2026-09-14)
 
@@ -3509,7 +3469,7 @@ within a few hundred rounds and V2 compares ensembles. Its errors come from inde
 Welch's t, Bonferroni above 0.05), because block errors of one hybrid run understate it: two CPU runs at seeds 7 and 8
 differed by up to 7.6 block SEs (overlapping lipid-D windows; a 35 tu bath relaxation against 20 tu blocks).
 
-**V1, per node on static frames** (`tests/device_v1.py`). Every node of the ff2.1 and ff3.1 graphs, BP included, matches
+**V1, per node on static frames** (`tests/device_v1.py`). Every node of the ff2.1 and pre31 graphs, BP included, matches
 the CPU to rounding on the host backend and on the K80, V100, RTX6000 and A100. A small difference of large terms
 amplifies rounding (the device's omega dihedrals differ by one ulp of pi, moving chig's omega-spring energy 2.7e-5
 relative), so each quantity's rounding scale is the RMS response over 4 random 4-ulp coordinate moves (one move is
@@ -3525,12 +3485,12 @@ up to 176 A) and ran the lipids 0.35% hot (A239); it is now x + (b dt/m)(p + dt/
 rounding at the coordinate (`src/martini_brownian.cpp`). Sum a float update of a large coordinate before it meets the
 coordinate; a compiler's reassociation is not a correctness argument.
 
-**Validation, all passing.** Protein V2 (1ubq REMD, ff2.1 with and without rotamer, ff3.1; 16 CPU, 16 K80, 8 V100 seeds;
+**Validation, all passing.** Protein V2 (1ubq REMD, ff2.1 with and without rotamer, pre31; 16 CPU, 16 K80, 8 V100 seeds;
 Bonferroni 0.087-1). V3 at a tenth of Peng's duration (4 proteins x 2 force fields; Bonferroni 0.93 over 456; T_mid
 within 3 K; 1-2 E_up native-basin differences not excluded) and its Q and Rg deciles. Hybrid V2 after A239 (lipid KE
 within 1.8 SE). glpG V2 (11-03; Bonferroni 0.94) and its TM4 block, compared on the ladder mean (0.706 against 0.689).
 The mdCATH protocol (11-04; 712 runs over 89 domains; mean TM GPU - CPU -0.000 [-0.005, +0.005] ff2.1, +0.000 [-0.005,
-+0.006] ff3.1), the first batches of different proteins in one process (refused on 11-02: plan.md Phase 35 item 12).
++0.006] pre31), the first batches of different proteins in one process (refused on 11-02: plan.md Phase 35 item 12).
 Without a thermostat both engines gain ~90 E_up per 1000 tu per copy: the model's or integrator's drift, unmeasured.
 * Open: KE/1.5kT is about 1.005 on both engines, protein and hybrid alike (CPU lipids 1.00513 +- 0.00073 at T 0.80), a
   property of the CPU dynamics at dt 0.009 that the GPU reproduces; cause not measured.
@@ -3625,10 +3585,10 @@ format.
   solver `solve_clamped_1d_spline_for_bsplines` (c0 = c2, c[N+1] = c[N-1], values at knots 1..N) remains. The port
   does both in numpy; on 200 random tables its tie equals Peng's code run on master's C helpers to 9e-7 (float32).
 
-**The port's visit** (`training/membrane/ConDivMembrane.py`, f34_03 core, ff2.1's tables). 4uuj, 2,000 tu on 8 cores
+**The port's visit** (`training/membrane/ConDivMembrane.py`, ff3.0 core `f34_03`, ff2.1's tables). 4uuj, 2,000 tu on 8 cores
 of the MacBook Pro, 691 s: KE/1.5kT 1.006-1.012 on every replica, longest peptide C-N 1.92 A, 93-96% of the native's
 slab residues in the slab; restrained RMSD 1.06 A (Peng's 1.0-1.2), free 4.8-5.4 A (his 3.8-4.9). The free ensemble's
-CB membrane energy lies 30.7 E_up below the native's: ff2.1's tables on the f34_03 core favour non-native states,
+CB membrane energy lies 30.7 E_up below the native's: ff2.1's tables on the ff3.0 core favour non-native states,
 the bias the first steps contrast.
 
 ## 12. Claims that turned out to be wrong
@@ -3642,7 +3602,7 @@ Each: what was believed, what is true, where corrected, and the lesson where the
 3. Pentapeptide controls: GGGGG must read 0 and reads -0.224. Not usable.
 4. "LA is settled" at 0.028: a four-snapshot window; 0.106 over 18 ns (6.7).
 5. "Everything drifted toward zero" between 51 and 57.6 ns: a basin-definition artifact.
-6. ff3.0C's premise that the library's neighbour specificity is real: it anti-correlates with the measurement (r -0.565).
+6. The premise of pre30's variant C (then ff3.0C) that the library's neighbour specificity is real: it anti-correlates with the measurement (r -0.565).
 7. "The candidate glycine map stabilises lambda's near-native basin by 0.55 kT": a non-stationary arm; -0.024 E_up on
    the equilibrated third (10.9).
 8. "Each replica's achiral control converges to its own nonzero value": sampling noise decaying as 1/sqrt(t) (6.7).
@@ -3652,7 +3612,7 @@ Each: what was believed, what is true, where corrected, and the lesson where the
     correlate at r +0.867. Name the quantity before quoting a ratio on it.
 12. The units conversion was inverted: a library map holds `-lnP` normalised to `sum(exp(-E)) = 1`, so a PMF entering it
     is divided by `kT`, not 2.914952774272. Check the file's own contract before converting.
-13. `S_library + A_measured` as free of ff3.0: `S_library` is ff3.0's symmetrised map (caught by the user). Check whether
+13. `S_library + A_measured` as free of pre30: `S_library` is the FF1-form pre30's symmetrised map (caught by the user). Check whether
     a piece of a decomposition is a thing already rejected.
 
 ### 12b. The hybrid, HDX and cluster work, 2026-07 to 09
@@ -3684,11 +3644,40 @@ Old update numbers (findings NN) are in `backup/md_2026-12-13/`.
 * Rewriting `plot_ref_style.py` to draw censored amides as bounds (09-12, reverted): a file's documented rationale
   outranks my taste; never collapse right-censored values onto one ceiling.
 
-### 12c. The ff3.0 TM4 repair, 2026-09-30 to 10-07
+### 12c. The pre30 TM4 repair, 2026-09-30 to 10-07
 
-* "ff_3.0 (09-30) flips TM4's helical glycines": that run carried the FF1-form ff_3.0's coverage tables (3.11); released
-  ff_3.0 was never measured. It started rounds 3 and 4.
+* "ff_3.0 (09-30) flips TM4's helical glycines": that run carried the FF1-form pre30's coverage tables (3.11); the
+  released basin-offset pre30 was never measured. It started rounds 3 and 4.
 * Every local TM4 count of 10-04 to 10-07 ran on those foreign tables (3.11). When patching a force field into a
   prebuilt input, check every node it feeds was replaced.
 * "ff2.1's H-bond energies came from the node rewrite, not a trainer" (1.17): ConDiv returned them (1.23). Read the SI
   before saying where a parameter came from.
+
+---
+
+## 13. Retired trainings (renamed 2026-12-19)
+
+The released force field is ff3.0: the epoch-4 averaged checkpoint of the training run on the tear-fixed engine from
+11-30 (plan.md Phase 52; tag `f34_03`, cluster `parameters/ff_3.4_03`, local `parameters/ff_3.0/`; called ff3.4 before
+2026-12-19). The trainings before it were renamed so that none collides with it or looks newer. Prose names changed;
+paths, run names and tags (`ff30_*`, `ff31_*`, `ff32_*`, `ff33_*`, `ff3x_*`, `ff_3.0_gdepth`, `ff_3.1_depth_data`,
+checkpoint tags) did not, and user quotes keep the old names word for word. Their sections above keep their numbers,
+condensed to what is still used.
+
+| new name | old names in this file | what it was | sections |
+|---|---|---|---|
+| pre30 | ff3.0 before 11-30: the FF1-form ff3.0 (09-07 to 09-24), the basin-offset `ff_3.0` (09-30), `ff_3.0_gdepth` (`d9_03`, released 10-09), the BioEmu releases `ff_3.0_bio` and `ff_3.0_bio_si`; `parameters/ff_3.0` before 12-19 | ff2.1 with glycine's Ramachandran map repaired (Sept-Oct 2026) | 1.14-1.32, 3.11-3.12, 3.15, 4.5-4.16, 5.3d, 5.6-5.8, 6.1, 9c-9u, 12a, 12c |
+| pre31 | ff3.1: the per-map `ff_3.1_depth_data` and `ff31_depth_all`, the pooled ff3.1.1 and ff3.2.1 (`ff311_depths_only`, `ff321_depths_only`), the 10-26 merge, the released `ff31_nativefix` | trained basin depths of every map (Phases 14, 29, 30, 32, 33, 37) | 1.28-1.37, 3.15, 11g |
+| pre32 | ff3.2: every term trained (`f32`, `ff32_depth_data_angfix`, `ff32_nativefix`, `ff32_dse0`, `ff32_basin`, `ff32_pcd57`) | Phases 17, 21, 33, 38 | 1.37-1.41 |
+| pre33 | ff3.3 in both uses: the DSE-ramp continuation (`ff33_ramp57`, `r33_19`) and the tight-prior run (`ff3x_u3p`, checkpoints `up_*`); also the two "ff3.3 lines" `ff3x_bbenv21` and `ff3p_bbenv21` of 1.46 | the DSE weight ramped to the SI's 0.3 (1.43), then a retrain from ff2.1 under priors on the few global parameters and a graded depth prior (1.48) | 1.42-1.49, 1.52-1.53 |
+| pre3x | ff3x and ff3.x as family names | Upside 3 trainings before ff3.0 (`ff3x_u3`, `ff3x_u3r` with `ur_*`, `ff3x_u3p`; `ff3x_u3c`, the retrain on the tear-fixed engine, 3.17) | 1.46-1.49, 3.17 |
+
+`parameters/ff_3.0/` holds ff3.0 since 12-19, in the repo and on the cluster. The retired trainings' files were deleted
+12-19 (user: "we do not even need any of the pre 3.0 debug versions at all"): locally `parameters/ff_3.1/` and
+`parameters/common/rama31.dat` (restorable from git), pre30's backups and local training directories, and the
+scratchpad run folders of pre30-pre3x (3.3 GB); on the cluster purge job 50443843 (82 GB, remote_jobs.md "Retired
+trainings"), keeping what the ff3.0 paper cites (the tight-prior run's `up_03` library and side chain file, the two
+swap checks, the prior-law scan inputs) and what the GPU trainer's sandboxes link to. Their numbers stay in these
+records.
+
+Full detail before this cleanup is in git history (last commit before 2026-12-19).

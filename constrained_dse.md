@@ -8,20 +8,15 @@ the rule's branches are exhaustive and ordered, a binding criterion decides whet
 the h condition is the controller's check rather than evidence, `dc_00` is a screen, and the follow-up's rule is
 written here before it runs.
 
-## Resume here (state 11-11 10:20)
+## Resume here
 
-1. **Built, checked and submitted 11-11** (user: "go ahead and implement and test repaired training"), in
-   `/project/trsosnic/yinhan/checks/dsecon_20261111/` (README; this file copied there as `DESIGN.md`, the version
-   before the amendments as `DESIGN.md.bak_pre_amend_20261111`). Run `$P/training/ff21_dsecon`, driver md5
-   `3150a435`, first link to step 19 in `remote_jobs.md`. The checks (`build_dsecon.log`, `static_test.log`) passed.
-2. Per step, the link log's `constraint h <= 0.145:` line and the step directory's `constraint.txt` carry lambda and h.
-3. At step 19 `after_training.sbatch` submits the panel `dc_00` and `dc_read.sbatch`; read `dc_read.txt`'s VERDICT
-   by the rule below, in TM-score and Ca-RMSD only (the folded fraction is not read, user 11-10).
-4. **The follow-up is built and gated** (user 11-11: "Do our planned debug assuming he cannot find it"), in
-   `/project/trsosnic/yinhan/checks/dsecon_k32_20261111/` (README): run `$P/training/ff32_dsecon57` (driver `4fa75139`),
-   its target visit (writes `run_output/h_target.txt`), the gate that reads `dc_read.txt` and starts the run with its
-   validation waiter if the rule allows, and the validation at step 160 (`validate/`, dry run passed). Job ids in
-   `remote_jobs.md`. If the gate stops, it records why in its `submitted.log`: report the screen's verdict to the user.
+Nothing to resume: the work ended 11-11. The screen `ff21_dsecon` (`checks/dsecon_20261111/`) read VERDICT partial:
+the constraint bound, `dc_00` -0.012 [-0.020, -0.004] under released ff2.1 and +0.026 over the control, and no weight
+between about 0.05 and 0.3 holds ff2.1 in place (findings 1.43; plan.md Phase 38 item 20). The follow-up on pre32
+(`ff32_dsecon57`, `checks/dsecon_k32_20261111/`) was rejected by the user 17:50 11-11 as a parameter twist ("so you
+are essentially just twisting lambda to get a result we want. What you really need to do is to fix the issue that
+caused the lambda misalign"; findings 10.58), cancelled and deleted (item 22). The rest of this file is the design as
+it ran.
 
 ## Why: the measured problem
 
@@ -42,7 +37,7 @@ written here before it runs.
   (findings 9v). His stated aim is a constrained problem: the DSE "serves as a regularizer that produces the minimum
   interaction energy that can still generate both a stable NSE and a disordered DSE" (JCTC 2022). A fixed weight
   enforces neither condition.
-- **The DSE's job is real.** Trained without it, ff3.2 gains mdCATH TM (+0.018 [+0.012, +0.025]) but its unfolded state
+- **The DSE's job is real.** Trained without it, pre32 gains mdCATH TM (+0.018 [+0.012, +0.025]) but its unfolded state
   keeps more residual H-bonds than ff2.1's (h +0.112 [+0.038, +0.194], 18 of 24 higher; `unf_hb_ff_3.2_p57_09.txt`).
   Peng's own measure of the DSE's effect is the same quantity: the non-NSE to NSE H-bond fraction at Tm fell from
   38-50% to 20-31%.
@@ -86,7 +81,7 @@ sets the next step's weight
 - lambda_0 = 0 (constraint first; the NSE acts alone until h exceeds the target). Until 5 steps exist the window
   is the steps there are. A step with no protein holding an unfolded ensemble has no h: lambda is left unchanged,
   and that step has no DSE term anyway.
-- eta = 0.3 per unit h per step, sized by signal against noise: an excess of 0.05 (about half ff3.2's measured
+- eta = 0.3 per unit h per step, sized by signal against noise: an excess of 0.05 (about half pre32's measured
   excess) moves lambda by 0.015 a step, while the window's noise (per-protein spread about 0.12, so about 0.011 over
   120 protein visits) moves it by about 0.003. A sustained excess of 0.05 therefore takes lambda to about 0.3 within
   an epoch, past the measured balance at ff2.1 (0.02-0.09), so a run can overshoot before h responds; the trace is
@@ -178,23 +173,15 @@ is to run it on the other computer in the afternoon.
 
 ## After the test
 
-- **Pass, partial, or untested with level TM**: the follow-up, the user's go first. The same lambda rule on ff3.2:
-  `ff32_pcd57`'s step-80 checkpoint (`ff_3.2_p57_09`) with its driver `c0277e8d` (persistent chains, 57 a step), the
-  rule in place of its DSE weight, from step 80 to 160 as `ff33_ramp57` ran, so the two differ only in how the weight
-  is set (the 0.1/0.2/0.3 schedule against the constraint). ff3.2's h is above ff2.1's (+0.112), so the constraint
-  binds there. Its h_target is released ff2.1's files (`$P/parameters/ff_2.1`, never ff3.2's) visited once under
-  `c0277e8d`'s protocol, by the follow-up driver's own worker, on the 114 proteins of its first two minibatches (as
-  the screen's target took the control's first two), every system from the native, the mean over the proteins with
-  an unfolded ensemble, fixed before the run in `run_output/h_target.txt`, which the driver reads; item 13's
-  `dse_visits` values for released ff2.1 (24 proteins, same protocol) are reported beside it.
-- **Started without the user in the loop** (user 11-11, Peng asked for his code: "Do our planned debug assuming he
-  cannot find it"). A gate job reads `dc_read.txt` hourly: on a VERDICT of passes or partial, or untested with TM
-  class level, it submits the follow-up's first link; on any other verdict it submits nothing and records why.
-- **The follow-up's rule, written now (11-11, before any data).** At step 160, item 14's suite against released
-  ff2.1: mdCATH mean TM (89 domains), Peng's native and de novo mean TM (paired over the 16 proteins, his scorer), h
-  (item 13's 24 proteins, paired). It passes if each TM interval is not wholly under 0 and h's paired interval is not
-  wholly above 0. glpG's TM4 (block 1 on Upside 3), ff3.2 (`p57_09`) and ff3.3 (`r33_19`) are reported beside and
-  decide nothing; the user chooses among the force fields on these numbers. The 44-domain panels decide nothing.
+- **Pass, partial, or untested with level TM**: the follow-up, the same lambda rule on pre32 (`ff32_pcd57`'s step-80
+  checkpoint `ff_3.2_p57_09`, driver `c0277e8d`, 57 a step) from step 80 to 160 as pre33 (`ff33_ramp57`) ran, so the
+  two differ only in how the weight is set; pre32's h is above ff2.1's (+0.112), so the constraint binds there. Its
+  h_target: released ff2.1's files visited once under `c0277e8d`'s protocol on the 114 proteins of its first two
+  minibatches. A gate reading `dc_read.txt` started it without the user in the loop (user 11-11, Peng asked for his
+  code: "Do our planned debug assuming he cannot find it"). Its rule, written 11-11 before any data: at step 160,
+  mdCATH mean TM (89 domains), Peng's native and de novo mean TM and h (24 proteins), each paired against released
+  ff2.1; it passes if no TM interval lies wholly under 0 and h's does not lie wholly above 0. The user rejected the run
+  the same day (Resume here).
 - **Fail, or untested with TM below ff2.1**: report to the user; the remaining leads are plan.md items 16-18
   (`ff21_coilstart`, `ff21_jumperlr`, and Peng's answers on how many steps at 0.3 made ff2.1 and whether his DSE term
   is normalized differently from the NSE).
@@ -213,3 +200,14 @@ is to run it on the other computer in the afternoon.
 
 Not done: freezing or capping the backbone burial scale, or tuning lambda by hand until TM looks right. Both hide the
 conflict (CLAUDE.md: no twisting parameters, no guards).
+
+## Retired trainings (renamed 2026-12-19)
+
+| name | called before 2026-12-19 | what it was |
+|---|---|---|
+| pre32 | ff3.2 (`ff32_pcd57`, checkpoint `ff_3.2_p57_09`); its constrained-DSE continuation `ff32_dsecon57` was called ff3.4 on 11-11, unrelated to the release | every term trained (plan.md Phases 17, 21, 33, 38) |
+| pre33 | ff3.3, here the DSE-ramp continuation `ff33_ramp57` (`r33_19`) | pre32 continued from step 80 with the DSE weight ramped 0.1/0.2/0.3 |
+
+The released force field is ff3.0 (tag `f34_03`, cluster `parameters/ff_3.4_03`; called ff3.4 before 2026-12-19).
+Paths and run names keep their old names. Full detail before this cleanup is in git history (last commit before
+2026-12-19).

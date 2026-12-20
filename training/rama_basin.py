@@ -25,7 +25,7 @@ FOUR MODES, one file (MODE below):
             (findings rule 1.8): the shared offset is an estimate from the residue's own maps, as
             NDRD's hierarchical prior pulls a rare pair toward its pooled map, never one residue's
             correction applied to another; a map with enough data departs from it through d_mb.
-            Pre-proline maps (X|right|PRO) keep only their deviations, as ff3.0's glycine pair
+            Pre-proline maps (X|right|PRO) keep only their deviations, as pre30's glycine pair
             left them out (findings 1.14);
   'graded'  every deviation, each under its own prior whose width shrinks with its native sites
             n_mb, sigma_mb = sigma_full sqrt(min(n_mb + 1, N_full) / N_full): a depth the native
@@ -34,8 +34,8 @@ FOUR MODES, one file (MODE below):
             site trainable but held (findings 1.48: a hard cut froze the thin cells, and shared
             offsets moved them most). The run sets state['sigma_full'] and state['support_full']
             (N_full). A run may also cap the width at state['thin_sigma'] below state['thin_sites']
-            native sites, the same cap for every residue (ff3.4, repo ff34.md: a looser law, with
-            the cells under 5 sites held at ff3.3's empty-cell width, 0.01).
+            native sites, the same cap for every residue (ff3.0, repo ff30.md: a looser law, with
+            the cells under 5 sites held at pre33's empty-cell width, 0.01).
 Modes 'all', 'data' and 'graded' have no shared offsets (q = 0), so each map has only its own prior.
 
 NO OUTSIDE DATA IN THE TRAINING. The base is ff2.1's own library and the offsets move only by the
@@ -75,7 +75,7 @@ with J_r the selection of the residue's two maps' offsets and C_r the covariance
 under the even mixture of the free and native-restrained ensembles, the first-order response of
 the free ensemble's features. A basin the free simulation over-populates is raised, one it
 under-populates is lowered. With features equal to a fixed share times an indicator, C_r is
-shares x (diag(p) - p p^T) at p = (p_free + p_native)/2 and the step is ff3.1's.
+shares x (diag(p) - p p^T) at p = (p_free + p_native)/2 and the step is pre31's.
 
 THE DSE TERM (repo findings 1.46, 10.65, 10.78). The SI
 trains every parameter on dalpha_NSE + lambda dalpha_DSE (eq. S11), and the depths take both. The
@@ -623,7 +623,7 @@ def update(state, acc_train, acc_held):
 
 def offset_summary(state):
     """Offsets by basin (rms over the depths that can move), counts, glycine's GLY|X alpha_R and
-    alpha_L means for comparison with ff3.0's pooled pair, and the shared offsets by basin (rms over
+    alpha_L means for comparison with pre30's pooled pair, and the shared offsets by basin (rms over
     the trainable ones) with glycine's own."""
     c, t, q, tq = state['offset'], movable(state), state['pooled'], state['pool_trainable']
     gly = [k for k, (cc, d, n) in enumerate(state['keys']) if state['restype'][cc] == 'GLY'

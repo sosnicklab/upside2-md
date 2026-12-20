@@ -40,7 +40,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 PDB_ID="${PDB_ID:-1rkl}"
-# Protein force field, a directory under parameters/ (ff_3.1: ff2.1 with its trained Ramachandran library)
+# Protein force field, a directory under parameters/ (ff_2.1, or ff_3.0, the retrained release)
 FORCE_FIELD="${FORCE_FIELD:-ff_2.1}"
 # dry-MARTINI is parameterised at 303.15 K = 0.8647 T_up
 TEMPERATURE="${TEMPERATURE:-0.8647}"
