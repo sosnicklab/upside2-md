@@ -464,3 +464,30 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   passes on synthetic H-bond melts (split within 0.72 H-bonds of the density minimum, r within 0.0034; unimodal case
   flagged). Records: `plan.md` Phases 53-54, `remote_jobs.md`, `ff30_fullval_todo.md` (brought up to date),
   `findings.md` 1.41 and 11b, on the cluster `tcal/README.md` and `checks/ff34_fullval_20261204/README.md`.
+
+## 2026-12-20
+
+* Status pass (user 23:35 12-19: "check remote job status, estimate complete time"), then "run what you need to run".
+  Finished since 12-18 17:34: the membrane training (17 of 17 steps, 08:00 12-19, healthy), l2's native ff2.1 and
+  coil f34_03 arms, the purge, hdx-heeh, the expanded set's download. Submitted: l2's three owed 2RN2 extractions
+  (midway2), and the membrane validation's new arm `f34_03_memb` on caslake (54 tasks) from a new validation
+  directory in the fixed-score tree, so the new tables run on the engine they were trained on. Records:
+  `remote_jobs.md` (snapshot, rows; purge, download and hdx-heeh rows removed, memb-val added, download moved to
+  §1b), `plan.md` Phase 56 (step 5 closed, step 6's new arm).
+* L2 RNase HI (plan.md Phase 55 step 3). The extractions' 3 h and 8 cores (sized on the 46-residue homeodomain) were
+  too little for 2RN2 (1.2 s of TM-score a frame, 64,000 frames): cancelled at 02:03 after about 24 core-hours and
+  resubmitted with 16 cores and 5 h; they ran 1.2-1.8 h, every log finite, KE/1.5kT 1.000-1.012. The MBAR read on the
+  Mac (04:00): unresolved under both force fields; native starts hold, coil arms never fold (TM at most 0.32) and sit in
+  globules 18.0 (f34_03) and 11.5 (ff2.1) E_up above the native's mean energy. New `l2_swaps.py` (exchange health):
+  weakest pair 0.10-0.29 just above each melt, 1-9 round trips an arm. Records: l2 README, `upside3.md` 8.3.5 L2,
+  `findings.md` 11e, `plan.md` Phase 55, `remote_jobs.md` (l2 row removed, its files under "Finished runs").
+* Membrane validation (plan.md Phase 56 step 6, now done): the new arm's 54 tasks COMPLETED by 08:20 (longest 7.2 h),
+  no NaN or error line; `validate.py compare` against Peng's arm: PASS (TM +0.045, slab -0.029 inside its 0.05
+  margin, depth equal, tilt -2.3 degrees; every run healthy, C-N at most 2.08 A). The slab loss sits in 4zdy, 4lxj
+  and 5hk1, steady in all four copies, no copy leaving the bilayer; not diagnosed. Records: `plan.md` Phase 56,
+  `findings.md` 11h, `remote_jobs.md` (memb-condiv and memb-val rows removed, files under "Finished runs").
+* Watch (user 09:50: "keep connected and monitor remote jobs"): hourly session cron `dafffee4` at :23 with a read-only
+  pass script; it reopens a dead socket once per outage, restarts a broken tcal `_hi` chain once, and submits the
+  final tcal read when all 7 melts are COMPLETE. First pass 09:50: 7 melts R in chunk 2, healthy. Owner recorded in
+  `remote_jobs.md` "Handoff" and the cluster's `WATCH_STATUS.md`; the bundle's `records/` refreshed (old copy
+  `records.bak_mac_studio_20261220`).

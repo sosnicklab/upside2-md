@@ -3432,8 +3432,13 @@ Full record in `upside3.md` 8.3 (plan.md Phase 22; data `scratchpad/large_protei
   0.80 every coil, collapsed in bulk or grown N to C, ends in a compact, helix-poor globule without native tertiary
   contacts, 150-180 E_up above the quenched native, mostly in missing H-bonds; its side chains recover 87-93% of the
   native's side-chain energy, and Rama and backbone desolvation favour it. N-to-C growth equals bulk.
-* Reading: a search failure into states ConDiv never contrasts with the native. Not measured: free energies, and a size
-  contrast under one protocol. The coverage-typing defect found on the way: 3.13.
+* Reading: a search failure into states ConDiv never contrasts with the native. Not measured: a size contrast under one
+  protocol. The coverage-typing defect found on the way: 3.13.
+* Replica exchange does not remove it for RNase HI (L2, 12-20; upside3.md 8.3.5). On the tear-fixed engine under f34_03
+  and ff2.1, 16 rungs on T 0.80-1.05 for 2 M tu: the native start holds, the coil arms never fold (TM at most 0.32)
+  though their walkers cross the melt 6-9 times, and at 0.80 their globules' mean energy lies 18.0 and 11.5 E_up above
+  the native's. Each start samples a basin the other never visits, so the free energy stays unresolved. The homeodomain
+  (46 residues) folds from coil under replica exchange (Phase 53's arms, read in L2 12-12).
 
 ## 11f. Upside 3 planning: units, GPU and the first audit pass (2026-10-19)
 
@@ -3590,6 +3595,13 @@ of the MacBook Pro, 691 s: KE/1.5kT 1.006-1.012 on every replica, longest peptid
 slab residues in the slab; restrained RMSD 1.06 A (Peng's 1.0-1.2), free 4.8-5.4 A (his 3.8-4.9). The free ensemble's
 CB membrane energy lies 30.7 E_up below the native's: ff2.1's tables on the ff3.0 core favour non-native states,
 the bias the first steps contrast.
+
+**The retrained model passes the validation** (12-20, plan.md Phase 56 step 6). ff3.0's core with step 17's tables
+(the smooth score's engine) against Peng's model (ff2.1, voxel engine) on 54 held-out membrane proteins, 4 copies x
+10,000 tu at T 0.80 from the native: TM-score 0.752 against 0.707, tilt 8.9 against 11.2 degrees, depth offset equal,
+slab fraction 0.916 against 0.944 (-0.029 [-0.045, -0.015], inside the 0.05 margin). The slab loss sits mostly in
+three large proteins (4zdy, 4lxj, 5hk1, to 0.59-0.72), the same in every copy from the first quarter on, with their
+TM-scores up; no copy leaves the bilayer. The cause is not measured.
 
 ## 12. Claims that turned out to be wrong
 

@@ -1679,8 +1679,8 @@ one.
    * Scored by nonlocal Q and a size-normalised RMSD (RMSD_100) or TM-score, from coil, with replica exchange; ladders
      as H3's condition 5.
    * The base's run on it is the baseline every later change is scored on.
-2. [ ] **L2. Replica exchange on RNase HI and the homeodomain** (running from 12-12 on f34_03 and ff2.1, the
-   tear-fixed engine; plan.md Phase 55, `upside3_validation/l2/README.md`).
+2. [ ] **L2. Replica exchange on RNase HI and the homeodomain** (f34_03 and ff2.1 on the tear-fixed engine; the
+   homeodomain read 12-12, RNase HI 12-20; plan.md Phase 55, `upside3_validation/l2/README.md`).
    * Protocol: from coil and native starts, on a ladder that spans each protein's transition (H3's condition 5).
      * RNase HI: 16 replicas on 0.800-1.050 (the top raised from 1.00: ff2.1's native was only partly unfolded at 0.95
        in 8.3.2, and f34_03 unfolds more slowly), 2 M tu an arm, about 1,800-2,700 SU an arm on midway2.
@@ -1720,6 +1720,32 @@ one.
      * Reading: for the homeodomain the 8.3.2 failure was search at constant T, and replica exchange resolves it. That
        f34_03 reaches low-energy misfolds that ff2.1 does not is one protein's post hoc observation (8.6, L4) and
        decides nothing. A 0.80 arm is the user's call.
+   * **RNase HI, read 04:00 12-20: unresolved under both force fields** (`l2/l2_2RN2.txt`, exchange
+     `l2/l2_2RN2_swaps.txt`; dG at T 0.80 in E_up, second half, 95% block interval):
+
+     | force field | native start | coil start | <E>_G (coil start) - <E>_N (native start) |
+     |---|---|---|---|
+     | ff2.1 | -4.28 [-10.05, -3.62] | > 6.12, native basin unvisited | +11.5 |
+     | f34_03 | -19.98 [-25.30, -19.08] | > 6.12, native basin unvisited | +18.0 |
+
+     * The coil arms never fold: TM at most 0.31 (ff2.1) and 0.32 (f34_03) at any rung. At 0.80 they sit wholly in
+       compact globules (P_G 0.999-1.000; bottom-rung Rg, ff2.1 then f34_03, 16.0 and 14.3 A against the native's
+       15.1, nonlocal Q 0.03 and 0.05). Their bound is one frame's weight, a statement about sampling, not about the
+       globules' stability.
+     * The native arms hold (ff2.1 then f34_03: bottom-rung TM median 0.56 and 0.55, raw native fraction 0.97 and
+       0.86) and visit globules only on the hot rungs: under f34_03 none below T 0.908 and most at 0.974-1.005; under
+       ff2.1 most at 0.856-0.908, 12 frames at the bottom rung. Those are melt-region globules (f34_03's native-arm
+       <E>_G -251 against the coil arm's -412.5), so the native-start dG weighs the native against a basin the coil
+       arms' cold globules are not part of. As in the homeodomain's f34_03 arms, each start samples a basin the other
+       never visits.
+     * Exchange: each arm's weakest pair sits just above its native arm's melt (ff2.1 0.10-0.13 at T 0.89-0.93,
+       f34_03 0.25-0.29 at 0.990-1.005; others 0.27-0.76). Walkers made 1-9 round trips bottom to top and back an arm
+       in 2 M tu. The coil arms made 6 and 9: their walkers melt and return cold into globules. Every frame finite,
+       KE/1.5kT 1.000-1.012.
+     * Reading: by the branches, sampling is extended and no design change is chosen on RNase HI. The globules' mean
+       energy at 0.80 lies above the native's under both force fields, so the energy ranking holds on average; whether
+       the globules' entropy outweighs it at 0.80 is what these arms cannot say. How to extend (longer arms, more
+       coil walkers, another sampler) is the user's call.
 3. [ ] **L3. Repeat 8.3.2 and 8.3.4 with pre31,** once its validation is in (plan.md Phase 30 item 4; user 10-27).
    * The same four proteins and protocol (`sim/landscape.py`: native x3, bulk x6, vectorial x6 at T 0.80, 60,000 tu,
      then quench), on the audited engine with configs from the current writer.

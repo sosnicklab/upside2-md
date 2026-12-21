@@ -1099,9 +1099,15 @@ branches set D1-D4's order (8.3) and how urgent L4 is (8.6).
    favoured under both force fields by the rule. ff2.1's starts agree (-4.03 and -3.87 E_up at 0.87); f34_03's do not
    (-4.21 and -2.27), because its coil arm keeps a compact misfold population at the native's energy that the native
    arm never visits, so the carry to 0.80 is not shown for f34_03. A 0.80 arm is the user's call.
-3. [ ] RNase HI read when the four arms are COMPLETE; recorded in `upside3.md` 8.3.5, findings and remote_jobs.md.
+3. [x] RNase HI read 04:00 12-20 (`l2/l2_2RN2.txt`, exchange `l2_2RN2_swaps.txt`; `upside3.md` L2): unresolved
+   under both force fields. The native starts hold (f34_03 -19.98 [-25.30, -19.08], ff2.1 -4.28 [-10.05, -3.62] E_up
+   at 0.80, weighed against hot-rung globules only); the coil arms never fold (TM at most 0.32) and sit in compact
+   globules at 0.80 whose mean energy lies 18.0 (f34_03) and 11.5 (ff2.1) E_up above the native's. Coil walkers made 6
+   and 9 round trips through the melt and came back into globules each time. By the branches, sampling is extended
+   and no design change is chosen on it; how to extend is the user's call. The extractions needed 16 cores and 5 h
+   (README "Operate").
 
-### Phase 56 - the Upside 3 implicit membrane model: Peng's, retrained on ff3 (STARTED 2026-12-16, user)
+### Phase 56 - the Upside 3 implicit membrane model: Peng's, retrained on ff3 (DONE 2026-12-20, user)
 User 12-16: "We still need implicit membrane model for upside 3. You should start its training now" (base f34_03,
 Peng's 45 channels, 2,000 tu), then "complete implicit set from Peng work that worked for ff2.1 should be re-trained
 for ff3 and make it work", and the correction that governs the phase: "we just need to make an equivalent of Peng's
@@ -1173,7 +1179,7 @@ under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatche
    `upside3-train-core` passed 12-17 (only the 12 channel `param_deriv` arrays change, as on the Mac; remote_jobs.md
    §1 note); it now carries the validation's reference arm. The training moves to the fixed engine
    (step 5).
-5. [ ] The score fix (decision above). Mac, done 12-16 (findings 11h): the smooth score in `surface.cpp` and its
+5. [x] The score fix (decision above). Mac, done 12-16 (findings 11h): the smooth score in `surface.cpp` and its
    writer (CB occluders, tube 6 A, occlusion 0.6; refit after the first fit used other occluders, lesson 10.90), the
    switch over +-2 A in both channel nodes. node_fd bad 0; regress against the voxel build moves only the channel
    fixtures and the score; the channel term's force-less energy 0.046/0.14/0.45 E_up at 1/100/1,000 frames, below
@@ -1188,14 +1194,25 @@ under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatche
    was submitted 10:33 12-17. Steps 0-9 ran on beagle3 (1.65-2.3 h each); the chain was cancelled during step 10 at
    10:31 12-18 and resumed on caslake from step 9's checkpoint (decision above; remote_jobs.md). The cross-platform
    regress compare of 12-17 found last-bit differences only, so the move changes the trajectories' chaos and not the
-   model.
-6. [ ] Validation (decision above). Set up 12-16: `heldout.py`, `val_list`, `validate.py` (run, compare),
+   model. The chain finished 08:00 12-19, 17 of 17 steps; steps 10-16 read healthy (KE/1.5kT 1.009-1.014, C-N at
+   most 2.09 A, 5h36 at 1.99 and 1.96 A in its two later visits). The model is step 17's `membrane.h5`.
+6. [x] Validation (decision above). **PASS, 08:25 12-20** (`upside3-train-memb-smooth/validation/compare_f34_03_memb.txt`,
+   md5 b140e8ab; findings 11h). New less reference over the 54 proteins, 95% interval: TM-score +0.045 [0.034, 0.057],
+   slab fraction -0.029 [-0.045, -0.015] (margin 0.05), depth -0.05 [-0.27, 0.17] A, tilt -2.28 [-3.31, -1.26]
+   degrees; every run of both finite, peptide C-N at most 2.08 A, KE/1.5kT 1.005-1.008. The slab loss is mostly 4zdy,
+   4lxj and 5hk1 (527-650 residues: 0.84-0.94 to 0.59-0.72), in all four copies from the first quarter on and steady,
+   their TM-scores higher than the reference's; not diagnosed, and the rule's mean decides. Where the model goes
+   (ff_3.0 has no `membrane.h5`) is the user's call. Set up 12-16: `heldout.py`, `val_list`, `validate.py` (run, compare),
    `validate.sbatch`; inputs from current OPM files by `build_inputs.py` (4xp9's ligand 1WE and 3wmg's macrocyclic
    peptide chain B removed from the copies read). Local checks: TM-score equal to the validated reference code at
    stride 1 and within 3e-5 at the stride used; the trainer's refactored config writer gives a config equal to the old
    one; 2XOV at 600 tu under Peng's model and under f34_03 with ff2.1's tables healthy, compare end to end. The
-   reference arm ran on beagle3, complete 12-18 (54 of 54, 455 core-hours). The new arm runs on caslake once training
-   ends (`validation/slurm.args` set to caslake 12-18).
+   reference arm ran on beagle3, complete 12-18 (54 of 54, 455 core-hours). The new arm, model `f34_03_memb`
+   (f34_03's core and step 17's `membrane.h5`), runs on caslake from 01:05 12-20 (remote_jobs.md memb-val) in a
+   validation directory of its own, `upside3-train-memb-smooth/validation/`: the channel score is the engine's, so
+   each arm runs on the engine its tables were trained on, Peng's on the voxel tree and the new model on the
+   fixed-score tree. The two directories' `validate.py`, `validate.sbatch`, `env.sh`, `val_list` and `upside_input/`
+   are md5-equal; their trainer copies differ only in docstrings and srun's `--exact`.
 
 ### Phase 57 - the expanded set: split and inputs, the trainer tested on beagle3 GPUs, its disk use (STARTED 2026-12-19, user)
 User 12-19: "1. split the training and validation dataset for expanded dataset we downloaded on midway. 2. test and
