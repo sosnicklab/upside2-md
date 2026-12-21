@@ -12,8 +12,8 @@ per-residue pLDDT and PAE files, which hold scores, not structures. Built 2026-1
 | test | small / large | 74 / 113 | | |
 | all | | 1,669 | 2,852 | 69% of training |
 
-Small proteins train whole, as the 456 do. Large ones are to train as crops in a frozen native context (`upside3.md`
-8.3.5 L5) and are tested whole; the trainer does not crop yet. Val and test are experimental structures only.
+Small proteins train whole, as the 456 do. Large ones train as crops of 100 residues in a frozen native context
+(`upside3.md` 8.3.5 L5; `pdb_list`) and are tested whole. Val and test are experimental structures only.
 
 ## Files
 
@@ -25,6 +25,9 @@ Small proteins train whole, as the 456 do. Large ones are to train as crops in a
 | `build/` | the scripts that built the list; thresholds in `build/config.py` |
 | `fetch_structures.sh` | downloads the listed structures (Structures below) |
 | `check_structures.py` | checks each downloaded structure against its row |
+| `pdb_list` | the trainer's list of the training split, by `write_pdb_list.py` from `build_inputs.py`'s `build.tsv` (2026-12-21): 4,128 proteins, 1,714 whole (`-`) and 2,414 crops (`start-end`, at a position seeded by the code) |
+| `write_pdb_list.py` | writes `pdb_list`: a protein over 150 residues trains as a crop of 100 |
+| `build_inputs.py` | the trainer's inputs from the downloaded structures, one directory per split; a `*` in a FASTA marks the native's cis peptide bond before that residue, held cis by the omega spring (plan.md Phase 59) |
 
 `protein_list.tsv` columns:
 - `id`: PDB chain (`1ABCA`) or AlphaFold DB entry (`AF-<UniProt>-F1`, model v6);
@@ -111,7 +114,6 @@ proteins stay (83 lipid-anchored and 43 peripheral by UniProt): their chain is a
 - Jumper's log Rg / log N outliers.
 - Exposed hydrophobic surface, for unannotated oligomers.
 - Fold leakage for the 1,852 training proteins with `fold_checked` false (662 PDB, 1,190 AlphaFold), by Foldseek.
-- The crop and context choice for large proteins.
 
 ## Rebuild
 

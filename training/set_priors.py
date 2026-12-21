@@ -72,9 +72,10 @@ def read_visit(state):
             sums[f].append(np.sum([np.asarray(getattr(v['contrast'], f), dtype=float) for v in divs.values()], axis=0))
         for nm, t in mb:
             v = divs[nm]
-            seq = uc.read_fasta(open(t.fasta))
+            seq = uc.read_fasta(open(t.fasta))[0]
             acc = acc_held if nm in rama['heldout'] else acc_train
-            rb.accumulate_nse(acc, rama, seq, v['depth_nse_gap'], v['depth_nse_cov'])
+            rb.accumulate_nse(acc, rama, seq, C.moving_residues(t.n_res, t.crop), v['depth_nse_gap'],
+                              v['depth_nse_cov'])
             if v['has_dse']:
                 rb.accumulate_dse(acc, rama, seq, v['depth_dse_gap'], v['depth_dse_cov'], v['dse_weight'])
     return sums, acc_train, acc_held

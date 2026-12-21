@@ -43,18 +43,31 @@ Two force fields are to be published, one from each set, trained by the same cod
 - **`expanded`**: PDB chains selected by the same rules on today's PDB, plus AlphaFold structures filtered by pLDDT,
   PAE and TMbed's membrane prediction, split by CATH topology into training, validation and test (`protein_list.tsv`:
   4,146 training proteins, 2,852 of them AlphaFold, and 188 val and 187 test chains, all experimental; its README has
-  the rules, counts and rebuild). Proteins of 151-500 residues are to be trained as crops in a frozen native context (`upside3.md` 8.3.5
-  L5). The trainer does not do that yet, and the set's inputs and minibatches are not yet built.
+  the rules, counts and rebuild). Its force field is to be ff3.1. Its `pdb_list` (`write_pdb_list.py`) has the 4,128
+  training proteins whose inputs were built: 1,714 of up to 150 residues train whole, 2,414 of 151-500 as crops (below).
+  Its minibatches are not yet dealt.
+
+**Crops** (`upside3.md` 8.3.5 L5; `ConDiv.py` CROPS). A `pdb_list` line may give a crop after the code, `start-end`
+(1-based, inclusive, in the prepared input's residues; `-` or nothing for a whole protein). That window of 100 residues
+moves; every other residue's N, CA and C are frozen at the native (`/input/fix_rigid/atom_indices`, `up.md` 1.4). A
+crop's visit is 13 systems, no SARW and no DSE, MD only with re-centering off; its RMSD, Rg, depth rows and native sites
+are the window's. A whole protein's configs, native sites, depth rows and GPU groups are bitwise those of the trainer
+before crops (checked 2026-12-21, plan.md Phase 57).
 
 ## What a run needs
 
 `upside_input/` holds, per protein, `<code>.fasta`, `<code>.initial.pkl` (native N, CA, C coordinates) and `<code>.chi`,
 plus `rama.dat`, the depths' base library. It is not in the repo:
 - for `upside456` these are FF2's own training inputs (about 265 MB);
-- for `expanded` they will be built from the listed structures with `py/PDB_to_initial_structure.py`.
+- for `expanded` they are built from the listed structures by `sets/expanded/build_inputs.py`, through
+  `py/PDB_to_initial_structure.py`'s residue reader.
+
+A `*` in a FASTA marks the peptide bond before that residue cis, as in the native (`*P` is a cis-proline); the
+omega spring holds it cis. upside456's FASTA files mark only cis-prolines, as FF2 prepared them.
 
 The start force field is a directory of the five trained files (`environment.h5`, `bb_env.dat`, `sidechain.h5`,
-`hbond.h5`, `sheet`) and its Ramachandran library. ff3x_u3p started from ff2.1's files and `parameters/common/rama.dat`.
+`hbond.h5`, `sheet`) and its Ramachandran library. ff3.0 started from ff2.1's files and `parameters/common/rama.dat`;
+`seed.py` sets ff3.0's depth widths (0.50 at 100 native sites, at most 0.01 under 5), which `set_priors.py` keeps.
 
 ## Running
 
@@ -98,8 +111,13 @@ the mean of the parameters after each of the epoch's steps, with the epoch's dep
 ## Traps
 
 - **On the CPU `--ntasks` must equal the minibatch size (57) and `--cpus-per-task` the 14 systems.**
-  `train_chain.sbatch` counts 8 steps an epoch (`MB_PER_EPOCH`); a set of another size changes it. A link runs until
-  1.5 times its longest step no longer fits before the job's end, so steps of any length fit the wall.
+  `train_chain.sbatch` counts the run's `minibatches` lines as the steps of an epoch. A link runs until 1.5 times its
+  longest step no longer fits before the job's end, so steps of any length fit the wall.
+- **A GPU group holds whole proteins or crops, not both**, and its device memory grows as its systems times its
+  longest chain squared, a crop's whole chain included. On A100-40GB a random minibatch of the expanded set needs 9
+  GPUs at the median and 12 at most (plan.md Phase 57); `gpu_groups` stops the step when the minibatch fits no split.
+- **What a step leaves is pruned** once it has written its checkpoint (`ConDiv.py` `prune`): the previous step's
+  `checkpoint.pkl` unless it ended an epoch, and the previous visit's `free_final.npy` and engine logs.
 - **`RUN_DIR/engine` is `cpu` or `gpu`**, read by both job scripts (`CONDIV_ENGINE`). A GPU worker that finds no
   `nvidia-smi` needs `CONDIV_GPU_MEMORY_GB` to pack groups (the host backend on a Mac).
 - **`after_training.sbatch` is submitted with the run's `slurm.args`**, so a GPU run's would take GPUs. Give a GPU run

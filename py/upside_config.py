@@ -180,21 +180,22 @@ def random_initial_config(n_res):
 #-------------------------------------
 
 def read_fasta(file_obj):
+    ''' The residue types and, per residue, whether the peptide bond before it is cis: a * before the residue's
+    letter.  A cis proline is the residue type CPR, which has its own Ramachandran maps. '''
     lines = list(file_obj)
     assert lines[0][0] == '>'
     one_letter_seq = ''.join(x.strip().replace('\r','') for x in lines[1:])
     seq = []
+    cis = []
     cis_state = False
     for a in one_letter_seq:
-        if cis_state:
-            assert a == 'P'  # proline must follow start
-            seq.append('CPR')
-            cis_state = False
-        elif a == "*":
+        if a == "*":
             cis_state = True
-        else:
-            seq.append(three_letter_aa[a])
-    return np.array(seq)
+            continue
+        seq.append('CPR' if cis_state and a == 'P' else three_letter_aa[a])
+        cis.append(cis_state)
+        cis_state = False
+    return np.array(seq), np.array(cis)
 
 def parse_segments(s):
     ''' Parse segments of the form 10-30,50-60 '''
@@ -444,7 +445,7 @@ def write_angle_spring(args):
     create_array(grp, 'equil_dist',   obj=equil_angles)
     create_array(grp, 'spring_const', obj=spring_const)
 
-def write_omega_spring1(args, fasta_seq):
+def write_omega_spring1(args, cis):
     # this is primarily used for omega bonds
     dgrp = t.create_group(potential, 'Dihedral_omega')
     dgrp._v_attrs.arguments = np.array([b'pos'])
@@ -464,7 +465,7 @@ def write_omega_spring1(args, fasta_seq):
     grp._v_attrs.dim1 = 0
     grp._v_attrs.pbc  = 1
     grp._v_attrs.box_len  = np.pi*2
-    target_angle = np.where((fasta_seq[1:]=='CPR'), 0.*deg, 180.*deg)
+    target_angle = np.where(cis[1:], 0.*deg, 180.*deg)
     create_array(grp, 'id',           obj=np.arange(id.shape[0]))
     create_array(grp, 'equil_dist',   obj=target_angle[ndx])
     create_array(grp, 'spring_const', obj=args.omega_stiffness*np.ones(id.shape[0]))
@@ -499,7 +500,7 @@ def read_pro_state_file(parser, pro_state_file, seq):
     if np.any(width > 45.): raise ValueError('The width of the trans-cis wall cannot exceed 45 degrees')
     return pro_res_id, energy, k, width
 
-def write_omega_spring2(parser, args, fasta_seq, pro_state_file):
+def write_omega_spring2(parser, args, fasta_seq, cis, pro_state_file):
 
     n_res = len(fasta_seq)
     pro_res_id, energy, k, width = read_pro_state_file(parser, pro_state_file, fasta_seq)
@@ -531,10 +532,7 @@ def write_omega_spring2(parser, args, fasta_seq, pro_state_file):
         rid = (ii[3]-1)//3
         if rid in ndx0:
             id0.append(id[i])
-            if fasta_seq[rid]=='CPR':
-                 target_angle.append(0.*deg)
-            else:
-                 target_angle.append(180.*deg)
+            target_angle.append(0.*deg if cis[rid] else 180.*deg)
         if rid in ndx1:
             id1.append(id[i])
     id0 = np.array(id0)
@@ -1848,7 +1846,7 @@ def main():
     require_backbone_point = False
     require_weighted_pos = False
 
-    fasta_seq_with_cpr = read_fasta(open(args.fasta))
+    fasta_seq_with_cpr, cis = read_fasta(open(args.fasta))
     fasta_seq = np.array([(x if x != 'CPR' else 'PRO') for x in fasta_seq_with_cpr])  # most potentials don't care about CPR
 
     global n_atom, t, potential, n_chains, chain_first_residue, chain_starts, rl_chains, use_intensive_memory
@@ -1956,9 +1954,9 @@ def main():
     write_dist_spring(args)
     write_angle_spring(args)
     if args.trans_cis:
-        write_omega_spring2(parser, args, fasta_seq_with_cpr, args.trans_cis)
+        write_omega_spring2(parser, args, fasta_seq_with_cpr, cis, args.trans_cis)
     else:
-        write_omega_spring1(args, fasta_seq_with_cpr)
+        write_omega_spring1(args, cis)
 
     if args.rama_library:
         require_rama = True

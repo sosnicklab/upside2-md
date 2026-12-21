@@ -43,7 +43,7 @@ TARGET="${2:?usage: sbatch train_chain.sbatch <run_dir> <target_steps>}"
 TRAIN_DIR="$(cd "$RUN_DIR/.." && pwd)"     # run dirs live directly under training/
 SLURM_ARGS=$(cat "$RUN_DIR/slurm.args")
 
-MB_PER_EPOCH=8             # the 456-protein set at 57 a step
+MB_PER_EPOCH=$(grep -c . "$RUN_DIR/minibatches")     # the set's minibatches, one a line (build_run.sh)
 ENGINE=$(cat "$RUN_DIR/engine")
 
 # The newest checkpoint and the step it resumes at

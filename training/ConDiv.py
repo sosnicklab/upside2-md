@@ -9,7 +9,9 @@ port is listed below with its reason; the measurements behind them are in the re
     ConDiv.py relax <initial_checkpoint.pkl>
     ConDiv.py restart <checkpoint.pkl> <n_steps>
 
-`initialize` copies this file and rama_basin.py into the output directory, and every later command, the workers
+<pdb_list> has a header line `prot`, then a protein a line: its code and, optionally, its crop, `-` for a protein
+trained whole and `start-end` (1-based, inclusive, in the prepared input's residues) for a crop (CROPS below); a line
+with the code alone is a whole protein. `initialize` copies this file and rama_basin.py into the output directory, and every later command, the workers
 included, runs that copy, so a run is never continued by later code. training/README.md gives the order of a run:
 build, seed, relaxation visit, prior widths, training.
 
@@ -20,7 +22,8 @@ depths of every coil Ramachandran map (rama_basin.py). What the engine returns n
 in ff2.1's training: the backbone burial term's centre, sharpness and H-bond weight, hbond.h5 entries 4-11, and the
 Ramachandran basin boundaries and sharpnesses. The residue-class H-bond offsets field (hbg) exists and is empty.
 
-ONE STEP, per protein (build_visit, run_visit_cpu or run_visits_gpu, analyse_visit):
+ONE STEP, per protein trained whole (build_visit, run_visit_cpu or run_visits_gpu, analyse_visit; a crop's is under
+CROPS):
   - 14 systems: a native-restrained replica and 12 free replicas from T 0.8 to 1.1, which exchange, and one
     self-avoiding-random-walk (SARW) replica at the protein's Tm estimate from its previous visit. The restrained and
     SARW replicas start from the native structure, the free ones from their own final frames of the previous visit.
@@ -55,6 +58,18 @@ THE NSE AND THE DSE.
     no more of it than a random coil, which for the H-bond energies has no zero above 0 (findings 1.48).
   - The depths take the DSE as the derivative of KL(SARW || unfolded), a parameter both of its ensembles carry
     (rama_basin.py, THE DSE TERM).
+
+CROPS (upside3.md 8.3.5 L5). A protein that pdb_list gives a crop trains as that window of its residues moving in its
+frozen native context: every other residue's N, CA and C are in /input/fix_rigid/atom_indices of every config, so they
+stay at the native while their side chains are still solved. Composite likelihood: CD that resamples a block given the
+rest is consistent when the model is right, and a frozen native context is an exact conditional of the model.
+  - 13 systems, the restrained replica and the 12 free ones: no SARW, so no DSE, and the depths take their DSE from
+    the proteins trained whole. The restrained replica walls the native contacts that touch the window.
+  - MD only, re-centering off (crop_schedule): the engine refuses Monte Carlo moves and re-centering with fixed atoms.
+    On a GPU a group holds crops alone, since one device process runs one schedule (gpu_groups).
+  - RMSD (in the frozen context's frame, without superposition), Rg, the basin populations, the depth rows and the
+    depths' native sites are the window's. The Adam-trained groups' contrast is the whole chain's, as for a whole
+    protein: frozen residues away from the window contribute alike to both ensembles.
 
 THE SCHEDULE.
   - 57 proteins a step, 8 steps an epoch (the 456 proteins), 10 epochs, where the SI ran 24, 19 and 4: at 24 a step's
@@ -103,7 +118,9 @@ FROM THE PORT, modernised and fixed.
 
 RECORDED, per step: per-residue basin populations of the native-restrained, free, unfolded and SARW ensembles (where
 the free simulation leaves the native conformation); per residue, the depth derivative's NSE and DSE gaps and
-covariances the update reads; each depth round's statistics (rama_rounds.txt).
+covariances the update reads; each depth round's statistics (rama_rounds.txt). A step's directory keeps what later
+steps and the record read; its checkpoint (unless it ends an epoch), free replicas' final frames and engine logs go
+once they are replaced (prune).
 """
 
 import sys
@@ -147,8 +164,7 @@ np.set_printoptions(precision=2, suppress=True)
 # ---------------------------------------------------------------------------
 n_free          = 12                                     # SI: 12 replicas ...
 T_free          = 0.8 * (1.1 / 0.8) ** (np.arange(n_free) / (n_free - 1.))   # ... from 0.8 to 1.1
-n_system        = n_free + 2                             # + native-restrained + SARW
-n_threads       = n_system                               # one core per system
+n_threads       = n_free + 2                             # a CPU worker's cores, one a system: + restrained + SARW
 native_restraint_strength = 1. / 3. ** 2                 # native-basin wall stiffness (the old elastic network's)
 basin_min_separation = 4                                 # the panel's native contact: C-alpha pair |i-j| >= 4,
 basin_contact_cutoff = 8.                                # under 8 A in the native,
@@ -209,7 +225,17 @@ resnames = ['ALA', 'ARG', 'ASN', 'ASP', 'CYS', 'GLN', 'GLU', 'GLY', 'HIS', 'ILE'
 hydrophobicity_order = ['ASP', 'GLU', 'LYS', 'HIS', 'ARG', 'GLY', 'ASN', 'GLN', 'ALA', 'SER',
                         'THR', 'PRO', 'CYS', 'VAL', 'MET', 'TYR', 'ILE', 'LEU', 'PHE', 'TRP']
 
-Target = collections.namedtuple('Target', 'fasta native native_path init_path n_res chi')
+Target = collections.namedtuple('Target', 'fasta native native_path init_path n_res chi crop')
+
+
+def moving_residues(n_res, crop):
+    """The residues a visit moves: every one of a protein trained whole (crop None), else the crop's window, (start, end)
+    1-based and inclusive."""
+    m = np.ones(n_res, dtype=bool)
+    if crop is not None:
+        m[:] = False
+        m[crop[0] - 1:crop[1]] = True
+    return m
 FIELDS = 'enve envc envs envw bbenve bbenvc bbenvs bbenvw cov rot hyd hb dhb hbg sheet'.split()
 UpdateBase = collections.namedtuple('UpdateBase', FIELDS)
 
@@ -417,18 +443,38 @@ def group_bytes(group):
     return gpu_bytes_fixed + gpu_bytes_per_site * (n_free + 1) * len(group) * n_res ** 2
 
 
-def gpu_groups(minibatch, n_gpu, memory):
-    """The minibatch in at most n_gpu groups, one a GPU: proteins from the most costly, each to the least loaded group
-    it fits in, so the step's wall, its slowest group, is about the minibatch's cost over n_gpu."""
+def pack_groups(proteins, n_gpu, memory):
+    """proteins in at most n_gpu groups: from the most costly, each to the least loaded group it fits in. Returns the
+    groups and their slowest's load, or None if a protein fits no group."""
     groups, load = [[] for _ in range(n_gpu)], np.zeros(n_gpu)
-    for nm, t in sorted(minibatch, key=lambda x: (-x[1].n_res, x[0])):
+    for nm, t in sorted(proteins, key=lambda x: (-x[1].n_res, x[0])):
         fits = [g for g in range(n_gpu) if group_bytes(groups[g] + [(nm, t)]) <= memory]
         if not fits:
-            raise RuntimeError('%s (%i residues) fits no GPU of %.1f GB beside its group' % (nm, t.n_res, memory / 2 ** 30))
+            return None
         g = min(fits, key=lambda g: load[g])
         groups[g].append((nm, t))
         load[g] += t.n_res ** visit_cost_exponent
-    return [g for g in groups if g]
+    return [g for g in groups if g], load.max()
+
+
+def gpu_groups(minibatch, n_gpu, memory):
+    """The minibatch in at most n_gpu groups, one a GPU (pack_groups), so the step's wall, its slowest group, is about
+    the minibatch's cost over n_gpu. A group holds whole proteins or crops, not both, since one device process runs one
+    schedule (run_visits_gpu): a minibatch of both kinds splits the GPUs between them, the split whose slowest group is
+    fastest."""
+    kinds = [k for k in ([x for x in minibatch if x[1].crop is None], [x for x in minibatch if x[1].crop is not None])
+             if k]
+    splits = [(n_gpu,)] if len(kinds) == 1 else [(n, n_gpu - n) for n in range(1, n_gpu)]
+    best, best_load = None, np.inf
+    for split in splits:
+        packed = [pack_groups(k, n, memory) for k, n in zip(kinds, split)]
+        if all(packed) and max(p[1] for p in packed) < best_load:
+            best, best_load = [g for p in packed for g in p[0]], max(p[1] for p in packed)
+    if best is None:
+        nm, t = max(minibatch, key=lambda x: (x[1].n_res, x[0]))
+        raise RuntimeError('the minibatch fits no %i GPUs of %.1f GB, one kind a group (its largest protein %s, %i '
+                           'residues)' % (n_gpu, memory / 2 ** 30, nm, t.n_res))
+    return best
 
 
 def gpu_slots():
@@ -461,7 +507,7 @@ def run_workers(worker_path, files, direc, minibatch):
     task_of = dict(tasks)
 
     def launch(name):
-        payload = b64encode(cp.dumps(dict(files=files, proteins=[(nm, t.fasta, t.init_path) for nm, t in task_of[name]]))
+        payload = b64encode(cp.dumps(dict(files=files, proteins=[(nm, t.fasta, t.init_path, t.crop) for nm, t in task_of[name]]))
                             ).decode('ascii')
         args = [sys.executable, worker_path, 'worker', resources.engine, direc, payload]
         if has_slurm:
@@ -531,12 +577,13 @@ def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_
             div = cp.load(f)
         rmsd[nm] = (div['rmsd_restrain'], div['rmsd'])
         change.append(div['contrast'])
-        seq = uc.read_fasta(open(targets[nm].fasta))
+        t = targets[nm]
+        seq = uc.read_fasta(open(t.fasta))[0]
         acc = step_held if nm in rama['heldout'] else step_train
-        rb.accumulate_nse(acc, rama, seq, div['depth_nse_gap'], div['depth_nse_cov'])
+        rb.accumulate_nse(acc, rama, seq, moving_residues(t.n_res, t.crop), div['depth_nse_gap'], div['depth_nse_cov'])
         if div['has_dse']:
             rb.accumulate_dse(acc, rama, seq, div['depth_dse_gap'], div['depth_dse_cov'], div['dse_weight'])
-        if not div['has_dse']:
+        elif t.crop is None:
             no_dse.append(nm)
     # A step from part of the minibatch is a different objective, so it is never taken: the step
     # fails and the chain's successor repeats it from the last checkpoint.
@@ -556,7 +603,9 @@ def run_minibatch(worker_path, param, init_files, direc, minibatch, solver, reg_
     with open('%s/rmsd.pkl' % direc, 'wb') as f:
         cp.dump(rmsd, f, -1)
     print('\nMedian RMSD %.2f %.2f' % tuple(np.median(np.array(list(rmsd.values())), axis=0)))
-    print('DSE target from %i of %i proteins%s' % (len(change) - len(no_dse), len(change),
+    n_crop = sum(targets[nm].crop is not None for nm in rc)
+    print('DSE target from %i of %i proteins%s%s' % (len(change) - n_crop - len(no_dse), len(change) - n_crop,
+          (' trained whole (%i crops, NSE only)' % n_crop) if n_crop else '',
           ('; no unfolded ensemble: ' + ' '.join(no_dse)) if no_dse else ''))
 
     new_files = dict((k, os.path.join(direc, os.path.basename(v)))
@@ -589,17 +638,18 @@ def zero_for_sarw(config, scale):
         p.rotamer.pair_interaction.interaction_param[:] *= scale
 
 
-def add_native_basin_restraint(config, native, strength):
+def add_native_basin_restraint(config, native, strength, moving):
     """The native-basin wall as the 44-domain panel defines a formed contact: a one-sided wall at basin_formed_ratio *
     d0 on every native C-alpha contact (sequence separation at least basin_min_separation, native length d0 under
-    basin_contact_cutoff), zero inside and `strength` outside, the engine's WallSpring on a Distance3D node. The
+    basin_contact_cutoff) that touches a moving residue (every contact of a protein trained whole), zero inside and
+    `strength` outside, the engine's WallSpring on a Distance3D node. The
     restrained replica has native_restraint_strength, so inside the basin it samples the free Hamiltonian; the free
     replicas carry the same nodes at strength 0, an energy and force of exactly zero, so that every replica of the
     exchanging ladder has one potential graph, which the device engine needs."""
     ca = native[1::3]
     d = np.linalg.norm(ca[:, None] - ca[None], axis=-1)
     i, j = np.triu_indices(len(ca), basin_min_separation)
-    keep = d[i, j] < basin_contact_cutoff
+    keep = (d[i, j] < basin_contact_cutoff) & (moving[i] | moving[j])
     i, j, d0 = i[keep], j[keep], d[i, j][keep]
     n = len(d0)
     with tb.open_file(config, 'a') as t:
@@ -608,6 +658,14 @@ def add_native_basin_restraint(config, native, strength):
         un.WallSpringPotential(t, 'native_basin', dist, 0, np.arange(n, dtype='i4'),
                                (basin_formed_ratio * d0).astype('f4'),
                                np.full(n, strength, dtype='f4'), np.ones(n, dtype='i4'))
+
+
+def fix_context(config, moving):
+    """A crop's frozen context: the N, CA and C of every residue outside its window in /input/fix_rigid/atom_indices,
+    which the engine holds at their input positions."""
+    with tb.open_file(config, 'a') as t:
+        t.create_array(t.create_group(t.root.input, 'fix_rigid'), 'atom_indices',
+                       np.flatnonzero(np.repeat(~moving, 3)).astype('i4'))
 
 
 def read_output(config, start):
@@ -754,13 +812,15 @@ def compute_divergence(args):
     return Update(*[np.array(x) for x in c]), np.array(rama_coord)
 
 
-def build_visit(code, direc, fasta, init_path, files):
-    """A protein's 14 configs in direc: restrained native at T0, 12 free replicas, the SARW at the previous visit's Tm
-    estimate; every system the step's own force field, the SARW's with the SI's terms zeroed, and the free replicas
-    continuing from their final frames of the previous visit."""
+def build_visit(code, direc, fasta, init_path, crop, files):
+    """A protein's configs in direc: restrained native at T0, 12 free replicas and, for a protein trained whole, the
+    SARW at the previous visit's Tm estimate; every system the step's own force field, the SARW's with the SI's terms
+    zeroed, and the free replicas continuing from their final frames of the previous visit. A crop's 13 configs hold
+    its frozen context (fix_context)."""
     init = cp.load(open(init_path, 'rb'), encoding='latin1') if init_path.endswith('.pkl') \
         else np.load(init_path)
     init = init[:, :, 0] if init.ndim == 3 else init
+    moving = moving_residues(len(init) // 3, crop)
     init_npy = os.path.join(direc, code + '.initial.npy')
     np.save(init_npy, init)
 
@@ -777,15 +837,19 @@ def build_visit(code, direc, fasta, init_path, files):
         initial_structure=init_npy,
     )
     prev = previous_visit(direc)
-    T = np.concatenate([T_free[:1], T_free, [sarw_temperature(prev, code)]])
+    T = np.concatenate([T_free[:1], T_free] + ([[sarw_temperature(prev, code)]] if crop is None else []))
     config_base = os.path.abspath('%s/%s.base.up' % (direc, code))
-    configs = [config_base.replace('.base.up', '.run.%i.up' % i) for i in range(n_system)]
+    configs = [config_base.replace('.base.up', '.run.%i.up' % i) for i in range(len(T))]
     ru.upside_config(fasta, config_base, **kwargs)
     for c_ in configs:
         shutil.copyfile(config_base, c_)
     for i, c_ in enumerate(configs[:n_free + 1]):
-        add_native_basin_restraint(c_, init, native_restraint_strength if i == 0 else 0.)
-    zero_for_sarw(configs[-1], sarw_scale)
+        add_native_basin_restraint(c_, init, native_restraint_strength if i == 0 else 0., moving)
+    if crop is None:
+        zero_for_sarw(configs[-1], sarw_scale)
+    else:
+        for c_ in configs:
+            fix_context(c_, moving)
     if prev is not None:
         last = np.load(os.path.join(prev, code + '.free_final.npy'))
         if last.shape != (n_free,) + init.shape:
@@ -793,8 +857,8 @@ def build_visit(code, direc, fasta, init_path, files):
                              % (code, prev, last.shape, n_free, init.shape))
         for c_, x in zip(configs[1:n_free + 1], last):
             set_initial_pos(c_, x)
-    return dict(code=code, direc=direc, fasta=fasta, files=files, init=init, init_npy=init_npy,
-                config_base=config_base, configs=configs, T=T)
+    return dict(code=code, direc=direc, fasta=fasta, files=files, init=init, init_npy=init_npy, crop=crop,
+                moving=moving, config_base=config_base, configs=configs, T=T)
 
 
 def ladder_swap_sets(n_ladder):
@@ -810,29 +874,45 @@ def ladder_swap_sets(n_ladder):
 
 
 # The port's schedule (start at 5% of T, relax, anneal up to T between t = 96 and 400, then sample at T) at Upside's
-# time step 0.009, with pivot moves.
+# time step 0.009, with pivot moves; a crop's without them and without re-centering, which the engine refuses with
+# fixed atoms.
 visit_schedule = dict(mc_interval=5., time_step=0.009, anneal_factor=20., anneal_start=96., anneal_end=400.)
+crop_schedule = dict(visit_schedule, mc_interval=None, disable_recentering=True)
+
+
+def schedule(visit):
+    return visit_schedule if visit['crop'] is None else crop_schedule
 
 
 def run_visit_cpu(visit):
-    """One protein's 14 systems in one CPU process: swaps among the restrained and free replicas, the SARW apart."""
-    j = ru.run_upside('', visit['configs'], sim_time, frame_interval, n_threads=n_threads,
+    """One protein's systems in one CPU process, a core each: swaps among the restrained and free replicas, the SARW
+    apart."""
+    j = ru.run_upside('', visit['configs'], sim_time, frame_interval, n_threads=len(visit['configs']),
                       temperature=visit['T'] * 0.05, swap_sets=ladder_swap_sets(1), replica_interval=5.,
-                      **visit_schedule)
+                      **schedule(visit))
     if j.job.wait() != 0:
         raise RuntimeError('RUN_FAIL')
 
 
 def run_visits_gpu(visits, cores):
     """A group's visits on this task's GPU: one device process for every protein's ladder of restrained and free
-    replicas, side by side (ladder_swap_sets), and beside it one CPU process for their SARW replicas, which are in no
-    swap set and whose zeroed tables cannot share a device batch with the full force field's. Both run the CPU
-    process's schedule; the engine logs are the group's first protein's .run.0.up.output and .run.13.up.output."""
+    replicas, side by side (ladder_swap_sets), and for whole proteins one CPU process beside it for their SARW
+    replicas, which are in no swap set and whose zeroed tables cannot share a device batch with the full force field's.
+    Both run the CPU process's schedule, a crop group's crop_schedule; the engine logs are the group's first protein's
+    .run.0.up.output and, for whole proteins, .run.13.up.output."""
+    whole = set(v['crop'] is None for v in visits)
+    if len(whole) != 1:
+        raise ValueError('a GPU group holds whole proteins or crops, not both (gpu_groups)')
+    whole = whole.pop()
     ladders = [c_ for v in visits for c_ in v['configs'][:n_free + 1]]
     T = np.concatenate([v['T'][:n_free + 1] for v in visits])
-    device = ru.run_upside('', ladders, sim_time, frame_interval, n_threads=max(1, cores - len(visits)),
+    device = ru.run_upside('', ladders, sim_time, frame_interval, n_threads=max(1, cores - whole * len(visits)),
                            temperature=T * 0.05, swap_sets=ladder_swap_sets(len(visits)), replica_interval=5.,
-                           extra_args=['--gpu'], **visit_schedule)
+                           extra_args=['--gpu'], **schedule(visits[0]))
+    if not whole:
+        if device.job.wait() != 0:
+            raise RuntimeError('RUN_FAIL: device process %i' % device.job.returncode)
+        return
     sarw = ru.run_upside('', [v['configs'][-1] for v in visits], sim_time, frame_interval, n_threads=len(visits),
                          temperature=np.array([v['T'][-1] for v in visits]) * 0.05, **visit_schedule)
     rc = device.job.wait(), sarw.job.wait()
@@ -842,21 +922,30 @@ def run_visits_gpu(visits, cores):
 
 def analyse_visit(visit, tstart):
     """A visit's targets from its trajectories: the free replicas' final frames for the next visit, then the NSE and
-    DSE contrasts and the depth moments in direc/<code>.divergence.pkl; the configs are deleted."""
+    DSE contrasts and the depth moments in direc/<code>.divergence.pkl; the configs are deleted. A crop's RMSD, Rg,
+    depth rows and basin populations are its window's, and it has no DSE (CROPS above)."""
     code, direc, fasta, files = visit['code'], visit['direc'], visit['fasta'], visit['files']
     init, config_base, configs, T = visit['init'], visit['config_base'], visit['configs'], visit['T']
+    moving, whole = visit['moving'], visit['crop'] is None
+    # the window's residues and atoms; a whole protein's arrays are read as they are, since a boolean index over the
+    # residues changes the memory order and so the float32 sums
+    res = slice(None) if whole else moving
+    atoms = slice(None) if whole else np.repeat(moving, 3)
     dse_weight = dse_weight_at(direc)
     n_frame = int(sim_time / frame_interval)
     start = int(equil_fraction * n_frame)
 
     trajs = [read_output(c_, start) for c_ in configs]
     np.save(os.path.join(direc, code + '.free_final.npy'), np.array([x[-1] for x in trajs[1:n_free + 1]]))
-    rg = [radius_of_gyration(x) for x in trajs]
-    rmsd = [ru.traj_rmsd(ca(x)[:, rmsd_k:-rmsd_k], ca(init)[rmsd_k:-rmsd_k]) for x in trajs[:2]]
+    rg = [radius_of_gyration(x[:, atoms]) for x in trajs]
+    if whole:
+        rmsd = [ru.traj_rmsd(ca(x)[:, rmsd_k:-rmsd_k], ca(init)[rmsd_k:-rmsd_k]) for x in trajs[:2]]
+    else:
+        rmsd = [np.sqrt(((ca(x)[:, moving] - ca(init)[moving]) ** 2).sum(-1).mean(-1)) for x in trajs[:2]]
 
     # Tm estimate: the pair of free replicas bracketing the midpoint of the mean-Rg ladder.
     mRg = np.array([r.mean() for r in rg[1:n_free + 1]])
-    has_dse = mRg[-1] > mRg[0]
+    has_dse = whole and mRg[-1] > mRg[0]
     if has_dse:
         mid_Rg = 0.5 * (mRg[0] + mRg[-1])
         left_Rg = 0.67 * mRg[0] + 0.33 * mRg[-1]
@@ -871,6 +960,7 @@ def analyse_visit(visit, tstart):
         jobs += [(configs[1], configs[-1], False, start)]
     with Pool(processes=len(jobs)) as pool:
         div, coords = zip(*pool.map(compute_divergence, jobs))
+    coords = [x[:, res] for x in coords]
 
     # NSE free ensemble: replicas 1-3 each reweighted to T0 exactly, then mixed 0.6/0.3/0.1.
     engine = ue.Upside(configs[1])
@@ -910,8 +1000,8 @@ def analyse_visit(visit, tstart):
     # The depth derivative's moments the update reads: D from the round's library (every replica
     # but the SARW reads it, and every <dV/da> is under the free Hamiltonian) and the step's sheet
     # energies, at every frame; the basin populations beside them, for the record.
-    seq = uc.read_fasta(open(fasta))
-    coef = rb.spline_coefficients(rb.derivative_grids(files['rama'], np.loadtxt(files['sheet']), seq))
+    seq = uc.read_fasta(open(fasta))[0]
+    coef = rb.spline_coefficients(rb.derivative_grids(files['rama'], np.loadtxt(files['sheet']), seq))[res]
     m_native = rb.feature_moments(rb.residue_features(coef, coords[0]))
     m_free = rb.feature_moments(rb.residue_features(coef, np.concatenate(coords[1:4])), w)
     nse_gap, nse_cov = rb.nse_rows(m_free, m_native)
@@ -947,12 +1037,12 @@ def analyse_visit(visit, tstart):
 
 def main_worker():
     """One task's visits: worker <engine> <direc> <payload>, the payload the step's files and the task's proteins as
-    (code, fasta, init_path); one protein on the CPU, a group on a GPU."""
+    (code, fasta, init_path, crop); one protein on the CPU, a group on a GPU."""
     tstart = time.time()
     engine, direc = sys.argv[2:4]
     payload = cp.loads(b64decode(sys.argv[4].encode('ascii')))
-    visits = [build_visit(code, direc, fasta, init_path, payload['files'])
-              for code, fasta, init_path in payload['proteins']]
+    visits = [build_visit(code, direc, fasta, init_path, crop, payload['files'])
+              for code, fasta, init_path, crop in payload['proteins']]
     if engine == 'cpu':
         if len(visits) != 1:
             raise ValueError('a CPU worker runs one protein, not %i' % len(visits))
@@ -967,9 +1057,29 @@ def main_worker():
 # Main loop and initialisation
 # ---------------------------------------------------------------------------
 
+def prune(direc):
+    """What no later step reads, removed once the step in direc has written its checkpoint: the previous step's
+    checkpoint.pkl unless it ended an epoch (that step's averaged/ holds the epoch's force field), and the free
+    replicas' final frames and the engine logs of this minibatch's previous visit, which this step has replaced. The
+    divergence files (sarw_temperature and set_priors.py read them), rmsd.pkl, rama_step.npz, the solver logs, the
+    parameter files and averaged/ stay."""
+    base, name = os.path.split(direc)
+    _, epoch, _, i_mb = name.split('_')
+    epoch, i_mb = int(epoch), int(i_mb)
+    if i_mb > 0:
+        ck = os.path.join(base, 'epoch_%02i_minibatch_%02i' % (epoch, i_mb - 1), 'checkpoint.pkl')
+        if os.path.exists(ck):
+            os.remove(ck)
+    prev = previous_visit(direc)
+    for fn in os.listdir(prev):
+        if fn.endswith('.free_final.npy') or fn.endswith('.up.output'):
+            os.remove(os.path.join(prev, fn))
+
+
 def main_loop(state_bytes, max_iter):
-    """Up to max_iter steps from the checkpoint, each written as it ends. With a deadline (CONDIV_DEADLINE) no step
-    starts unless 1.5 times this run's longest step still fits before it, so a link ends on time, not on a count."""
+    """Up to max_iter steps from the checkpoint, each written as it ends, then pruned (prune). With a deadline
+    (CONDIV_DEADLINE) no step starts unless 1.5 times this run's longest step still fits before it, so a link ends on
+    time, not on a count."""
     longest = 0.
     for _ in range(max_iter):
         if resources.deadline and time.time() + 1.5 * longest > resources.deadline:
@@ -1007,6 +1117,7 @@ def main_loop(state_bytes, max_iter):
         state_bytes = cp.dumps(state, -1)
         with open(os.path.join(state['mb_direc'], 'checkpoint.pkl'), 'wb') as f:
             f.write(state_bytes)
+        prune(state['mb_direc'])
 
 
 def write_average(state):
@@ -1056,18 +1167,24 @@ def main_initialize(init_dir, protein_dir, protein_list, base_dir):
     shutil.copy(__file__, state['worker_path'])
     shutil.copy(os.path.join(_here, 'rama_basin.py'), base_dir)
 
-    names = [x.split()[0] for x in open(protein_list)]
-    assert names[0] == 'prot'
+    rows = [x.split() for x in open(protein_list)]
+    assert rows[0][0] == 'prot'
+    crops = dict((r[0], None if len(r) == 1 or r[1] == '-' else tuple(int(v) for v in r[1].split('-')))
+                 for r in rows[1:])
     training_set, excluded = dict(), []
-    for code in sorted(names[1:]):
+    for code in sorted(crops):
         base = os.path.join(protein_dir, code)
         native = cp.load(open(base + '.initial.pkl', 'rb'), encoding='latin1')[:, :, 0]
+        crop = crops[code]
+        if crop is not None and not 1 <= crop[0] <= crop[1] <= len(native) // 3:
+            raise ValueError('%s: crop %i-%i outside its %i residues' % (code, crop[0], crop[1], len(native) // 3))
         if np.sqrt((np.diff(native, axis=0) ** 2).sum(-1)).max() < 2.:
             training_set[code] = Target(base + '.fasta', native, base + '.initial.pkl',
-                                        base + '.initial.pkl', len(native) // 3, base + '.chi')
+                                        base + '.initial.pkl', len(native) // 3, base + '.chi', crop)
         else:
             excluded.append(code)
-    print('Excluded %i proteins due to chain breaks' % len(excluded))
+    print('Excluded %i proteins due to chain breaks; %i of the rest trained as crops'
+          % (len(excluded), sum(t.crop is not None for t in training_set.values())))
 
     tl = sorted(training_set.items(), key=lambda x: (x[1].n_res, x[0]))
     np.random.shuffle(tl)
@@ -1084,8 +1201,8 @@ def main_initialize(init_dir, protein_dir, protein_list, base_dir):
     codes = sorted(nm for mb in state['minibatches'] for nm, _ in mb)
     rng = np.random.RandomState(heldout_seed)
     heldout = set(rng.choice(codes, int(round(heldout_fraction * len(codes))), replace=False))
-    natives = [(uc.read_fasta(open(t.fasta)), t.native) for mb in state['minibatches'] for nm, t in mb
-               if nm not in heldout]
+    natives = [(uc.read_fasta(open(t.fasta))[0], t.native, moving_residues(t.n_res, t.crop))
+               for mb in state['minibatches'] for nm, t in mb if nm not in heldout]
     rama = rb.init_state(state['init_param_files']['rama'], natives)
     rama['heldout'] = heldout
     rama['acc_train'], rama['acc_held'] = rb.empty_accumulator(rama), rb.empty_accumulator(rama)

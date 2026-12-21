@@ -3,7 +3,8 @@
     python3 build_inputs.py LIST STRUCT_DIR OUT_DIR N_PROC
 
 For every row of LIST (protein_list.tsv), writes what the trainer reads (training/README.md "What a run needs") to
-OUT_DIR/<split>/: <id>.fasta, <id>.initial.pkl (the N, CA, C positions, (3 n_res, 3, 1) float64, centred, FF2's layout)
+OUT_DIR/<split>/: <id>.fasta (a * before each residue whose peptide bond before it is cis in the native, which the
+omega spring then holds cis), <id>.initial.pkl (the N, CA, C positions, (3 n_res, 3, 1) float64, centred, FF2's layout)
 and <id>.chi, so the training, validation and test proteins sit in separate directories. The residues are read by
 PDB_to_initial_structure.read_residues, as the trainer's other inputs were made, and those with N, CA and C are kept:
   - PDB: the chain of the entry's mmCIF (author chain id), altloc A, its one segment holding amino acids; their sequence
@@ -13,8 +14,8 @@ PDB_to_initial_structure.read_residues, as the trainer's other inputs were made,
 A protein is not written if its backbone has a gap (an N more than 2 A from the previous C), which the trainer would
 drop, or if read_residues refuses a residue. OUT_DIR/build.tsv has one row per protein: written or why not, the
 residues written (a terminal residue without its full backbone is left out, so this can be below the list's n_res),
-and the native non-proline cis peptides (omega under 90 degrees before a residue other than proline; plan.md Known
-Errors).
+and the native non-proline cis peptides (omega under 90 degrees before a residue other than proline; plan.md Phase
+59).
 """
 import csv
 import os
@@ -54,7 +55,7 @@ def read_chain(row, struct_dir):
     if len(parts) != 1:
         return None, '%i segments with amino acids' % len(parts)
     res = [r for r in parts[0] if np.all(np.isfinite(np.array((r.N, r.CA, r.C))))]
-    seq = ''.join(pis.one_letter_aa['PRO' if r.restype == 'CPR' else r.restype] for r in res)
+    seq = ''.join(pis.one_letter_aa[r.restype] for r in res)
     if (seq not in row['seq']) if row['source'] == 'PDB' else (seq != row['seq']):
         return None, 'sequence differs from the list'
     gap = max(np.linalg.norm(b.N - a.C) for a, b in zip(res[:-1], res[1:]))
@@ -68,7 +69,7 @@ def write_inputs(res, base, source):
     coords -= coords.mean(axis=0)
     with open(base + '.initial.pkl', 'wb') as f:
         pickle.dump(coords[:, :, None], f, -1)
-    fasta = ''.join(pis.one_letter_aa[r.restype] for r in res)
+    fasta = ''.join(pis.fasta_code(r.restype, r.cis) for r in res)
     with open(base + '.fasta', 'w') as f:
         print('> Created from %s' % source, file=f)
         for i in range(0, len(fasta), 80):
@@ -87,7 +88,7 @@ def build(args):
     if res is None:
         return row['id'], row['source'], row['split'], row['size'], row['n_res'], '0', 'not written: ' + note, '0'
     write_inputs(res, os.path.join(out, row['split'], row['id']), row['id'])
-    cis = sum(abs(a.omega) < 90. * DEG and b.restype not in ('PRO', 'CPR') for a, b in zip(res[:-1], res[1:]))
+    cis = sum(r.cis and r.restype != 'CPR' for r in res)
     return (row['id'], row['source'], row['split'], row['size'], row['n_res'], str(len(res)),
             ('written; ' + note) if note else 'written', str(cis))
 

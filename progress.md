@@ -491,3 +491,38 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   final tcal read when all 7 melts are COMPLETE. First pass 09:50: 7 melts R in chunk 2, healthy. Owner recorded in
   `remote_jobs.md` "Handoff" and the cluster's `WATCH_STATUS.md`; the bundle's `records/` refreshed (old copy
   `records.bak_mac_studio_20261220`).
+* Readiness check for the expanded-set beagle3 test (user 23:40: "check if we can start debug the expanded dataset
+  training using beagle3's GPU"; plan.md Phase 57). Step 1 (inputs) had run 12-19 unrecorded; read and closed (4,499
+  written, 22 refused, 228 with native non-proline cis peptides). Steps 2-5 not started: no crop code, no expanded
+  `pdb_list`/`minibatches`, `MB_PER_EPOCH=8` fixed, no pruning, the GPU tree's `training/` still 11-30's. Cluster
+  side ready: beagle3 accepts `pi-trsosnic` (QOS `beagle3-prio`), `--test-only` puts 2 nodes x 4 GPUs at 02:41 12-21;
+  `upside3-train-gpu-core`'s `device_engine.cu` and `martini_fix_rigid.cpp` md5-equal the repo's, and the device engine
+  holds fixed atoms (no rigid groups), which crops need. Nothing submitted. Records: `plan.md` Phase 57 step 1.
+
+## 2026-12-21
+
+* Native non-proline cis peptides held cis (plan.md Phase 59; user 12-20: "fix the non-proline cis peptide first, maybe
+  by expand the ff to include it"; chose ordinary maps, and the expanded set plus new preparations). Measured first:
+  0.042% (PDB) and 0.024% (AlphaFold) of the expanded set's non-proline peptides are cis, the reported rate;
+  upside456 has 28 such bonds in 25 proteins (left as is). Code: a FASTA `*` before any residue marks a cis bond, held
+  at 0 by `Spring_omega` (`py/upside_config.py`, `py/PDB_to_initial_structure.py`, `build_inputs.py`, five trainer
+  call sites). Verified on the Mac: fixtures unchanged (`regress.py compare` 0 of 4,055), `node_fd` 0 bad, reproducer
+  8 of 8 flips unmarked against 8 of 8 held marked. The Mac engine was rebuilt from the unchanged source (the 10-27 build lacked
+  current symbols; `obj/`'s CMake cache pointed at Homebrew's Eigen 5 and was reconfigured to `eigen@3`; the rebuild
+  gives the same regress record bitwise). Cluster: the GPU tree's two `py/` files and four
+  trainer files set to the repo's (configs bitwise but for paths), the expanded inputs rebuilt (job 50450854, 3:05):
+  coordinates, `.chi` and `build.tsv` byte-equal to the 12-19 build, the marks exactly the 268 expected bonds in 228
+  proteins. Records: `up.md`, findings 3.18, both training READMEs, Known Errors, `remote_jobs.md`.
+* User 12-21: "1. make sure the added code does not affect the released ff. 2. let's make large dataset trained ff
+  ff3.1 ... 3. do the beagle3 test", then "also give me an estimate of how much we could be charged if we train on
+  beagle3".
+  - ff3.0 unaffected, FASTA level: 879 FASTA files of ff3.0's inputs, selection and validation read identically by the
+    new reader, cis flags only at CPR (`checks/cis_20261220/ff30_fasta_check.txt`); config level: 456 trainer configs
+    from ff3.0's tree against the new code, first run's NaN-blind compare rerun (row cis-cfg456).
+  - ff3.1 named: the expanded set's force field; records (plan.md "Retired trainings", memory, ff3paper plan).
+  - Trainer for the expanded set (plan.md Phase 57 steps 2-4): crops (`ConDiv.py`, `rama_basin.py`, `seed.py`,
+    `set_priors.py`, `sets/expanded/write_pdb_list.py` and its `pdb_list`), epoch length from the run's
+    `minibatches`, ff3.0's depth design in `seed.py`, pruning. Mac: whole proteins bitwise as before (configs,
+    native sites, rows, groups, a visit's analysis, the seeded checkpoint but for the intended keys); a crop visit's
+    frozen atoms moved 0, KE/1.5kT 0.99-1.02. Found: a random expanded minibatch needs 9-12 A100-40GB (device memory);
+    the test keeps 8 with a draw that fits.

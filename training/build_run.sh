@@ -8,7 +8,7 @@
 #               inputs' copy as the depths' base
 # UPSIDE_INPUT_DIR  per protein <code>.fasta, <code>.initial.pkl, <code>.chi, plus rama.dat; hard-linked (cp -al), so
 #               it must be on RUN_DIR's filesystem, and no file in it is ever edited in place
-# SET_DIR       the training set: pdb_list and minibatches (sets/<name>/)
+# SET_DIR       the training set: pdb_list (with any crops) and minibatches (sets/<name>/), both copied into RUN_DIR
 # ENGINE        cpu or gpu, the visits' sampler (RUN_DIR/engine); either trains the same force field
 #
 # The run gets this folder's trainer and job scripts; it also needs RUN_DIR/slurm.args (the cluster's sbatch flags,
@@ -31,14 +31,14 @@ cmp -s "$FF_MAP" "$IN/rama.dat" || { echo "$IN/rama.dat is not $FF_MAP" >&2; exi
 mkdir -p "$R/trainer" "$R/init_param"
 cp -p "$HERE/ConDiv.py" "$HERE/rama_basin.py" "$R/trainer/"
 cp -p "$HERE/train_chain.sbatch" "$HERE/relax.sbatch" "$HERE/env.sh" "$R/"
-cp -p "$SET/pdb_list" "$R/pdb_list"
+cp -p "$SET/pdb_list" "$SET/minibatches" "$R/"
 echo "$ENGINE" > "$R/engine"
 cp -al "$IN" "$R/upside_input"
 for f in bb_env.dat environment.h5 hbond.h5 sheet sidechain.h5; do
     cp -p "$FF/$f" "$R/init_param/$f"
 done
 echo "== sources"
-md5sum "$R/trainer/ConDiv.py" "$R/trainer/rama_basin.py" "$R/pdb_list" "$SET/minibatches" "$FF_MAP" \
+md5sum "$R/trainer/ConDiv.py" "$R/trainer/rama_basin.py" "$R/pdb_list" "$R/minibatches" "$FF_MAP" \
        "$R/upside_input/rama.dat" "$R"/init_param/*
 echo "upside_input files: $(ls "$R/upside_input" | wc -l)"
 
@@ -50,6 +50,6 @@ python3 "$R/trainer/ConDiv.py" initialize "$R/init_param" "$R/upside_input" "$R/
     > "$R/initialize.log" 2>&1
 tail -5 "$R/initialize.log"
 echo "== seed"
-python3 -I "$HERE/seed.py" "$R" "$FF" "$FF_MAP" "$SET/minibatches"
+python3 -I "$HERE/seed.py" "$R" "$FF" "$FF_MAP" "$R/minibatches"
 md5sum "$R/run_output/ConDiv.py" "$R/run_output/rama_basin.py" "$R/run_output/rama_round_00.dat"
 echo BUILD DONE

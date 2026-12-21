@@ -6,11 +6,12 @@
 depth offset 0, i.e. the start's own map (START_MAP, the inputs' rama.dat). This script:
   1. sets the depth state to rama_basin's mode 'graded': every depth of every coil map trains on its own map's data
      alone, with no shared offsets, each under a prior pulling it back to the start the harder the fewer native sites
-     it has (findings 1.48); the two widths stay unset until set_priors.py reads the relaxation visit. Checked: every
-     offset is 0, and the library written from the state holds the start map's values; round 0 reads the start map
-     itself;
-  2. centres every prior on the start, the depths' on its map and the Adam-trained groups' on its parameters, their
-     widths unset;
+     it has (findings 1.48), at ff3.0's widths (DEPTH_DESIGN; repo ff30.md): one law for every residue,
+     0.50 sqrt(min(n + 1, 100) / 100) for n native sites, capped at 0.01 below 5 sites, set in 3 once the sites are
+     recounted; set_priors.py keeps them. Checked: every offset is 0, and the library written from the state holds
+     the start map's values; round 0 reads the start map itself;
+  2. centres every prior on the start, the depths' on its map and the Adam-trained groups' on its parameters, the
+     Adam-trained groups' widths unset until set_priors.py reads the relaxation visit;
   3. deals the minibatches from MINIBATCHES, one line per minibatch of space-separated codes in order, so a rebuild
      reproduces a run's deal (initialize's own deal is unseeded), and recounts the depths' native sites in that
      order, so the seeded checkpoint depends on the inputs, the start and the deal alone; checks that the parameters
@@ -34,6 +35,7 @@ import ConDiv as C  # noqa: E402  the run's own copy, written by initialize
 import __main__  # noqa: E402
 
 __main__.Update, __main__.Target = C.Update, C.Target
+DEPTH_DESIGN = dict(sigma_full=0.5, support_full=100., thin_sites=5., thin_sigma=0.01)
 
 
 def md5(path):
@@ -69,7 +71,6 @@ def main():
     n_pooled = C.rb.n_param(rn)
     rn['mode'], rn['pool_trainable'] = 'graded', np.zeros_like(rn['pool_trainable'])
     rn['trainable'] = np.ones_like(rn['trainable'])
-    rn['sigma_full'] = rn['support_full'] = None
     # the map the state describes, as a round writes it, against the start's: equal up to the float32 renormalisation
     tmp = tempfile.mkdtemp(dir=R)
     written = C.rb.write_library(rn, new['init_param_files']['rama'], os.path.join(tmp, 'rama.dat'))
@@ -90,7 +91,7 @@ def main():
     rn['deviation0'], rn['pooled0'] = rn['deviation'].copy(), rn['pooled'].copy()
     new['prior'] = dict(center=new['param'], sigma=C.Update(*([None] * len(C.FIELDS))))
     print('2. the priors centred on the start, the depths\' on its map and the Adam-trained groups\' on its '
-          'parameters, widths unset')
+          'parameters, the Adam-trained groups\' widths unset')
 
     # 3. the deal, and the start's files
     targets = {nm: t for mb in new['minibatches'] for nm, t in mb}
@@ -101,12 +102,20 @@ def main():
     assert all(t.fasta.startswith(R + '/') for mb in new['minibatches'] for _, t in mb)
     # the native-site counts summed in the dealt order, as initialize sums them in its own, so the seeded state
     # depends on the deal alone and not on initialize's unseeded one
-    natives = [(C.uc.read_fasta(open(t.fasta)), t.native) for mb in new['minibatches'] for nm, t in mb
-               if nm not in rn['heldout']]
+    natives = [(C.uc.read_fasta(open(t.fasta))[0], t.native, C.moving_residues(t.n_res, t.crop))
+               for mb in new['minibatches'] for nm, t in mb if nm not in rn['heldout']]
     counted = C.rb.init_state(new['init_param_files']['rama'], natives)
     for k in ('native_sites', 'native_sites_central'):
         assert np.allclose(counted[k], rn[k], rtol=1e-12, atol=0.), k
         rn[k] = counted[k]
+    rn.update(DEPTH_DESIGN)
+    n, s = rn['native_sites'], C.rb.sigma(rn)
+    law = DEPTH_DESIGN['sigma_full'] * np.sqrt(np.minimum(n + 1., DEPTH_DESIGN['support_full'])
+                                               / DEPTH_DESIGN['support_full'])
+    assert np.array_equal(s, np.where(n < DEPTH_DESIGN['thin_sites'], np.minimum(law, DEPTH_DESIGN['thin_sigma']), law))
+    print('3. the depths\' widths from the recounted sites: %s; %.4f to %.4f, %i depths under %g sites at most %g'
+          % (C.rb.describe(rn), s.min(), s.max(), (n < DEPTH_DESIGN['thin_sites']).sum(), DEPTH_DESIGN['thin_sites'],
+             DEPTH_DESIGN['thin_sigma']))
     assert new['avg'] == dict(sum=None, n=0) and (new['epoch'], new['i_mb']) == (0, 0)
     tmp = tempfile.mkdtemp(dir=R)
     out = {k: os.path.join(tmp, os.path.basename(v)) for k, v in new['init_param_files'].items() if k != 'rama'}

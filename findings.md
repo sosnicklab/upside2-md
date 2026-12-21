@@ -1181,6 +1181,16 @@ pre33 in its second use: the run from ff2.1 under 1.48's priors (`ff3x_u3p`, che
   took a median 36 min on 798 cores. A retrain is about 6 days on 4 A100s against 2.2 on 32, the 4-GPU form using a
   third of the GPU-hours. The device first refused ConDiv's visit (no device `WallSpring`, one potential graph per
   process); plan.md Phase 48 ported it.
+- **Device memory, not time, sets the GPUs an expanded step needs** (12-21, plan.md Phase 57 step 5): a crop
+  simulates its whole chain, and `group_bytes` holds every system at its group's longest chain squared, so a
+  442-residue crop's ladder alone is about 12 GB. On beagle3's A100-PCIE-40GB a random minibatch of 57 (from the
+  training `pdb_list`, 72 random minibatches packed by `gpu_groups`) needs 9 GPUs at the median and 12 at most; 22 of
+  72 fit on 8. On 16 all fit, about 67 min a step and 81 h an epoch by the A100 visit time above; 24 or 32 GPUs give
+  68 h, the slowest single visit setting the step. Engine side, not done: the full pair count (`max_n_edge` n1 x n2)
+  is what grows; a graph sized by the cutoff would cut it.
+- **beagle3's cost, checked 12-21**: its Slurm billing weight is the job's CPU count (`billing=24` for 24 CPUs and 3
+  GPUs); the 92 beagle3 jobs of 11-29 to 12-20 carried 4,488 SU at that weight, and none of it is in the account's
+  2026-2027 usage (`accounts usage -a pi-trsosnic -bypartition`: broadwl, broadwl-lc, gpu, caslake, bigmem2, gpu2).
 - **A crop's neighbourhood is most of its protein**: 94-100% of residues lie within 15 A of an 80-residue crop up to 263
   residues (79%, 72%, 53% at 271, 309, 394). A crop plus buffer saves little compute below about 300 residues; its gain
   is in sampling.
@@ -1886,7 +1896,7 @@ energy's gradient (Phase 48's "not the gradient" used FD steps larger than the b
   visit on the fixed engine: 456 of 456 visits without a tear (Fisher p 1.0 against one), so the evidence is the
   reproducer and the bounded force.
 
-### 3.18 Blow-ups from native non-proline cis peptides: the dihedral springs are singular at a straight angle (2026-12-18; OPEN)
+### 3.18 Blow-ups from native non-proline cis peptides: the dihedral springs are singular at a straight angle (2026-12-18; inputs FIXED 12-21)
 
 Membrane training step 9 (plan.md Phase 56) printed a peptide C-N of 3.72 A for 5h36. The visit was rerun with its seed
 (`/project/trsosnic/yinhan/checks/memb_tear_20261218/`; 1,608 of 1,608 per-frame log lines equal), then its first
@@ -1912,9 +1922,20 @@ instance of the event, not the same trajectory.
   every training visit of steps 0-9 has post-start KE/1.5kT 1.008-1.013 and C-N at most 2.11 A apart from this
   one, and the validation's reference arm at most 2.06 A, so no blow-up has been seen past a start. Not measured: how long one
   lasts in general, and whether one ever starts mid-run.
-* **Open.** What changes is the user's decision: the inputs (these peptides are outside Upside's model, which has
-  trans and `CPR` only), the engine (a torsion form that stays finite as an angle straightens, or an angle term that
-  resists 180 deg), or nothing for the training, whose contrast window has not seen one.
+* **Fix (12-21, plan.md Phase 59; user: "expand the ff to include it").** The model now has a cis state for every
+  residue, the cis-proline path generalised: a `*` before any residue in the FASTA marks the bond before it cis (the
+  rule that makes a proline `CPR`, |omega| < 90 deg), and `Spring_omega` holds it at 0 with k 30. The residues keep
+  their ordinary Ramachandran maps (the user's choice; NDRD has no cis non-proline map), and their native phi/psi lie
+  in allowed basins, 77-80% beta/PPII against 42% overall. Reproducer (two expanded-set proteins, 4 seeds each, T 0.8,
+  10 tu from the native): unmarked, the bond passes 90 deg at 0.16 tu in 8 of 8 runs and KE/1.5kT stays above 1 from
+  the first tu; marked, it stays cis in 8 of 8 (largest |omega| 24-36 deg) and KE/1.5kT warms from 0.80-0.88 to
+  0.96-1.01. Configs without a non-proline mark are unchanged (`regress.py compare` 0 of 4,055); `node_fd` passes.
+* **Reach of the fix.** In the expanded set's inputs, rebuilt with the marks: 0.042% of PDB and 0.024% of AlphaFold
+  non-proline peptides are cis (< 30 deg), the reported 0.03-0.05%, so the marks are real bonds, not model errors;
+  13 more sit at 30-90 deg. Not changed (the user's choice): upside456, FF2's inputs that ff2.1 and ff3.0 trained on
+  (28 such bonds in 25 proteins, so their visits also flipped them at the start), and the membrane sets above.
+* **Open.** The singular forces at a straight bond angle stay in the engine; with the cis bonds held, no other trigger
+  has been seen.
 
 ## 4. What the hybrid gets wrong, and what is still open
 

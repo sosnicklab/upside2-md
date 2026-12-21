@@ -17,7 +17,6 @@ three_letter_aa = dict(
         K='LYS', L='LEU', M='MET', N='ASN',
         P='PRO', Q='GLN', R='ARG', S='SER',
         T='THR', V='VAL', W='TRP', Y='TYR')
-three_letter_aa["*P"] = "CPR"
 
 nonstandard_restype_conversion = dict(
         MSE='MET',  # selenomethionine
@@ -28,9 +27,12 @@ nonstandard_restype_conversion = dict(
         LYR='LYS',                        # lysine bound to retinal (rhodopsins)
         )
 
-aa_num = dict([(k,i) for i,k in enumerate(sorted(three_letter_aa.values()))])
-
 one_letter_aa = dict([(v,k) for k,v in three_letter_aa.items()])
+one_letter_aa['CPR'] = 'P'  # cis proline
+
+def fasta_code(restype, cis):
+    '''a residue's FASTA letter, after a * when the peptide bond before it is cis'''
+    return ('*' if cis else '') + one_letter_aa[restype]
 
 def vmag(x):
     assert x.shape[-1] == 3
@@ -47,7 +49,7 @@ def dihedral(x1,x2,x3,x4):
             b2mag * (b1*b2b3).sum(axis=-1),
             (np.cross(b1,b2) * b2b3).sum(axis=-1))
 
-Residue = collections.namedtuple('Residue', 'resnum chain restype phi psi omega N CA C CB CG CD chi1 chi2')
+Residue = collections.namedtuple('Residue', 'resnum chain restype cis phi psi omega N CA C CB CG CD chi1 chi2')
 
 def read_residues(chain):
     ignored_restypes = dict()
@@ -96,12 +98,13 @@ def read_residues(chain):
         if len(cd_list) not in (0,1):
             raise RuntimeError('Resdiue %i CD-list %s has too many items'%(res.getResindex(), [k for k,v in adict.items() if re.match("[^H]D1?$",k)],))
 
-        # note that you need to check the residue *before* to see if a proline is cis
+        # the peptide bond before a residue is cis when the omega of the residue *before* is under 90 degrees
+        cis = bool(residues) and np.abs(residues[-1].omega)<90.*deg
         r = Residue(
             res.getResnum(),
             res.getChain(),
-            restype if not (restype=='PRO' and residues and np.abs(residues[-1].omega)<90.*deg) else 'CPR',
-            phi,psi,omega,
+            'CPR' if restype=='PRO' and cis else restype,
+            cis,phi,psi,omega,
             adict.get('N',  np.nan*np.ones(3)),
             adict.get('CA', np.nan*np.ones(3)),
             adict.get('C',  np.nan*np.ones(3)),
@@ -150,6 +153,7 @@ def main():
 
     coords = []
     sequence = []
+    cis = []
     chi = []
     unexpected_chain_breaks = False
     chain_resnum = []
@@ -193,6 +197,7 @@ def main():
 
             coords.extend([r.N,r.CA,r.C])
             sequence.append(r.restype)
+            cis.append(r.cis)
             chi.append((r.chi1,r.chi2))
             chain_resnum.append((str(chain_id),r.resnum))
         print ()
@@ -213,7 +218,7 @@ def main():
               % ' '.join(str(i) for i in chain_first_residue), file=sys.stderr)
         sys.exit(1)
 
-    fasta_seq = ''.join(one_letter_aa[s] for s in sequence)
+    fasta_seq = ''.join(fasta_code(s, c) for s, c in zip(sequence, cis))
 
     np.save('{}.initial.npy'.format(args.basename), coords) 
 

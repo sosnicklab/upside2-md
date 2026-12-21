@@ -96,6 +96,11 @@ released ff3.0. Prose uses the new names; tags, run names and paths keep their s
 | `pre33` | ff3.3: the DSE-ramp continuation (`ff33_ramp57`, `r33_19`), the two lines from `ff_bba_32bbenv21` (`ff3x_bbenv21`, `ff3p_bbenv21`), then the Upside 3 runs (`ff3x_u3r`, `ur_*`; `ff3x_u3p`, `up_*`) | pre32 continued under the DSE, then ff2.1 retrained on Upside 3 under tight priors | 38, 41, 44, 51 |
 | `pre3x` | ff3x as a family | Upside 3 trainings before ff3.0: `ff3x_u3`, `ff3x_u3r` and `ff3x_u3p` on the engine before the singularity fix, and `ff3x_u3c`, prepared on the fixed engine and cancelled at its gate (11-30), whose inputs and relaxation visit ff3.0 reused | 41, 44, 49 |
 
+**ff3.1 is the expanded set's force field** (user 12-21: "let's make large dataset trained ff ff3.1, and we might
+publish it with the paper or on next paper"; Phases 45-47, 57). The name was pre31's before 12-19: every `ff_3.1_*`
+and `ff31_*` path on the cluster is pre31's, and the new force field's runs and directories carry `expanded` in their
+names (release directory `parameters/ff_3.1`, free in every tree on 12-21).
+
 What ff3.0 keeps from them is listed under "Trainer" above: the native-basin wall and persistent free chains (pre32),
 the DSE reference fix and the priors (pre33), the side chains held in epoch 0 (pre33's side-chain finding), and the
 methods of Phase 38 (rules fixed before the data, mean TM-score and Ca-RMSD, the validation and test sets, BBA, BBL and
@@ -1217,7 +1222,8 @@ under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatche
 ### Phase 57 - the expanded set: split and inputs, the trainer tested on beagle3 GPUs, its disk use (STARTED 2026-12-19, user)
 User 12-19: "1. split the training and validation dataset for expanded dataset we downloaded on midway. 2. test and
 debug training on beagle3. 3. Make sure the training do not overflow too much disk quote, maybe delete trajectories
-after each round of training?" Continues Phases 45-47; the GPU trainer is Phase 48's.
+after each round of training?" Continues Phases 45-47; the GPU trainer is Phase 48's. The force field this set trains
+is ff3.1 (user 12-21; "Retired trainings" above); 12-21 the user asked for the beagle3 test ("do the beagle3 test").
 
 State found 12-19: the download is complete in `/project/trsosnic/yinhan/trainset_expanded/` (803 M; 1,669 mmCIF,
 2,852 AlphaFold models). `check_structures.py`: one row fails (2XSKA, 93 observed residues against the list's 95);
@@ -1245,28 +1251,48 @@ two epochs, the previous-visit read and the pruning all run within hours; files 
 * The depths: native sites (`rb.init_state`) and NSE rows (`rb.accumulate_nse`) over the crop's residues; a whole
   protein's mask is all residues, so its counts and rows are unchanged.
 * GPU groups hold one kind (one schedule a device process): `gpu_groups` splits the GPUs between whole and crop
-  proteins nearest their cost shares among the splits that fit device memory.
+  proteins, the split whose slowest group is fastest among those that fit device memory.
 * Whole-protein results must not move: configs, native sites, rows and groups bitwise equal before and after.
 
 **Steps.**
-1. [ ] Inputs: `training/sets/expanded/build_inputs.py` writes what the trainer reads (`<code>.fasta`, `.initial.pkl`
+1. [x] Inputs: `training/sets/expanded/build_inputs.py` writes what the trainer reads (`<code>.fasta`, `.initial.pkl`
    in FF2's (3N, 3, 1) layout, `.chi`) from the mmCIF chain (PDB) or the model over `region` (AlphaFold), through
    `PDB_to_initial_structure.read_residues`; refuses a chain break; checks the sequence and length against the row;
-   reports native non-proline cis peptides (Known Errors). Run on midway2 into `trainset_expanded/upside_input/` with
-   per-split lists `train`, `val`, `test`; 2XSKA decided from its file.
-2. [ ] Crop code (design above) in `ConDiv.py`, `rama_basin.py`, `seed.py`, `set_priors.py`; crops written into the
-   expanded set's `pdb_list`. Checks on the Mac: whole-protein invariance (configs, native sites, rows, groups); a
-   crop visit at short length on the CPU engine end to end (frozen atoms bitwise fixed, 13 systems, rows over the
-   crop only).
-3. [ ] A set of any size: `train_chain.sbatch` takes the epoch length from the run's `minibatches` (copied by
-   `build_run.sh`), not `MB_PER_EPOCH=8`; `seed.py` sets ff3.0's depth design.
-4. [ ] Pruning in `ConDiv.py` `main_loop`, after each checkpoint: a step's `checkpoint.pkl` once a newer one exists,
-   except each epoch's last step; a step's `free_final.npy` and engine logs once the next epoch's visit of its
-   minibatch has written its own. `divergence.pkl`, `rmsd.pkl`, `rama_step.npz`, the solver log, parameter files and
-   `averaged/` stay. Checked on a fake run directory on the Mac, then in the test run.
-5. [ ] GPU tree: `upside3-train-gpu-core/training/` set to the repo's (old files `.bak_pre_exp_20261219`); midway3
-   socket; beagle3 nodes and A100 memory read before submitting.
-6. [ ] beagle3 test, 2 nodes x 4 A100s: 3 minibatches mixing small whole proteins and crops; build, relaxation visit,
+   reports native non-proline cis peptides (Known Errors). Ran 12-19 (job 50441059) into
+   `trainset_expanded/upside_input/{train,val,test}/`, one row a protein in `build.tsv`: written train 4,128, val 185,
+   test 186 (7 renumbered for insertion codes); refused 22 (19 sequence differs from the list, all PDB; 2XSKA for its
+   selenocysteine; one CD/DD1 atom-name clash; one backbone gap). Native non-proline cis peptides in 209 training
+   proteins (188 large), 13 val, 6 test: the Known Error, still the user's decision. Read 12-20.
+2. [x] Crop code (12-21): `ConDiv.py` (`Target.crop`, `moving_residues`, `fix_context`, the wall's moving mask,
+   `crop_schedule`, `pack_groups`/`gpu_groups`, the window's analysis, `pdb_list`'s crop column), `rama_basin.py`
+   (`init_state` and `accumulate_nse` take the moving mask), `seed.py`, `set_priors.py`;
+   `sets/expanded/write_pdb_list.py` wrote `sets/expanded/pdb_list` (4,128: 1,714 whole, 2,414 crops of 100 at the
+   pilot's seeded position; its counts equal the list's small/large split); `up.md` 1.4 documents `/input/fix_rigid`.
+   Mac checks against the trainer before crops (cluster md5 `a59cf1f3` / `870a87f2`), scripts in
+   `scratchpad/crop_check/` (session scratch): native sites, NSE and DSE rows, GPU groups at four device sizes and
+   45 configs (10,143 nodes) bitwise equal, args aside; one visit's 22 divergence fields and final frames bitwise
+   equal on shared trajectories (a boolean residue index first moved `mean_rg` by 1 float32 ulp, by memory order, so
+   whole proteins are read unindexed); seeded checkpoints equal but for `Target.crop` and step 3's design. Crop visit
+   (1WV3A 74-173 of 186, 1,000 tu, CPU): 13 systems, 258 frozen atoms moved 0, KE/1.5kT 0.99-1.02 on every system,
+   rows (100, 12), no DSE; its epoch-0 visit continues the relaxation's final frames.
+3. [x] A set of any size: `train_chain.sbatch` counts the run's `minibatches` lines (copied by `build_run.sh`);
+   `seed.py` sets ff3.0's depth design (0.50 / 100, at most 0.01 under 5 sites), as `checks/ff34_20261130/seed_ff34.py`
+   did.
+4. [x] Pruning (`ConDiv.py` `prune`, after each checkpoint): the previous step's `checkpoint.pkl` unless it ended an
+   epoch; the previous visit's `free_final.npy` and `*.up.output`. Fake run directory on the Mac: what stays is as
+   designed; the test run checks it again.
+5. [x] GPU tree: `upside3-train-gpu-core/training/` set to the repo's 12-21 (old as `.bak_pre_crop_20261221`,
+   md5-checked; `remote_jobs.md` 1b); beagle3 nodes and A100 memory read before submitting. Read 12-21: 22 A100 and 22 A40 nodes, 4 GPUs and 32 cores each; the A100s are
+   A100-PCIE-40GB. **A random minibatch of the expanded set needs 9 A100-40GB at the median and 12 at most**
+   (`gpu_groups` under the device-memory model, 72 random minibatches; 22 fit on 8): a crop simulates its whole chain,
+   so a 442-residue crop's ladder alone is about 12 GB. On 16 GPUs all fit, about 67 min a step and 81 h an epoch by
+   findings 1.51's A100 visit time (24 or 32 GPUs: 68 h, the slowest protein's visit sets the step). Partly done 12-21 by Phase 59 step 4 (the four trainer Python files and two `py/` files, old
+   as `.bak_pre_cis_20261221`); repeat after step 2's crop code.
+6. [ ] beagle3 test, 2 nodes x 4 A100s (the user's 12-19 choice kept): 3 minibatches of 57, 71 whole proteins and
+   100 crops in the set's proportions, the first seeded draw (draw 32 of seed 20261221) whose minibatches all fit 8
+   A100-40GB (chains 52-489; predicted steps 2.0-2.4 h, about 20 h with the relaxation). Submitted 12-21 as one job
+   (`remote_jobs.md` row exp-gputest: relaxation, `set_priors.py`, the chain's link to 6 steps, a health read of every
+   visit before pruning); build, relaxation visit,
    `set_priors.py`, 6 steps. Health per step: finite, KE/1.5kT near 1, no peptide C-N past 2.5 A, frozen atoms fixed,
    no ladder over 1,000 E_up; step wall and disk after each step against the projection.
 7. [ ] Report: the cost of an epoch of the whole set on beagle3, and the open decisions (3:1 AF draw, Phase 45 item 6;
@@ -1299,9 +1325,65 @@ historical paths and tags; the cleanup covers the repo and the records. Cluster 
   readers repointed, then purge job 50443843 (82 GB; remote_jobs.md "Retired trainings" lists what stays: the files the
   ff3.0 paper cites and the GPU sandboxes' link targets). The records keep their history sections.
 
+### Phase 59 - native non-proline cis peptides held cis (DONE 2026-12-21, user; step 6, the ff3.0 check, pending)
+User 12-20: "fix the non-proline cis peptide first, maybe by expand the ff to include it" (findings 3.18; before Phase
+57's beagle3 test). The user's choices: the residues beside such a bond read their ordinary Ramachandran maps ("Ordinary
+maps": ff2.1's NDRD library has no cis non-proline map); the marks go into the expanded set and every new preparation,
+not upside456 or the membrane sets ("Expanded set + new preps"), so ff3.0's and the membrane model's inputs stay as they
+were trained on.
+
+Measured 12-20 (`/project/trsosnic/yinhan/checks/cis_20261220/`): non-proline |omega| < 30 deg in 130 of 312,044 PDB
+peptides (0.042%) and 125 of 521,168 AlphaFold ones (0.024%), the reported 0.03-0.05%; 13 more at 30-90 deg; the rest
+of |omega| < 150 is trans's tail (120-150). upside456 has 28 at |omega| < 90 in 25 proteins (not changed). The
+residues beside a cis bond sit in allowed basins, 77-80% beta/PPII against 42% overall.
+
+**Design.** Upside's cis-proline path, generalised: a `*` in the FASTA before any residue marks the peptide bond before
+it cis, by the rule that already makes a proline `CPR` (|omega| < 90 deg of the residue before). `CPR` stays the
+cis-proline residue type, with its own maps; the cis state is a separate per-residue flag. `Spring_omega` holds a cis
+bond at 0 with the same k (30) as trans and `CPR`; the device engine already takes per-bond targets, so no engine change.
+`/input/sequence` is unchanged.
+
+**Steps.**
+1-2. [x] Code (12-21, unstaged): `upside_config.read_fasta` returns the sequence and the cis flags (`*` before any
+   residue), and both omega writers take their targets from the flags; its five callers in `training/` take the
+   sequence. `PDB_to_initial_structure.py`: `Residue.cis`, the FASTA written by `fasta_code` (the unused `aa_num` and
+   the `*P` entry of `three_letter_aa` removed; `one_letter_aa['CPR']` is `P`). `build_inputs.py` writes and counts
+   from the flags.
+3. [x] Checks on the Mac (`scratchpad/cis_20261220/`; the Mac engine rebuilt from the unchanged source first, since
+   its 10-27 build lacked current symbols and `obj/`'s CMake cache pointed at Homebrew's Eigen 5 (reconfigured to
+   `eigen@3`), the old binaries kept as `obj/*.bak_oct27_20261221`): the 28 fixtures' FASTA
+   files equal (1dfn's `*P` included), configs differ only in recorded paths, `regress.py compare` 0 of 4,055 arrays.
+   `node_fd` on two marked configs 0 bad, `Spring_omega` included. Reproducer AF-Q94758-F1 (P48-T49) and 4HHXA
+   (V39-G40), 4 seeds each, T 0.8, 10 tu: unmarked, past 90 deg at 0.16 tu in 8 of 8; marked, cis in 8 of 8 (largest
+   |omega| 24-36 deg), KE/1.5kT 0.96-1.01 over 5-10 tu (findings 3.18).
+4. [x] Cluster (12-21): `upside3-train-gpu-core`'s two `py/` files and its `training/{ConDiv,rama_basin,seed,
+   set_priors}.py` set to the repo's (the old trainer files cannot read the new `read_fasta`; this is also Phase 57
+   step 5's trainer sync, to be repeated after the crop code), old as `.bak_pre_cis_20261221`. Trainer configs of
+   1a62, 1aba and 1cqy (upside456; 1aba and 1cqy with `*P`) and two expanded proteins bitwise equal before and after but
+   for recorded paths and three options the repo removed; a marked FASTA moves only `Spring_omega/equil_dist` at its
+   bond. `trainset_expanded/build_inputs.py` set to the repo's. The rebuild (job 50450854, 3:05 on 14 broadwl cores)
+   wrote `upside_input/`, the 12-19 build kept as `upside_input.bak_pre_cis_20261221`; `compare_build.py`: `build.tsv`
+   equal, every `.initial.pkl` and `.chi` of the 4,499 proteins byte-equal, every FASTA equal once its new marks are
+   removed, and the marks exactly the 268 expected non-proline bonds, in 228 proteins.
+5. [x] Records: `up.md` (`Spring_omega`, the FASTA mark), findings 3.18, `training/README.md` and the expanded README,
+   Known Errors, `remote_jobs.md`.
+6. [ ] ff3.0 unaffected (user 12-21: "make sure the added code does not affect the released ff"). No file under
+   `parameters/` changed. FASTA level, PASS: the 879 FASTA files of ff3.0's inputs, selection and validation sets on
+   both filesystems (619 distinct) read identically by the new reader, cis flags only at CPR, so a config built from
+   any of them is unchanged (`checks/cis_20261220/ff30_fasta_check.txt`). A fresh preparation from structure would mark
+   31 proteins: 25 of upside456 and 6 mdCATH validation domains (1dglA00, 1nf8A00, 2c3gA00, 3a57A00, 3waqA00,
+   4cu9A00); Peng's benchmark, tcal and l2 none. Config level: ff3.0's 456 trainer configs from ff3.0's tree against
+   the new code; the first run's compare treated NaN as unequal (every glycine's `ref_pos` CB), rerun pending (row
+   cis-cfg456).
+
 ## Known Errors / Blockers
 
-* **Native non-proline cis peptides blow visits up at their start** (findings 3.18; 12-18): `Spring_omega` flips them trans, the flip can straighten a backbone angle, and the omega and phi springs are singular there (5,115 E_up/A measured). 5 of 45 membrane training proteins and 9 of 54 validation proteins carry them; the training contrast skips the first 200 tu, where the one measured blow-up lived. What changes (inputs, engine, nothing) is the user's decision; nothing changed yet.
+* **Native non-proline cis peptides in the inputs that were not re-marked** (findings 3.18; Phase 59): a FASTA `*`
+  now holds such a bond cis, and the expanded set and every new preparation carry the marks. upside456 (28 bonds in 25
+  proteins) and the membrane sets (5 of 45 training, 9 of 54 validation proteins) keep their old FASTA files by the
+  user's choice (12-21), so `Spring_omega` still flips those bonds trans at a visit's start, where the one measured
+  blow-up lived; the training contrast skips the first 200 tu. The engine's singular forces at a straight bond angle
+  are not changed.
 * **The GPU trainer is cleared for production** (Phase 48 items 11, 14): CPU and GPU agree on the tear-fixed engine,
   and beagle3 consumes no SUs (D6, 12-17). ff3.0 was trained on the CPU; training on the GPU after it is the user's
   decision.

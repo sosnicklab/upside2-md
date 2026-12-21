@@ -368,7 +368,8 @@ def residue_reads(state, seq):
 
 def init_state(library, natives, mode=MODE):
     """Offsets zero (NDRD) on every coil map the engine reads; natives, the training proteins'
-    (sequence, N CA C positions), give each (map, basin)'s native sites, which set the trainable
+    (sequence, N CA C positions, the residues their visits move: all but a crop's frozen context),
+    give each (map, basin)'s native sites over the moving residues, which set the trainable
     deviations in modes 'data' and 'pooled' and the prior widths in mode 'graded', and each
     (central residue, basin)'s, which set the trainable shared offsets in mode 'pooled'."""
     with tb.open_file(library) as t:
@@ -388,10 +389,10 @@ def init_state(library, natives, mode=MODE):
                  sigma_full=None, support_full=None, round=0, history=[])
     native = np.zeros((len(keys), N_OFF))
     native_central = np.zeros((n_central, N_OFF))
-    for seq, pos in natives:
+    for seq, pos, moving in natives:
         m = residue_reads(state, seq)
         phi, psi = native_dihedrals(pos)
-        ok = np.isfinite(phi) & np.isfinite(psi)
+        ok = np.isfinite(phi) & np.isfinite(psi) & moving
         w = basin_weights(phi[ok], psi[ok])[:, :N_OFF]
         for slot in range(2):
             mm = m[ok, slot]
@@ -454,8 +455,8 @@ def empty_accumulator(state):
                 dse=np.zeros(0, dtype=bool))
 
 
-def _rows(state, seq, gap, cov, wg, wh, dse):
-    m = residue_reads(state, seq)
+def _rows(state, seq, moving, gap, cov, wg, wh, dse):
+    m = residue_reads(state, seq)[moving]
     gap, cov = np.asarray(gap, dtype=float), np.asarray(cov, dtype=float)
     if gap.shape != (len(m), N_FEAT) or cov.shape != (len(m), N_FEAT, N_FEAT):
         raise ValueError('features %s, %s for %i residues' % (gap.shape, cov.shape, len(m)))
@@ -466,9 +467,10 @@ def _rows(state, seq, gap, cov, wg, wh, dse):
                 dse=np.full(len(m), dse))
 
 
-def accumulate_nse(acc, state, seq, gap, cov):
-    """Add one protein's NSE rows (nse_rows): weight 1 on the gradient and on the curvature."""
-    add = _rows(state, seq, gap, cov, 1., 1., False)
+def accumulate_nse(acc, state, seq, moving, gap, cov):
+    """Add one protein's NSE rows (nse_rows), one a moving residue (all but a crop's frozen context): weight 1 on the
+    gradient and on the curvature."""
+    add = _rows(state, seq, moving, gap, cov, 1., 1., False)
     add['n'] = float((add['m'] >= 0).sum())
     merge(acc, add)
 
@@ -476,7 +478,7 @@ def accumulate_nse(acc, state, seq, gap, cov):
 def accumulate_dse(acc, state, seq, gap, cov, weight):
     """Add one protein's DSE rows (dse_rows plus reference_response): weight lambda on the gradient and
     none on the curvature (see the top)."""
-    add = _rows(state, seq, gap, cov, weight, 0., True)
+    add = _rows(state, seq, np.ones(len(seq), dtype=bool), gap, cov, weight, 0., True)
     add['n'] = 0.
     merge(acc, add)
 

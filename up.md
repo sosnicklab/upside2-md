@@ -114,7 +114,7 @@ pos
 | `Dihedral_omega` | `id (n,4)` int64 | Omega dihedral atom quads |
 | `Spring_bond` | `id (M,)`, `equil_dist (M,)`, `spring_const (M,)` | `@pbc=0`, `@dim1=0` |
 | `Spring_angle` | `id (M,)`, `equil_dist (M,)` (cosine), `spring_const (M,)` | Angles stored as cosines |
-| `Spring_omega` | `id (M,)`, `equil_dist (M,)` (pi, or 0 before a cis-proline), `spring_const (M,)` | `@pbc=1`, `@box_len=2pi` |
+| `Spring_omega` | `id (M,)`, `equil_dist (M,)` (pi, or 0 for a bond the FASTA marks cis), `spring_const (M,)` | `@pbc=1`, `@box_len=2pi` |
 | `Const3D[_name]` | `id (M,)`, `value (M,3)` | Fixed points (walls, springs, nail and group-nail anchors, the curvature centre), written from the config; `id` sizes the node |
 | `cb_membrane_potential` | `cb_index (n,)`, `res_type (n,)`, `weights (20,)`, `bl_nodes (n_bl-1,)`, `coeff (20,n_bl,n_node)`; `@z_start`, `@z_scale`, `@bl_range_sharpness`, `@left_right_node`, `@left_right_sharpness`, `@use_curvature`, `@curvature_sign` | Arguments `placement_fixed_point_only_CB`, `environment_coverage_sc`, `Const3D_curvature_center`. One row per residue not in `--membrane-exclude-residues`; the energy of its CB at its depth, blended between burial bins by the environment coverage and between the two leaflets at the bilayer centre. With `@use_curvature` the depth is measured from the sphere around the curvature centre, of radius its \|z\| |
 | `hb_membrane_potential` | `hb_index (n,)`, `hb_type (n,)` (0 donor, 1 acceptor), `coeff (2,2,n_node)`; attributes as `cb_membrane_potential` without the burial ones, and `@half_thickness` | Arguments `protein_hbond`, `Const3D_curvature_center`. `@half_thickness` bounds the radius `--curvature-changer-interval` samples (the changer reads it from this node). One row per backbone H and O of `infer_H_O` outside the excluded residues, its energy blended between unpaired and paired by its H-bond |
@@ -188,10 +188,11 @@ The ITPs are read with `FLEXIBLE` defined: Upside holds no constraint, so a topo
 | `martini_sc_table_1body` | SC-bilayer 1-body offset, one value per rotamer row; `row_residue_table_index` -1 marks ALA and GLY, which have no MARTINI side chain and no environment term |
 | `restraint_position` | Stages 6.2-6.6 only: harmonic PO4 height restraint of CHARMM-GUI's ramp (`BILAYER_LIPIDHEAD_FC` 200, 100, 50, 20, 10 kJ/mol/nm^2, z only), reference the assembled membrane in the stage file's frame |
 
-### 1.4 `/input` groups (MARTINI and hybrid only)
+### 1.4 `/input` groups (MARTINI and hybrid, and the trainer's crops)
 
 | Group | Key attrs/datasets | Notes |
 |---|---|---|
+| `fix_rigid` | `atom_indices (n_fixed,)` int32 | Atoms held at their input positions in MD (`martini_fix_rigid.cpp`): momenta zeroed, drift and thermostat skipped, not counted in the kinetic energy; their forces are still computed. The engine refuses re-centering and Monte Carlo moves with any fixed atom (`main.cpp:1067, 1097`). `training/ConDiv.py` `fix_context` writes a crop's frozen context, the N, CA and C of every residue outside the crop's window |
 | `barostat` | `@target_p_xy=0`, `@target_p_z=0`, `@interval=10`, `@mc_dmax_xy=0.01`, `@mc_dmax_z=0` (frozen z) | Monte-Carlo semi-isotropic barostat; XY only for membrane. Each trial scales molecule centres (`/input/molecule_ids`, taken whole across the boundary) and accepts on exp(-beta[dU + P dV]) (V'/V)^(N+1). A molecule with a fixed atom is not scaled (the derived BB/O slots do not count); a z-fixed atom blocks only the z move |
 | `brownian` | `atom_index (N_dyn,)`, `friction (N_dyn,)`, `protein_contact_atom_index`, `protein_lipid_contact_count`; `@numerical_time_step=0.009`, `@reference_temperature_up=0.8647`, `@lipid_names`, `@lipid_target_diffusion_um2_s`, `@ion_target_diffusion_um2_s`, `@protein_time_ps_per_step=40`, `@martini_time_factor=4`, `@dynamics_phase` (`equilibration` or `production`), `@inner_steps=4`; production adds `@lipid_bead_diffusion_up`, `@lipid_bead_friction_up`, `@ion_bead_friction_up`, `@interface_friction_cutoff_A=12` | g-JF Langevin atom list. Lists **every dynamic particle**. In production each lipid bead has its own molecule's bare-particle friction `kT_ref / D_bead,up`, where `D_bead,up` maps the lipid's measured lateral diffusion (`LIPID_LATERAL_DIFFUSION_UM2_S` in `py/martini_prepare_system_lib.py`, one cited entry per lipid; an untabulated lipid is refused) onto the factor-four, 10 ps-per-step clock; ions take the DOPC entry's clock as an interim rule. A protein N/CA/C carrier has the sum of the frictions of the lipid beads within 12 A (so a carrier with no lipid within 12 A has friction 0 and reduces to velocity Verlet, thermostatted by the OU bath instead), recounted at each stage handoff from `/input/residue_names`. O and sidechain slots are absent because the `placement_*` nodes derive them. The engine scales each friction by `T/T_ref` at runtime so the target diffusion holds at the temperature actually run. In the preparation stages (`equilibration`) every bead has the dry-MARTINI Langevin friction `mass / 4 ps` and the rigid protein's carriers 0. `@inner_steps` splits each outer step into N substeps of `dt/N`; the **outer** dt is the one the friction and the ps-per-step clock are calibrated against and must stay 0.009, which the engine enforces by throwing on mismatch. |
 | `hybrid_bb_map` | `atom_indices (n_res,4)` (N, CA, C, O), `atom_mask (n_res,4)`, `weights (n_res,4)`, `bb_atom_index (n_res,)`; metadata the engine does not read: `bb_residue_index`, `bb_type`, `bb_chain_id`, `bb_resseq`, `bb_secondary_structure`, `reference_atom_names` | One row per protein residue. `martini_hybrid_position` places the BB bead at `bb_atom_index` as the weighted centre of N/CA/C and the `infer_H_O` carbonyl O (weights 14/12/12/16 over 54); a residue with no acceptor (a chain's last) uses N/CA/C with the weights renormalised |
@@ -692,8 +693,11 @@ the `placement_*` nodes derive them.
 equilibrium angle, not degrees. A tetrahedral angle (109.5 deg) is stored as
 cos(109.5 deg) = -0.3338.
 
-**Omega equilibrium**: `Spring_omega` stores the equilibrium at pi (trans),
-with `@pbc=1` and `@box_len=2*pi` so the periodic spring wraps correctly.
+**Omega equilibrium**: `Spring_omega` stores the equilibrium at pi (trans), or at 0 for a peptide bond the FASTA marks
+cis with a `*` before the residue after it, any residue type (`*P` is a cis-proline, which `/input/sequence` records as
+`CPR` for its own Ramachandran maps; a non-proline residue keeps its type and its maps). `PDB_to_initial_structure.py`
+writes the mark where the omega of the residue before is under 90 deg. `@pbc=1` and `@box_len=2*pi` so the periodic
+spring wraps correctly.
 
 **GLY Ramachandran**: glycine handedness belongs in the library file, never in
 `write_rama_map_pot`. There is no symmetrization step in that function and none should be added.
