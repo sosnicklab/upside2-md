@@ -17,8 +17,8 @@ The repo holds code and protein lists only. Structures, prepared inputs, run dir
 |---|---|
 | `ConDiv.py` | the trainer: `initialize`, `relax` (the relaxation visit), `restart` (training steps), and the worker every step runs, per protein on the CPU or per group of proteins on a GPU |
 | `rama_basin.py` | the Ramachandran basin depths: their parameters, exact derivative, priors and the once-per-epoch update |
-| `build_run.sh` | builds a run directory from a start force field, prepared inputs and a training set, runs `initialize`, then `seed.py` |
-| `seed.py` | sets the depths to mode 'graded', centres every prior on the start, and deals the minibatches from the set's file |
+| `build_run.sh` | builds a run directory from a start force field, prepared inputs and a training set, runs `initialize` on the set's `pdb_list` and `minibatches`, then `seed.py` |
+| `seed.py` | sets the depths to mode 'graded' with ff3.0's widths and centres every prior on the start |
 | `set_priors.py` | sets the prior widths from the relaxation visit |
 | `relax.sbatch` | the relaxation visit, one Slurm job |
 | `train_chain.sbatch` | self-chaining training links, each queueing its successor |
@@ -43,9 +43,10 @@ Two force fields are to be published, one from each set, trained by the same cod
 - **`expanded`**: PDB chains selected by the same rules on today's PDB, plus AlphaFold structures filtered by pLDDT,
   PAE and TMbed's membrane prediction, split by CATH topology into training, validation and test (`protein_list.tsv`:
   4,146 training proteins, 2,852 of them AlphaFold, and 188 val and 187 test chains, all experimental; its README has
-  the rules, counts and rebuild). Its force field is to be ff3.1. Its `pdb_list` (`write_pdb_list.py`) has the 4,128
-  training proteins whose inputs were built: 1,714 of up to 150 residues train whole, 2,414 of 151-500 as crops (below).
-  Its minibatches are not yet dealt.
+  the rules, counts and rebuild). Its force field is to be ff3.1. Its `pdb_list` (`write_pdb_list.py`) has the 3,287
+  training proteins whose inputs were built and that pass the coordinate checks (`coordinate_checks.py`: Rg, exposed
+  hydrophobic surface, fold leakage; 841 left out): 1,183 of up to 150 residues train whole, 2,104 of 151-500 as crops
+  (below). `minibatches` deals them into 25 of 131 or 132.
 
 **Crops** (`upside3.md` 8.3.5 L5; `ConDiv.py` CROPS). A `pdb_list` line may give a crop after the code, `start-end`
 (1-based, inclusive, in the prepared input's residues; `-` or nothing for a whole protein). That window of 100 residues
@@ -84,7 +85,7 @@ sbatch $(cat RUN_DIR/slurm.args) RUN_DIR/train_chain.sbatch RUN_DIR 80  # 10 epo
 
 **On GPUs** (plan.md Phase 48), build with `gpu`, from a tree whose engine is a CUDA build (`-DUPSIDE_CUDA=ON`), and
 give the tasks in `slurm.args`, one a GPU, e.g. `--partition=gpu --qos=gpu --ntasks=16 --gpus-per-task=1
---cpus-per-task=8 --mem-per-cpu=4000M --constraint=v100`. The minibatch stays 57: the driver packs each step's proteins
+--cpus-per-task=8 --mem-per-cpu=4000M --constraint=v100`. The minibatch is the deal's: the driver packs each step's proteins
 into one group a GPU (`gpu_groups`, by cost under a device-memory model; the groups are in `<step>/gpu_groups.txt`).
 A group's worker runs every protein's 13 restrained and free replicas in one `upside --gpu` process, ladders side by
 side, and their SARW replicas in one CPU process beside it; the analysis is the CPU's. The engine is only the visits'
@@ -105,17 +106,19 @@ about 36 min on 32 A100s, near a CPU step, against 97 min on one job's 4 (findin
 one GPU type, because the groups are packed for the batch node's GPUs, and they start together, so a link waits for that
 many free nodes.
 
-**Each epoch's force field** is `run_output/epoch_EE_minibatch_07/averaged/`. It holds the five files and `rama.dat`,
+**Each epoch's force field** is in its last step, `run_output/epoch_EE_minibatch_07/averaged/` for upside456's 8
+minibatches. It holds the five files and `rama.dat`,
 the mean of the parameters after each of the epoch's steps, with the epoch's depth round applied.
 
 ## Traps
 
-- **On the CPU `--ntasks` must equal the minibatch size (57) and `--cpus-per-task` the 14 systems.**
+- **On the CPU `--ntasks` must equal the minibatch size (upside456's 57) and `--cpus-per-task` the 14 systems.**
   `train_chain.sbatch` counts the run's `minibatches` lines as the steps of an epoch. A link runs until 1.5 times its
   longest step no longer fits before the job's end, so steps of any length fit the wall.
 - **A GPU group holds whole proteins or crops, not both**, and its device memory grows as its systems times its
-  longest chain squared, a crop's whole chain included. On A100-40GB a random minibatch of the expanded set needs 9
-  GPUs at the median and 12 at most (plan.md Phase 57); `gpu_groups` stops the step when the minibatch fits no split.
+  longest chain squared, a crop's whole chain included. On A100-40GB a random minibatch of 57 of the expanded set
+  needs 9 GPUs at the median and 12 at most, one of 129 needs 20 and 23 (plan.md Phase 57); `gpu_groups` stops the
+  step when the minibatch fits no split.
 - **What a step leaves is pruned** once it has written its checkpoint (`ConDiv.py` `prune`): the previous step's
   `checkpoint.pkl` unless it ended an epoch, and the previous visit's `free_final.npy` and engine logs.
 - **`RUN_DIR/engine` is `cpu` or `gpu`**, read by both job scripts (`CONDIV_ENGINE`). A GPU worker that finds no
@@ -125,8 +128,9 @@ the mean of the parameters after each of the epoch's steps, with the epoch's dep
 - **A run is continued only by its own code.** Every command runs `run_output/ConDiv.py`, the copy `initialize` wrote.
   The side-chain latent's layout is imported from the tree's `py/rotamer_parameter_estimation.py`. It has 31,334
   coordinates since 2026-10-22, so a checkpoint written before then (31,420) does not load in a newer tree.
-- **`initialize`'s own deal is unseeded.** `seed.py` replaces it with the set's `minibatches` and recounts the
-  depths' native sites in that order, so two builds from the same inputs give the same checkpoint.
+- **The deal must match `pdb_list`.** `initialize` refuses a `minibatches` file whose line sizes differ by more than
+  one or that does not hold exactly `pdb_list`'s proteins without a chain break, so a protein dropped from one is
+  dropped from the other. Two builds from the same inputs and deal give the same checkpoint.
 - **A worker that `srun` never starts is relaunched, up to twice; one that ran and failed fails the step**, and the
   chain's successor repeats the step from the last checkpoint. The reason a worker failed is in
   `run_output/<step>/<code>.output_worker`, not in the Slurm log. Three links in a row starting at the same step stop

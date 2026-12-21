@@ -5,15 +5,17 @@ The method is ff2.1's (Peng et al., JCTC 2022, SI "Parameterization by Contrasti
 O. Kleinmann's Python 3 port of Peng's trainer (github nnamnielk/condiv4upside2). Every departure from the SI or the
 port is listed below with its reason; the measurements behind them are in the repo's findings.md and plan.md.
 
-    ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <output_dir>
+    ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <minibatches> <output_dir>
     ConDiv.py relax <initial_checkpoint.pkl>
     ConDiv.py restart <checkpoint.pkl> <n_steps>
 
 <pdb_list> has a header line `prot`, then a protein a line: its code and, optionally, its crop, `-` for a protein
 trained whole and `start-end` (1-based, inclusive, in the prepared input's residues) for a crop (CROPS below); a line
-with the code alone is a whole protein. `initialize` copies this file and rama_basin.py into the output directory, and every later command, the workers
-included, runs that copy, so a run is never continued by later code. training/README.md gives the order of a run:
-build, seed, relaxation visit, prior widths, training.
+with the code alone is a whole protein. <minibatches> is the run's deal, a minibatch a line of space-separated codes,
+the lines' sizes within one of each other, together exactly pdb_list's proteins without a chain break. `initialize` copies ConDiv.py
+and rama_basin.py into the output directory, and every later command, the workers included, runs that copy, so a run
+is never continued by later code. training/README.md gives the order of a run: build, seed, relaxation visit, prior
+widths, training.
 
 THE TRAINED PARAMETERS are ff2.1's set: the side-chain pair, coverage and hydrophobe tables (rot); the side-chain
 environment term's scales, centres, sharpnesses and weights (enve envc envs envw); the backbone burial scale (bbenve);
@@ -72,10 +74,11 @@ rest is consistent when the model is right, and a frozen native context is an ex
     protein: frozen residues away from the window contribute alike to both ensembles.
 
 THE SCHEDULE.
-  - 57 proteins a step, 8 steps an epoch (the 456 proteins), 10 epochs, where the SI ran 24, 19 and 4: at 24 a step's
-    summed contrast is 1-16% signal against its measured noise (findings 1.40). The minibatches are dealt at
-    initialisation (a run's seed may deal them from a file) and walked in order, so a protein's previous visit is
-    one epoch earlier at the same minibatch.
+  - The deal's minibatches a step, walked in order, so a protein's previous visit is one epoch earlier at the same
+    minibatch; 10 epochs. upside456's deal is 8 minibatches of 57 where the SI ran 19 of 24: at 24 a step's summed
+    contrast is 1-16% signal against its measured noise (findings 1.40). A step's contrast is summed over its
+    minibatch and the priors and the depth round are counted once an epoch, so the minibatch size sets the steps an
+    epoch and each step's noise, not the balance of data and priors.
   - A relaxation visit (`relax`) before the first step: every protein's 14 systems run once with the start's
     parameters and nothing is updated, so epoch 0's free chains continue from relaxed frames and its SARW sits at a
     Tm estimate, as at every later visit.
@@ -170,7 +173,6 @@ basin_min_separation = 4                                 # the panel's native co
 basin_contact_cutoff = 8.                                # under 8 A in the native,
 basin_formed_ratio = 1.2                                 # formed while under 1.2 d0 (ff3_selection/panel.py)
 rmsd_k          = 10                                     # residues trimmed from each end for RMSD
-minibatch_size  = 57                                     # 456 proteins in 8 batches (SI: 19 of 24)
 sim_time        = 8000.                                  # SI: 8000 Upside time per step
 frame_interval  = 10.                                    # the port's: 100 frames per 1000
 equil_fraction  = 0.5                                    # SI: second half of each trajectory
@@ -1157,7 +1159,7 @@ def main_relax(state_bytes):
     print('RELAXED %i minibatches' % len(state['minibatches']))
 
 
-def main_initialize(init_dir, protein_dir, protein_list, base_dir):
+def main_initialize(init_dir, protein_dir, protein_list, deal_file, base_dir):
     # absolute, so a checkpoint's file paths resolve from any working directory
     init_dir, protein_dir, base_dir = (os.path.abspath(x) for x in (init_dir, protein_dir, base_dir))
     os.makedirs(base_dir, exist_ok=True)
@@ -1186,14 +1188,18 @@ def main_initialize(init_dir, protein_dir, protein_list, base_dir):
     print('Excluded %i proteins due to chain breaks; %i of the rest trained as crops'
           % (len(excluded), sum(t.crop is not None for t in training_set.values())))
 
-    tl = sorted(training_set.items(), key=lambda x: (x[1].n_res, x[0]))
-    np.random.shuffle(tl)
-    tl = tl[:len(tl) - len(tl) % minibatch_size]
-    n_mb = len(tl) // minibatch_size
-    state['minibatches'] = [tl[i::n_mb] for i in range(n_mb)]
-    state['n_prot'] = n_mb * minibatch_size
-    print('Constructed %i minibatches of size %i (%i proteins)'
-          % (n_mb, minibatch_size, state['n_prot']))
+    deal = [x.split() for x in open(deal_file) if x.strip()]
+    if sorted(nm for mb in deal for nm in mb) != sorted(training_set):
+        raise ValueError('%s does not deal exactly the %i proteins of %s without a chain break'
+                         % (deal_file, len(training_set), protein_list))
+    size = sorted(set(map(len, deal)))
+    if size[-1] - size[0] > 1:
+        raise ValueError('%s: minibatches of %s proteins, sizes not within one' % (deal_file, size))
+    n_mb = len(deal)
+    state['minibatches'] = [[(nm, training_set[nm]) for nm in mb] for mb in deal]
+    state['n_prot'] = len(training_set)
+    print('Dealt %i minibatches of %s (%i proteins) from %s'
+          % (n_mb, ' or '.join(map(str, size)), state['n_prot'], deal_file))
 
     state['param'], state['init_param_files'] = get_init_param(
         init_dir, os.path.join(protein_dir, 'rama.dat'))
@@ -1240,13 +1246,13 @@ if __name__ == '__main__':
     elif len(sys.argv) == 4 and sys.argv[1] == 'restart':
         print('Running as PID %i on host %s' % (os.getpid(), socket.gethostname()))
         main_loop(open(sys.argv[2], 'rb').read(), int(sys.argv[3]))
-    elif len(sys.argv) == 6 and sys.argv[1] == 'initialize':
+    elif len(sys.argv) == 7 and sys.argv[1] == 'initialize':
         state = main_initialize(*sys.argv[2:])
         with open(os.path.join(state['base_dir'], 'initial_checkpoint.pkl'), 'wb') as f:
             cp.dump(state, f, -1)
     else:
         print('Usage:')
-        print('  ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <output_dir>')
+        print('  ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <minibatches> <output_dir>')
         print('  ConDiv.py relax <initial_checkpoint.pkl>')
         print('  ConDiv.py restart <checkpoint.pkl> <n_steps>')
         raise SystemExit(1)

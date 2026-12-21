@@ -526,3 +526,36 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
     native sites, rows, groups, a visit's analysis, the seeded checkpoint but for the intended keys); a crop visit's
     frozen atoms moved 0, KE/1.5kT 0.99-1.02. Found: a random expanded minibatch needs 9-12 A100-40GB (device memory);
     the test keeps 8 with a draw that fits.
+  - Config level then passed (job 50451341): 456 of 456 equal outside `/input/args`. Phase 59 closed.
+* User 12-21: "1. allocate the GPU for me 2. start from ff3 3. Jumper said the more proteins we use in each step the
+  better 4. Do them before the full run 5. We picked the ff3 checkpoint by TM score and RMSD". Decisions recorded in
+  plan.md Phase 57.
+  - Test 65635188 held before it started, rebuilt from ff3.0 (seeded `a602b0c4`, round 0 ff3.0's map), released.
+    The Mac's host-backend GPU path passed for a crop group and a whole group.
+  - The deal read by `initialize` (`ConDiv.py`, `seed.py`, `build_run.sh`, README): no `minibatch_size` constant,
+    no unseeded deal, no re-deal. Cluster check: upside456 and the test set seeded identically by old and new code;
+    a short and an uneven deal refused. GPU tree synced (`.bak_pre_deal_20261221`).
+  - GPUs: 32 A100-40GB and B 129 under the memory and visit-time models (39 h an epoch), to be recalibrated by the test.
+  - Data checks: rules fixed in plan.md step 8 before running; `training/sets/expanded/coordinate_checks.py` (Rg by
+    RANSAC, exposed hydrophobic fraction, Foldseek TM-align leakage), run on the Mac over the 4,499 written proteins
+    (findings 1.54). Hydrophobic: 48 training proteins, plausible. Rg and fold rules fail their controls (19% of
+    Jumper's 456; 93% of CATH-checked proteins); control-calibrated versions drop 673 and 204; with hydrophobic, 841
+    of 4,128. Not applied, the user's decision. Deal sizes within one (no protein left out); GPU tree resynced.
+  - Checkpoint tests: ff3.0's four, test 1 read against ff3.0's panel (plan.md step 10).
+
+* User 12-21: "Go with your recommendation, start training, debug and monitor. Make sure it is on beagle3, and we have
+  enough space on hard drive."
+  - `coordinate_checks.py` rewritten with the calibrated rules (Rg against the 456's line, fold against the CATH-checked
+    control's 99th percentile); rerun reproduces 841 dropped. `write_pdb_list.py` wrote `pdb_list` (3,287) and
+    `minibatches` (25 of 131-132); table kept as `sets/expanded/coordinate_checks.tsv`. GPU tree synced.
+  - Test 65635188 cancelled unstarted (it would have held 2 of the 8 beagle3 nodes for 20 h).
+  - Run `upside3-train-gpu-core/training/expanded_ff31` built from ff3.0 and submitted as 65637053 (8 x 4 A100,
+    `start_chain.sbatch`: relaxation, `set_priors.py`, chain to 250 steps); a first build named `ff31` was cancelled
+    unstarted and rebuilt, since `ff31_*` names the retired pre31. Start estimate 07:55 12-21. Disk: 605 G and 563k
+    inodes free, projected 25-30 G and 100-160k files. Hourly watch: session cron 8e3d3810.
+
+* User 12-21: "double check the trainer used is the version we decided for ff3 (rama map for DSE, constrained rama,
+  etc)". Checked against ff3.0's run (`training/ff34`): ConDiv.py and rama_basin.py differ only by crops, the deal
+  file, cis-aware FASTA reading, GPU group splits and pruning; protocol constants equal; seeded checkpoints equal in
+  every setting (graded depths 0.50 / 100, cap 0.01 under 5 sites, Adam rates, lambda 0.3, side chains held in epoch
+  0, priors centred on the start, ff3.0's files byte-equal); engine source equal. Recorded in plan.md Phase 57 step 9.

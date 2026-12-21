@@ -1239,6 +1239,28 @@ User 11-30: "run the test you proposed". `/project/trsosnic/yinhan/checks/rama_c
   A cap of 0.01 below 5 native sites holds every such cell at 0.000. **The ff3.0 training runs 0.50 / 100 with the cap (user,
   11-30).**
 
+### 1.54 The expanded set's coordinate checks: two of the three rules fail their controls (2026-12-21; plan.md Phase 57 step 8)
+
+Run by `training/sets/expanded/coordinate_checks.py` over the 4,499 written proteins, rules fixed before running;
+outputs and the fold control in `/project/trsosnic/yinhan/checks/coordinate_checks_20261221/`.
+- **Rg: scikit-learn's default RANSAC threshold is not Jumper's.** The S1 Text (p. 3) names RANSAC on log N against log
+  Rg and gives no threshold. With scikit-learn's default (the MAD of log Rg, 0.140) the pooled fit has slope 0.31 and
+  727 outliers, 396 of them below the line: one line over 50-500 residues sits above compact small proteins. On
+  Jumper's own 456, which passed his filter, the same default rule flags 87 (19%). The 456 follow Rg = 2.11 N^0.391
+  (OLS, residual sd 0.044, the least compact 12% above the line), the compact scaling. Against that line 673 training
+  proteins are less compact than any of the 456: 386 of 1,227 small AlphaFold models (31%), 68 small PDB, 138 large
+  AlphaFold, 81 large PDB; the new small proteins sit 3% above Jumper's line on the median.
+- **Exposed hydrophobic fraction: plausible as registered.** Median 0.198, cut 0.373, 48 training proteins (39 small
+  AlphaFold), none in val or test; the top ones are lone helices and helical hairpins with nearly every residue exposed
+  (AF-Q8BMK5, 57 residues, Rg 24.6 A against 11.4), likely coiled-coil partners, and two synthetic constructs.
+- **Fold leakage: TM 0.5 by either chain, best of 371, detects architecture.** Training proteins whose CATH topologies
+  were checked (2,287, none shared with val or test by construction) reach it in 93.0%, the unchecked in 91.3%. The
+  unchecked have the heavier tail: 204 (11.1%) exceed the control's 99th percentile (best TM 0.767), where proteins like
+  the control would put 1%. By the smaller normalisation the control's 99th percentile is 0.606 and 199 exceed it.
+- With the Rg rule calibrated on the 456 (one-sided, above their least compact) and the fold rule on the control (its
+  99th percentile), the three drop 841 of 4,128 training proteins (overlaps Rg and hydrophobic 34, Rg and fold 49),
+  leaving 3,287 (1,183 whole, 2,104 crops, 68% AlphaFold). Not applied: the user's decision (plan.md).
+
 ## 2. The hybrid model: what each side supplies
 
 ### 2.1 Replaced by design

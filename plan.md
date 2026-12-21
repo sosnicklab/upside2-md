@@ -753,13 +753,13 @@ to use only." Adds data on purpose (memory `same-data-same-workflow` does not bi
    membrane or disulfide, standard residues, AF by pLDDT and PAE (user: "make sure you filter them").
 4. [x] The list, 4,521 proteins (`training/sets/expanded/`): PDB train 1,294, val 188, test 187; AlphaFold 2,852, so
    the mix is 69% AF (the pool runs out).
-5. [ ] Checks that need coordinates. Downloads allowed by the user 12-19 ("start downloading the complete training
+5. [x] Checks that need coordinates (done 12-21, Phase 57 step 8; findings 1.54). Downloads allowed by the user 12-19 ("start downloading the complete training
    set"): all 4,521 rows to `/project/trsosnic/yinhan/trainset_expanded/` (fileset 538 G, 494k inodes free; visible
    to both clusters), by `training/sets/expanded/fetch_structures.sh`, each file checked against its row by
    `check_structures.py`. Then: Jumper's log Rg / log N outliers, exposed hydrophobic surface (unannotated
    oligomers), Foldseek fold leakage for the 1,852 training proteins with `fold_checked` false, the crop and context
    choice for large proteins.
-6. [ ] For the user: draw AF and PDB 3:1 in the minibatch deal, or train on the pools as they are (69%).
+6. [x] The pools as they are, no 3:1 draw (user 12-21, accepting the recommendation): 68% AlphaFold after the checks.
 7. [x] Soluble only (user 11-30): TMbed drops 40 AlphaFold membrane proteins. Open for the user: BAX (val) and two
    pore-forming toxins (test), crystallized water-soluble, stay unless dropped.
 
@@ -1236,9 +1236,25 @@ and ff3.0's depth law was set by a cluster script (`checks/ff34_20261130/seed_ff
 
 **Decisions (user 12-19, from the options put to them):** the list's own split ("Use existing split"); the crop code
 before any beagle3 test ("Write crop code first", Phase 47 item 3); prune what no later step reads ("Prune what no
-step reads"); the test on 2 beagle3 nodes, 8 A100s. Mine, not yet put to the user: ff3.0's recipe (ff2.1's five files
-and `common/rama.dat`, depth law 0.50 / 100 capped at 0.01 under 5 sites); the test set is 3 minibatches of 57 so that
-two epochs, the previous-visit read and the pruning all run within hours; files on `/project`, none on `/beagle3`.
+step reads"); the test on 2 beagle3 nodes, 8 A100s. Mine: the test set is 3 minibatches of 57 so that two epochs,
+the previous-visit read and the pruning all run within hours; files on `/project`, none on `/beagle3`; ff3.0's depth law
+(0.50 / 100, capped at 0.01 under 5 sites).
+
+**Decisions (user 12-21, answering the five open points):**
+1. "allocate the GPU for me": mine. **32 A100-40GB (beagle3's per-user cap: 8 nodes of 4, one heterogeneous job of 8
+   components) and minibatches of B = 129** (32 steps an epoch). Under the device-memory model and findings 1.51's A100
+   visit time (random deals, `checks/beagle3_expanded_20261221/set/gpu_need_b.py`): B 129 needs 20 GPUs at the median and 23 at most,
+   steps 66-79 min, an epoch 39 h; B 172 needs all 32 for its worst minibatch, steps up to 158 min; B 86 on 24 GPUs,
+   54 h an epoch; B 57 on 16, 81 h. A100 rather than A40: only the A100's visit time is measured. Recalibrated by the
+   test's walls before the full run (step 9).
+2. "start from ff3": ff3.1 starts from `parameters/ff_3.0` (five files, `rama.dat` `4058b86c`), the test too, so
+   `seed.py` centres every prior on ff3.0.
+3. "the more proteins we use in each step the better" (Jumper): B from the set's deal, not a constant (step 7). The
+   gradient is summed over a minibatch and the priors and depth rounds are counted once an epoch
+   (`steps_per_round = n_mb`), so B sets the Adam steps an epoch and the gradient's noise, not the data-prior balance.
+4. "Do them before the full run": Phase 45 step 5's coordinate checks (step 8).
+5. "We picked the ff3 checkpoint by TM score and RMSD": ff3.1's checkpoints are judged by ff3.0's TM-score and
+   C-alpha RMSD tests (step 10).
 
 **The crop design** (`upside3.md` 8.3.5 L5, the L5a pilot's code in `scratchpad/crop_pilot_20261129/pilot_crop.py`):
 * The set's `pdb_list` gains a column: `-` for a protein trained whole, `start-end` (1-based, inclusive, in the
@@ -1282,21 +1298,89 @@ two epochs, the previous-visit read and the pruning all run within hours; files 
    epoch; the previous visit's `free_final.npy` and `*.up.output`. Fake run directory on the Mac: what stays is as
    designed; the test run checks it again.
 5. [x] GPU tree: `upside3-train-gpu-core/training/` set to the repo's 12-21 (old as `.bak_pre_crop_20261221`,
-   md5-checked; `remote_jobs.md` 1b); beagle3 nodes and A100 memory read before submitting. Read 12-21: 22 A100 and 22 A40 nodes, 4 GPUs and 32 cores each; the A100s are
+   md5-checked; `remote_jobs.md` 1b), after Phase 59 step 4's cis sync; beagle3 nodes and A100 memory read before
+   submitting. Read 12-21: 22 A100 and 22 A40 nodes, 4 GPUs and 32 cores each; the A100s are
    A100-PCIE-40GB. **A random minibatch of the expanded set needs 9 A100-40GB at the median and 12 at most**
    (`gpu_groups` under the device-memory model, 72 random minibatches; 22 fit on 8): a crop simulates its whole chain,
    so a 442-residue crop's ladder alone is about 12 GB. On 16 GPUs all fit, about 67 min a step and 81 h an epoch by
-   findings 1.51's A100 visit time (24 or 32 GPUs: 68 h, the slowest protein's visit sets the step). Partly done 12-21 by Phase 59 step 4 (the four trainer Python files and two `py/` files, old
-   as `.bak_pre_cis_20261221`); repeat after step 2's crop code.
-6. [ ] beagle3 test, 2 nodes x 4 A100s (the user's 12-19 choice kept): 3 minibatches of 57, 71 whole proteins and
+   findings 1.51's A100 visit time (24 or 32 GPUs: 68 h, the slowest protein's visit sets the step). The GPU path on
+   the Mac's host backend (crop group 1WV3A + 1IAPA, whole group 1sb6 + 1twu, 100 tu): 26 device systems a group,
+   KE/1.5kT 0.95-1.04, frozen atoms moved 0, crops no DSE, whole proteins DSE.
+6. [x] (superseded) beagle3 test, 2 nodes x 4 A100s (the user's 12-19 choice kept): 3 minibatches of 57, 71 whole proteins and
    100 crops in the set's proportions, the first seeded draw (draw 32 of seed 20261221) whose minibatches all fit 8
    A100-40GB (chains 52-489; predicted steps 2.0-2.4 h, about 20 h with the relaxation). Submitted 12-21 as one job
    (`remote_jobs.md` row exp-gputest: relaxation, `set_priors.py`, the chain's link to 6 steps, a health read of every
-   visit before pruning); build, relaxation visit,
-   `set_priors.py`, 6 steps. Health per step: finite, KE/1.5kT near 1, no peptide C-N past 2.5 A, frozen atoms fixed,
+   visit before pruning); held before it started and rebuilt from ff3.0 (decision 2; seeded checkpoint `a602b0c4`,
+   round 0 ff3.0's map), released, then cancelled unstarted 12-21 when the user asked for the full run (step 9),
+   whose relaxation and first steps are read by the same health checks. Run dir kept, never run. Health per step: finite, KE/1.5kT near 1, no peptide C-N past 2.5 A, frozen atoms fixed,
    no ladder over 1,000 E_up; step wall and disk after each step against the projection.
-7. [ ] Report: the cost of an epoch of the whole set on beagle3, and the open decisions (3:1 AF draw, Phase 45 item 6;
-   size-sorted or mixed deal; minibatch size; epochs).
+7. [x] The minibatch size from the deal (decision 3; 12-21): `initialize` takes the set's `minibatches` file
+   (`ConDiv.py initialize <init_param_dir> <upside_input_dir> <pdb_list> <minibatches> <output_dir>`) and refuses one
+   whose line sizes differ by more than one (so no protein is left out to make them equal; B vs B + 1 changes a step's
+   sum by under 1%) or that does not hold exactly `pdb_list`'s proteins without a chain break; the unseeded
+   random deal, its truncation to multiples of 57, the `minibatch_size` constant and `seed.py`'s re-deal and recount
+   are gone. Checked on the cluster (`checks/beagle3_expanded_20261221/deal_check/`), old trainer against new by
+   `build_run.sh`: upside456 from ff2.1 with ff3.0's inputs, and the test set from ff3.0, seeded checkpoints equal in
+   every field once run paths are mapped (the Adam state compared by its fields), `rama_round_00.dat` byte-equal; a
+   short deal and one of 58/57/56 refused, 57/57/56 accepted; the test run's own checkpoint (pre-deal trainer)
+   reproduced by the final code. GPU tree synced (`remote_jobs.md` 1b, old as `.bak_pre_deal_20261221`).
+8. [x] Data checks before the full run (decision 4; Phase 45 step 5), the rules fixed 12-21 before any result was
+   computed, run by `training/sets/expanded/coordinate_checks.py` over the 4,499 written proteins (all three splits):
+   * **Rg** (Jumper 2018 S1 Text p. 3: "random sample consensus linear regression [...] to identify outliers based on
+     the relationship between log Nres and log Rg", no threshold given): Rg over each `.initial.pkl`'s N, CA, C (what
+     the trainer simulates, a crop's whole chain); scikit-learn `RANSACRegressor` at its defaults (linear, residual
+     threshold the median absolute deviation of log Rg), `random_state=0`, log N against log Rg, the three splits
+     pooled; an outlier lies outside the consensus set, on either side.
+   * **Exposed hydrophobic surface** (unannotated oligomers): the chain alone (the PDB entry's chain, standard
+     residues, Biopython's altloc (highest occupancy); the AlphaFold model over `region`), heavy atoms, Biopython Shrake-Rupley (probe 1.4 A);
+     a residue exposed at relative SASA 0.25 or more against Tien et al. 2013's theoretical maxima; hydrophobic the
+     Kyte-Doolittle positive residues (I V L F C M A); f_h = exposed hydrophobic / exposed residues; an outlier has
+     f_h above the pool's median + 3 x 1.4826 x MAD.
+   * **Fold leakage**: Foldseek `da3e1228`, `easy-search --exhaustive-search 1 --alignment-type 1` (TM-align), queries
+     the written training proteins with `fold_checked` false, targets the written val and test proteins, both as
+     their prepared N, CA, C; a leak when the TM-score normalised by either chain (qtmscore or ttmscore) is 0.5 or
+     more (the same-fold level).
+   A training protein flagged by any rule leaves `pdb_list`; val and test proteins flagged by the first two are
+   recorded for when those sets are used.
+   **Ran 12-21 on the Mac (4.8 min; findings 1.54; outputs in `checks/coordinate_checks_20261221/`).** The hydrophobic
+   rule flags 48 training proteins, plausibly (lone helices, hairpins). The Rg and fold rules fail their controls: the
+   Rg default flags 19% of Jumper's own 456 and mostly compact small proteins (727 in the pool); the fold rule flags
+   93.0% of the 2,287 CATH-checked training proteins, which share no topology with val or test (unchecked 91.3%).
+   Proposed, calibrated on those controls: Rg one-sided above the least compact of the 456 on their line
+   (Rg = 2.11 N^0.391), 673 training proteins; fold above the control's 99th percentile (best TM 0.767), 204. With the
+   hydrophobic rule they drop 841, leaving 3,287 (25 minibatches of 131-132). **User 12-21: "Go with your
+   recommendation, start training, debug and monitor. Make sure it is on beagle3, and we have enough space on hard
+   drive."** So: the three rules as calibrated (in `coordinate_checks.py`), the pools as they are (Phase 45 step 6:
+   no 3:1 draw), and the full run started on beagle3 in place of the test (65635188 cancelled unstarted 12-21: it
+   would have held 2 of the user's 8 beagle3 nodes for 20 h; the run's relaxation and first steps are read by the
+   same health checks).
+9. [x] The full run, submitted 12-21 (`remote_jobs.md` row exp-ff31, job 65637053): `coordinate_checks.py` with the calibrated rules
+   reproduces the 841 (table `sets/expanded/coordinate_checks.tsv`); `write_pdb_list.py` wrote `pdb_list` (3,287:
+   1,183 whole, 2,104 crops, 68% AlphaFold) and `minibatches` (25 of 131-132, the pools as they are, user 12-21); input
+   dir `trainset_expanded/ff31_input` (hard links and ff3.0's `rama.dat`); run `upside3-train-gpu-core/training/expanded_ff31`
+   from ff3.0 (seeded `d3e402cf`; 329 proteins held out of the depth updates; 1,987 of 5,040 depths capped under 5
+   sites). This deal needs 19-27 A100-40GB a minibatch under the model, so 32 (8 nodes): steps 70-84 min, an epoch
+   32 h, 10 epochs 14 days (28 GPUs: 77-98 min). `start_chain.sbatch` runs the relaxation, `set_priors.py` and the
+   chain to 250 steps. Disk at submission: /project 605 G and 563k inodes free; projected 25-30 G and 100-160k files
+   for 10 epochs after pruning, to be measured on the first steps.
+   - [x] The trainer is ff3.0's (checked 12-21 against the f34 run, `upside3-train-core/training/ff34`; script
+     `checks/beagle3_expanded_20261221/dump_state.py`). ConDiv.py's and rama_basin.py's diffs are crops (whole proteins
+     unchanged), the deal from a file, the cis-aware `read_fasta`, the GPU groups' split and `prune`; the protocol
+     constants are equal (lambda 0.3 every epoch, the depths alone take the DSE, the SARW on the round's map with the
+     H-bond, burial and rotamer terms zeroed, side chains held in epoch 0 then 0.0125, T 0.8-1.1, dt 0.009, 8000 time
+     units, the native-basin wall, 10% held out); set_priors.py differs by the crop mask. The seeded checkpoints agree
+     in every setting: depth mode graded, 0.50 / 100, at most 0.01 under 5 sites, the same Adam rates, priors centred on
+     the start (ff3.1: ff3.0's six files, byte-equal; depth offsets 0); only the data differ (3,287 proteins, 25
+     minibatches, 329 held out). Engine source equal between the two trees; the GPU build is the run's sampler.
+   - [ ] Monitor: health of every relaxation and step directory before it is pruned; walls and memory against the
+     models; disk and files per step; debug anything that fails (NO GUARDS).
+10. [ ] Checkpoint tests (decision 5): ff3.0's four (`checks/ff34_20261130/submit_ckpt_f34.sh`), on the same CPU test
+   tree (`upside3-core`): test 1 the 44-domain panel's mean TM-score and C-alpha RMSD (`read_t1_f34.sbatch`), read
+   against ff3.0's own panel (`ff3_selection/runs/f34_03`) because ff3.1 starts from ff3.0 and must beat it (ff3.0's
+   was read against ff2.1's, `uc_ff21`); tests 2-3 BBA's and BBL's Peng native arms; test 4 the four seeded glpG TM4
+   releases. Copied with names and paths only once the run exists: with the run's 25 minibatches an epoch's force
+   field is `epoch_EE_minibatch_24/averaged/` and the burial-scale check reads 25 logged values.
+11. [ ] Report: the run's health and walls, the epoch cost on 32 GPUs, disk per step, the data checks' results.
 
 ### Phase 58 - name the release ff3.0 and retire the earlier trainings (DONE 2026-12-19, user)
 User 12-19: "since we have set this as 3.0, you should change where it says 3.4, including pptx and all md file, and
@@ -1325,7 +1409,7 @@ historical paths and tags; the cleanup covers the repo and the records. Cluster 
   readers repointed, then purge job 50443843 (82 GB; remote_jobs.md "Retired trainings" lists what stays: the files the
   ff3.0 paper cites and the GPU sandboxes' link targets). The records keep their history sections.
 
-### Phase 59 - native non-proline cis peptides held cis (DONE 2026-12-21, user; step 6, the ff3.0 check, pending)
+### Phase 59 - native non-proline cis peptides held cis (DONE 2026-12-21, user)
 User 12-20: "fix the non-proline cis peptide first, maybe by expand the ff to include it" (findings 3.18; before Phase
 57's beagle3 test). The user's choices: the residues beside such a bond read their ordinary Ramachandran maps ("Ordinary
 maps": ff2.1's NDRD library has no cis non-proline map); the marks go into the expanded set and every new preparation,
@@ -1367,14 +1451,15 @@ bond at 0 with the same k (30) as trans and `CPR`; the device engine already tak
    removed, and the marks exactly the 268 expected non-proline bonds, in 228 proteins.
 5. [x] Records: `up.md` (`Spring_omega`, the FASTA mark), findings 3.18, `training/README.md` and the expanded README,
    Known Errors, `remote_jobs.md`.
-6. [ ] ff3.0 unaffected (user 12-21: "make sure the added code does not affect the released ff"). No file under
+6. [x] ff3.0 unaffected (user 12-21: "make sure the added code does not affect the released ff"). No file under
    `parameters/` changed. FASTA level, PASS: the 879 FASTA files of ff3.0's inputs, selection and validation sets on
    both filesystems (619 distinct) read identically by the new reader, cis flags only at CPR, so a config built from
    any of them is unchanged (`checks/cis_20261220/ff30_fasta_check.txt`). A fresh preparation from structure would mark
    31 proteins: 25 of upside456 and 6 mdCATH validation domains (1dglA00, 1nf8A00, 2c3gA00, 3a57A00, 3waqA00,
-   4cu9A00); Peng's benchmark, tcal and l2 none. Config level: ff3.0's 456 trainer configs from ff3.0's tree against
-   the new code; the first run's compare treated NaN as unequal (every glycine's `ref_pos` CB), rerun pending (row
-   cis-cfg456).
+   4cu9A00); Peng's benchmark, tcal and l2 none. Config level, PASS (job 50451341, 12-21): ff3.0's 456 trainer configs
+   built by ff3.0's tree (`upside3-train-core/py`) and by the cis-mark code equal in every `/input` dataset and
+   attribute outside `/input/args` (`checks/cis_20261220/cfg_all.py`, NaN-aware; its first run compared NaN as unequal,
+   every glycine's `ref_pos` CB).
 
 ## Known Errors / Blockers
 

@@ -1,20 +1,18 @@
 """Seed a run's initial checkpoint after `ConDiv.py initialize` (README.md; build_run.sh calls it).
 
-    python3 -I seed.py RUN_DIR START_FF_DIR START_MAP MINIBATCHES
+    python3 -I seed.py RUN_DIR START_FF_DIR START_MAP
 
 `initialize` wrote RUN_DIR/run_output/initial_checkpoint.pkl from the start's five files (START_FF_DIR) with every
 depth offset 0, i.e. the start's own map (START_MAP, the inputs' rama.dat). This script:
   1. sets the depth state to rama_basin's mode 'graded': every depth of every coil map trains on its own map's data
      alone, with no shared offsets, each under a prior pulling it back to the start the harder the fewer native sites
      it has (findings 1.48), at ff3.0's widths (DEPTH_DESIGN; repo ff30.md): one law for every residue,
-     0.50 sqrt(min(n + 1, 100) / 100) for n native sites, capped at 0.01 below 5 sites, set in 3 once the sites are
-     recounted; set_priors.py keeps them. Checked: every offset is 0, and the library written from the state holds
-     the start map's values; round 0 reads the start map itself;
+     0.50 sqrt(min(n + 1, 100) / 100) for n native sites, capped at 0.01 below 5 sites, set in 3; set_priors.py keeps
+     them. Checked: every offset is 0, and the library written from the state holds the start map's values; round 0
+     reads the start map itself;
   2. centres every prior on the start, the depths' on its map and the Adam-trained groups' on its parameters, the
      Adam-trained groups' widths unset until set_priors.py reads the relaxation visit;
-  3. deals the minibatches from MINIBATCHES, one line per minibatch of space-separated codes in order, so a rebuild
-     reproduces a run's deal (initialize's own deal is unseeded), and recounts the depths' native sites in that
-     order, so the seeded checkpoint depends on the inputs, the start and the deal alone; checks that the parameters
+  3. sets the depths' widths from the native sites initialize counted over the deal, and checks that the parameters
      the trainer writes equal the start's files.
 The initialised checkpoint is kept as initial_checkpoint.pkl.initialized.
 """
@@ -28,7 +26,7 @@ import tempfile
 import numpy as np
 import tables as tb
 
-R, FF, FF_MAP, DEAL = (os.path.abspath(x) for x in sys.argv[1:5])
+R, FF, FF_MAP = (os.path.abspath(x) for x in sys.argv[1:4])
 
 sys.path.insert(0, os.path.join(R, 'run_output'))
 import ConDiv as C  # noqa: E402  the run's own copy, written by initialize
@@ -93,27 +91,14 @@ def main():
     print('2. the priors centred on the start, the depths\' on its map and the Adam-trained groups\' on its '
           'parameters, the Adam-trained groups\' widths unset')
 
-    # 3. the deal, and the start's files
-    targets = {nm: t for mb in new['minibatches'] for nm, t in mb}
-    deal = [line.split() for line in open(DEAL) if line.strip()]
-    assert sorted(targets) == sorted(nm for mb in deal for nm in mb), 'the deal does not cover the initialised set'
-    assert all(len(mb) == C.minibatch_size for mb in deal), [len(mb) for mb in deal]
-    new['minibatches'] = [[(nm, targets[nm]) for nm in mb] for mb in deal]
+    # 3. the depths' widths, and the start's files
     assert all(t.fasta.startswith(R + '/') for mb in new['minibatches'] for _, t in mb)
-    # the native-site counts summed in the dealt order, as initialize sums them in its own, so the seeded state
-    # depends on the deal alone and not on initialize's unseeded one
-    natives = [(C.uc.read_fasta(open(t.fasta))[0], t.native, C.moving_residues(t.n_res, t.crop))
-               for mb in new['minibatches'] for nm, t in mb if nm not in rn['heldout']]
-    counted = C.rb.init_state(new['init_param_files']['rama'], natives)
-    for k in ('native_sites', 'native_sites_central'):
-        assert np.allclose(counted[k], rn[k], rtol=1e-12, atol=0.), k
-        rn[k] = counted[k]
     rn.update(DEPTH_DESIGN)
     n, s = rn['native_sites'], C.rb.sigma(rn)
     law = DEPTH_DESIGN['sigma_full'] * np.sqrt(np.minimum(n + 1., DEPTH_DESIGN['support_full'])
                                                / DEPTH_DESIGN['support_full'])
     assert np.array_equal(s, np.where(n < DEPTH_DESIGN['thin_sites'], np.minimum(law, DEPTH_DESIGN['thin_sigma']), law))
-    print('3. the depths\' widths from the recounted sites: %s; %.4f to %.4f, %i depths under %g sites at most %g'
+    print('3. the depths\' widths from the native sites: %s; %.4f to %.4f, %i depths under %g sites at most %g'
           % (C.rb.describe(rn), s.min(), s.max(), (n < DEPTH_DESIGN['thin_sites']).sum(), DEPTH_DESIGN['thin_sites'],
              DEPTH_DESIGN['thin_sigma']))
     assert new['avg'] == dict(sum=None, n=0) and (new['epoch'], new['i_mb']) == (0, 0)
@@ -128,7 +113,8 @@ def main():
         assert np.array_equal(a, b), k
         print('3. %-6s %s equals the start\'s (%i values)' % (k, os.path.basename(out[k]), a.size))
     shutil.rmtree(tmp)
-    print('   minibatches: %i of %i, dealt from %s' % (len(deal), C.minibatch_size, DEAL))
+    print('   minibatches: %i of %s, initialize\'s deal'
+          % (len(new['minibatches']), ' or '.join(map(str, sorted({len(mb) for mb in new['minibatches']})))))
 
     shutil.copyfile(ck, ck + '.initialized')
     with open(ck, 'wb') as f:

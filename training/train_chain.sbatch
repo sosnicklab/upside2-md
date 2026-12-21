@@ -17,9 +17,9 @@
 # They are given on the command line of every submission, first link and successor alike, because a site's submit
 # filter can remap #SBATCH partition directives.
 #
-# <run_dir>/engine is `cpu` or `gpu` (ConDiv.py Resources). On the CPU --ntasks must equal the minibatch size
-# (ConDiv.py minibatch_size, 57) and --cpus-per-task the systems per protein (14: restrained native, 12 free
-# replicas, SARW), the #SBATCH lines here; each task is one protein worker dispatched by srun. On GPUs slurm.args
+# <run_dir>/engine is `cpu` or `gpu` (ConDiv.py Resources). On the CPU --ntasks must equal the minibatch size (a line
+# of the run's minibatches, 57 for upside456) and --cpus-per-task the systems per protein (14: restrained native, 12
+# free replicas, SARW), the #SBATCH lines here; each task is one protein worker dispatched by srun. On GPUs slurm.args
 # also gives the tasks, one a GPU, e.g. --ntasks=16 --gpus-per-task=1 --cpus-per-task=8 --mem-per-cpu=4000M; each
 # task is one worker for a group of the minibatch's proteins. Where a job may hold only a few GPUs (beagle3: 4) the
 # tasks can span several components of one heterogeneous job, their flags joined by ' : ' in slurm.args, all of one

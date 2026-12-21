@@ -25,8 +25,11 @@ Small proteins train whole, as the 456 do. Large ones train as crops of 100 resi
 | `build/` | the scripts that built the list; thresholds in `build/config.py` |
 | `fetch_structures.sh` | downloads the listed structures (Structures below) |
 | `check_structures.py` | checks each downloaded structure against its row |
-| `pdb_list` | the trainer's list of the training split, by `write_pdb_list.py` from `build_inputs.py`'s `build.tsv` (2026-12-21): 4,128 proteins, 1,714 whole (`-`) and 2,414 crops (`start-end`, at a position seeded by the code) |
-| `write_pdb_list.py` | writes `pdb_list`: a protein over 150 residues trains as a crop of 100 |
+| `pdb_list` | the trainer's list of the training split, by `write_pdb_list.py` from `build_inputs.py`'s `build.tsv` and `coordinate_checks.tsv` (2026-12-21): 3,287 proteins, 1,183 whole (`-`) and 2,104 crops (`start-end`, at a position seeded by the code) |
+| `minibatches` | the deal, by `write_pdb_list.py`: 25 minibatches of 131 or 132 in a seeded order, the pools as they are (68% AlphaFold) |
+| `coordinate_checks.tsv` | `coordinate_checks.py`'s table, a row per written protein: Rg, exposed hydrophobic fraction, best TM-score to val or test, the flags, `drop` |
+| `write_pdb_list.py` | writes `pdb_list` and `minibatches` (the deal, about 129 a minibatch) from `build.tsv` and the checks' table: a protein over 150 residues trains as a crop of 100 |
+| `coordinate_checks.py` | the checks that need coordinates (below) |
 | `build_inputs.py` | the trainer's inputs from the downloaded structures, one directory per split; a `*` in a FASTA marks the native's cis peptide bond before that residue, held cis by the omega spring (plan.md Phase 59) |
 
 `protein_list.tsv` columns:
@@ -109,11 +112,19 @@ size class). Every candidate cluster was tried, and 69% is what passes.
 2,852 remain. Of these, 190 lie within 30% identity of a PDB training chain. Lipid-anchored and peripheral membrane
 proteins stay (83 lipid-anchored and 43 peripheral by UniProt): their chain is a soluble fold.
 
-## Not yet checked (needs coordinates, plan.md Phase 45 step 5)
+## Coordinate checks (`coordinate_checks.py`, run 2026-12-21; repo findings 1.54)
 
-- Jumper's log Rg / log N outliers.
-- Exposed hydrophobic surface, for unannotated oligomers.
-- Fold leakage for the 1,852 training proteins with `fold_checked` false (662 PDB, 1,190 AlphaFold), by Foldseek.
+Over the 4,499 written proteins (rules in `coordinate_checks.py`):
+- Rg less compact than any of Jumper's 456 on their line (Rg = 2.112 N^0.391, the least compact 11.8% above): 673
+  training proteins, 386 of them small AlphaFold models; 21 val, 33 test.
+- Exposed hydrophobic fraction above median + 3 MAD (0.373): 48 training proteins, none in val or test.
+- Fold leakage: best TM-score to a val or test protein above the 99th percentile (0.767) of the training proteins whose
+  CATH topologies were checked: 204 of the 1,841 unchecked.
+
+The first forms of the Rg and fold rules, scikit-learn's default RANSAC threshold and TM 0.5, failed their controls
+(19% of Jumper's 456 flagged; 93% of the CATH-checked training proteins flagged) and were replaced by these, calibrated
+on the same controls (user 12-21; repo findings 1.54). The 841 flagged training proteins are left out of `pdb_list`,
+which keeps 3,287; val and test are unchanged and their flags recorded in the table.
 
 ## Rebuild
 

@@ -8,7 +8,8 @@
 #               inputs' copy as the depths' base
 # UPSIDE_INPUT_DIR  per protein <code>.fasta, <code>.initial.pkl, <code>.chi, plus rama.dat; hard-linked (cp -al), so
 #               it must be on RUN_DIR's filesystem, and no file in it is ever edited in place
-# SET_DIR       the training set: pdb_list (with any crops) and minibatches (sets/<name>/), both copied into RUN_DIR
+# SET_DIR       the training set: pdb_list (with any crops) and minibatches, its deal (sets/<name>/), both copied into
+#               RUN_DIR
 # ENGINE        cpu or gpu, the visits' sampler (RUN_DIR/engine); either trains the same force field
 #
 # The run gets this folder's trainer and job scripts; it also needs RUN_DIR/slurm.args (the cluster's sbatch flags,
@@ -46,10 +47,10 @@ cd "$R"
 set +u; source "$R/env.sh"; set -u
 echo "== engine: UPSIDE_HOME $UPSIDE_HOME, upside $(md5sum "$UPSIDE_HOME/obj/upside" | cut -c1-8), libupside.so $(md5sum "$UPSIDE_HOME/obj/libupside.so" | cut -c1-8)"
 echo "== initialize"
-python3 "$R/trainer/ConDiv.py" initialize "$R/init_param" "$R/upside_input" "$R/pdb_list" "$R/run_output" \
-    > "$R/initialize.log" 2>&1
+python3 "$R/trainer/ConDiv.py" initialize "$R/init_param" "$R/upside_input" "$R/pdb_list" "$R/minibatches" \
+    "$R/run_output" > "$R/initialize.log" 2>&1
 tail -5 "$R/initialize.log"
 echo "== seed"
-python3 -I "$HERE/seed.py" "$R" "$FF" "$FF_MAP" "$R/minibatches"
+python3 -I "$HERE/seed.py" "$R" "$FF" "$FF_MAP"
 md5sum "$R/run_output/ConDiv.py" "$R/run_output/rama_basin.py" "$R/run_output/rama_round_00.dat"
 echo BUILD DONE
