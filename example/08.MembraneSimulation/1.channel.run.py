@@ -18,7 +18,7 @@ pdb_id           = '1qhj'
 pdb_dir          = './pdb'
 sim_id           = 'channel_test'
 is_native        = True
-ff               = 'ff_2.1'
+ff               = 'ff_3.0'
 thickness        = 31.8
 
 duration         = 5000
@@ -113,7 +113,7 @@ param_dir_ff = param_dir_base + '{}/'.format(ff)
 # options
 fasta = "{}/{}.fasta".format(input_dir, pdb_id)
 kwargs = dict(
-               rama_library               = param_dir_common + "rama.dat",
+               rama_library               = param_dir_ff + "rama.dat",
                rama_sheet_mix_energy      = param_dir_ff + "sheet",
                reference_state_rama       = param_dir_common + "rama_reference.pkl",
                hbond_energy               = param_dir_ff + "hbond.h5",

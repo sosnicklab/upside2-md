@@ -559,3 +559,12 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   file, cis-aware FASTA reading, GPU group splits and pruning; protocol constants equal; seeded checkpoints equal in
   every setting (graded depths 0.50 / 100, cap 0.01 under 5 sites, Adam rates, lambda 0.3, side chains held in epoch
   0, priors centred on the start, ff3.0's files byte-equal); engine source equal. Recorded in plan.md Phase 57 step 9.
+
+* 12-21 13:34: the ff3paper session's BioEmu2 Ferrari campaign (55 one-A100 jobs) appeared on beagle3; exp-ff31 needs
+  the account's whole beagle3 allowance, so either blocks the other. User: "put bioemu2 first". exp-ff31 given
+  `afterany` on the 55 ids (13:50); records in remote_jobs.md row exp-ff31 and plan.md Phase 57 step 9.
+
+* 12-22: the implicit membrane model installed as `parameters/ff_3.0/membrane.h5` (md5 equal to the validated file) and
+  `example/08.MembraneSimulation/1.channel.run.py` moved to ff_3.0 with its `rama.dat`. Test: 1qhj, 8 copies, 100 tu,
+  all finite, KE/1.5kT 0.995-1.025, C-N at most 1.95 A, slab fraction 0.92-0.98; config arrays bitwise equal to the
+  validation writer's. Docs: up.md 2.5 and 4, ff30.md, the example's readme.

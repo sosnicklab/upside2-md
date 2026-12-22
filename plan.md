@@ -1206,8 +1206,11 @@ under the free Hamiltonian, 45 OPM alpha-helical channels in 3 random minibatche
    slab fraction -0.029 [-0.045, -0.015] (margin 0.05), depth -0.05 [-0.27, 0.17] A, tilt -2.28 [-3.31, -1.26]
    degrees; every run of both finite, peptide C-N at most 2.08 A, KE/1.5kT 1.005-1.008. The slab loss is mostly 4zdy,
    4lxj and 5hk1 (527-650 residues: 0.84-0.94 to 0.59-0.72), in all four copies from the first quarter on and steady,
-   their TM-scores higher than the reference's; not diagnosed, and the rule's mean decides. Where the model goes
-   (ff_3.0 has no `membrane.h5`) is the user's call. Set up 12-16: `heldout.py`, `val_list`, `validate.py` (run, compare),
+   their TM-scores higher than the reference's; not diagnosed, and the rule's mean decides. Installed 12-22
+   (user: "put it in the release folder, and make sure the example file can call it") as `parameters/ff_3.0/membrane.h5`
+   (md5 69a78e2d; the repo only, no cluster tree). `example/08.MembraneSimulation/1.channel.run.py` now names ff_3.0 and
+   its `rama.dat`; a 100 tu run of it is healthy, its config arrays bitwise the validation writer's. The other membrane
+   examples use the plain or curved potential, untested with these tables, and stay on ff_2.1. Set up 12-16: `heldout.py`, `val_list`, `validate.py` (run, compare),
    `validate.sbatch`; inputs from current OPM files by `build_inputs.py` (4xp9's ligand 1WE and 3wmg's macrocyclic
    peptide chain B removed from the copies read). Local checks: TM-score equal to the validated reference code at
    stride 1 and within 3e-5 at the stride used; the trainer's refactored config writer gives a config equal to the old
@@ -1372,6 +1375,11 @@ the previous-visit read and the pruning all run within hours; files on `/project
      in every setting: depth mode graded, 0.50 / 100, at most 0.01 under 5 sites, the same Adam rates, priors centred on
      the start (ff3.1: ff3.0's six files, byte-equal; depth offsets 0); only the data differ (3,287 proteins, 25
      minibatches, 329 held out). Engine source equal between the two trees; the GPU build is the run's sampler.
+   - Sharing beagle3 (user 12-21 "put bioemu2 first"): the run takes this account's whole beagle3-prio allowance (8
+     nodes, 32 GPUs, 256 CPUs), so the ff3paper BioEmu2 Ferrari campaign (55 one-GPU jobs) runs first and the run
+     waited on it by an `afterany` dependency. All 55 completed by 22:15 12-21, and the run has waited for 8 whole
+     A100 nodes since then, first among beagle3's eligible jobs. No other beagle3 job of this account goes on while it
+     waits or runs, since one holds its start and each 48 h relink.
    - [ ] Monitor: health of every relaxation and step directory before it is pruned; walls and memory against the
      models; disk and files per step; debug anything that fails (NO GUARDS).
 10. [ ] Checkpoint tests (decision 5): ff3.0's four (`checks/ff34_20261130/submit_ckpt_f34.sh`), on the same CPU test

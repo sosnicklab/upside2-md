@@ -400,7 +400,7 @@ weights. The retired FF1-form port never built it (findings.md 9t).
 
 ### 2.5 `membrane.h5`
 
-Implicit membrane potential (ff_2.1). Root attributes `cb_z_min`, `cb_z_max` (-17, 15) and `hb_z_min`, `hb_z_max`
+Implicit membrane potential (ff_2.1 and ff_3.0, the same layout). Root attributes `cb_z_min`, `cb_z_max` (-17, 15) and `hb_z_min`, `hb_z_max`
 (-33, 15), in A relative to the membrane surface at +-half_thickness (negative is outside). The writer lays each
 z axis on its n nodes with spacing (z_max - z_min)/(n - 2) and `z_start = z_min - half_thickness`; the clamped
 spline is flat beyond its end nodes. Root datasets:
@@ -416,11 +416,13 @@ spline is flat beyond its end nodes. Root datasets:
 
 `icb_energy` and `ihb_energy` meet the clamped spline's end condition (zero slope at both end nodes); `cb_energy` and
 `hb_energy` do not, so their force jumps where a CB or H/O crosses an end node's depth (pass 2, membrane M3; a
-property of ff_2.1, which Peng's trainer keeps). The membrane trainer (`training/membrane/`, Peng's) writes each inner
+property of both files, which Peng's trainer keeps). The membrane trainer (`training/membrane/`, Peng's) writes each inner
 table tied to its outer one (`cb_energy`'s first burial bin, the same `hb_energy` state): the outer table's values at
-nodes 1-8, the deeper values shifted to meet it at node 9, zero slope at both end nodes. ff_2.1's tables satisfy it.
-They were trained on Peng's voxel lipid-facing score; on Upside 3's smooth score (`surface` above) they are the start
-of the membrane retraining (plan.md Phase 56).
+nodes 1-8, the deeper values shifted to meet it at node 9, zero slope at both end nodes. Both files satisfy it.
+ff_2.1's tables were trained on Peng's voxel lipid-facing score. ff_3.0's (md5 `69a78e2d`) were retrained from them on
+ff3.0's core and Upside 3's smooth score (`surface` above), and validated as the channel potential
+(`--channel-membrane-potential` with `--surface`) on 54 held-out proteins (plan.md Phase 56); use them with ff_3.0's
+other files, `rama.dat` included.
 
 ### 2.6 `martini.h5`
 
@@ -651,6 +653,7 @@ Force-field files (read-only, never modified at runtime):
     bb_env.dat     -> trained backbone-term scale; center/sharpness/hbond weight as ff_2.1
     rama.dat       -> common/rama.dat with every coil map's basin depths trained (2.8); use this,
                       not common/rama.dat
+    membrane.h5    -> implicit membrane potential retrained on ff_3.0's core (2.5)
 ```
 
 **`parameters/ff_3.0` is ff3.0, the release** (since 2026-12-19): the six files of the ff3.0 training's epoch-03
@@ -659,8 +662,9 @@ md5-checked (`rama.dat` `4058b86c`). It was trained from ff2.1 with ff2.1's own 
 (`training/ConDiv.py`, the depths by `training/rama_basin.py`) on the Upside 3 engine (`ff30.md`). Before 12-19 the
 directory held pre30 (`ff30_gdepth_dt009`, md5-identical to `$P/parameters/ff_3.0_gdepth`) and `parameters/ff_3.1`
 held pre31 (deleted 12-19); both are in git history. Build configs from all six files with the default
-`--environment-potential-type=1`, and take `membrane.h5` and `martini.h5` from `ff_2.1`. The
-examples take their parameter files as arguments, so a protein-only run on ff3.0 passes them explicitly; the hybrid
+`--environment-potential-type=1`, and take `martini.h5` from `ff_2.1`. The seventh file, `membrane.h5` (since
+2026-12-22), is the membrane retraining's (2.5); `example/08.MembraneSimulation/1.channel.run.py` runs it. The other
+examples name ff_2.1 and `common/rama.dat`, so a run of theirs on ff3.0 changes both; the hybrid
 preparation takes it by `--force-field ff_3.0` (`example/16.MARTINI/readme.md`).
 
 ---

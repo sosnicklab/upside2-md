@@ -5,7 +5,8 @@ normal membrane protein simulation:
     (source ../../source.sh)
     python 0.normal.run.py
 
-channel membrane protein simulation:
+channel membrane protein simulation (ff_3.0, whose membrane.h5 was trained for this potential; the other scripts use
+ff_2.1):
 
     python 1.channel.run.py
 
