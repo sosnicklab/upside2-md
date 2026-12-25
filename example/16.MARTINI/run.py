@@ -10,6 +10,7 @@ upside_utils_dir = upside_path / "py"
 sys.path.insert(0, str(upside_utils_dir))
 import run_upside as ru
 from martini_prepare_system import stage_seed, promote_md_output_state_to_input, BELT_GATE_PRODUCTION_STEPS
+from upside_units import temperature_up
 
 #----------------------------------------------------------------------
 ## Inputs (edit these)
@@ -32,7 +33,7 @@ work_dir           = "./"
 
 salt_molar         = 0.15
 protein_pbc_margin = 15.0    # PBC-safe belt around the protein (>= dry-MARTINI nonbonded cutoff)
-prep_temperature   = 0.8647  # equilibration temperature (T_up)
+prep_temperature_K = 303.15  # equilibration temperature (K), the temperature dry-MARTINI is parameterised at
 eq_time_step       = 0.009
 eq_frame_steps     = 1000
 eq_stage_nsteps    = 500     # steps per graded head-restraint-release stage (6.2 -> 6.5)
@@ -52,8 +53,8 @@ frame_interval     = 10      # time units per frame: a block of 48 glpG replicas
                              # restart from positions, so a replica grows by one frame of positions per frame.
 prod_time_step     = 0.009
 n_rep              = 48      # replicas
-T_low              = 0.70    # ladder bottom (T_up); target 0.8647 sits near the top
-T_high             = 0.90    # ladder top (T_up)
+T_low_K            = 245.41  # ladder bottom (K); the target 303.15 K sits near the top
+T_high_K           = 315.53  # ladder top (K)
 replica_interval   = 10      # time between exchange attempts (upside time units)
 randomseed         = 1
 
@@ -75,6 +76,10 @@ job_name           = "{}_{}".format(pdb_id, sim_id)
 #----------------------------------------------------------------------
 # Set the paths and filenames
 #----------------------------------------------------------------------
+
+# Upside temperatures (T_up) by the force field's temperature calibration (parameters/<force_field>/T_ref_K.dat)
+ff_dir = upside_path / "parameters" / force_field
+prep_temperature, T_low, T_high = (temperature_up(ff_dir, T) for T in (prep_temperature_K, T_low_K, T_high_K))
 
 script_dir = Path(__file__).resolve().parent
 work_dir_path = Path(work_dir).expanduser()
@@ -118,11 +123,11 @@ def submit(stage, log, dependency=None):
 # solvent-volume ions -> one equilibrated production .up. Runs once per variant (see readme.md).
 
 if job_stage == "prep":
-    param_file = upside_path / "parameters" / "ff_2.1" / "martini.h5"
+    param_file = ff_dir / "martini.h5"
     if not param_file.exists():
         print("Generating the dry-MARTINI force-field file...")
         sp.check_call([sys.executable, str(upside_utils_dir / "martini_build_tables.py"),
-                       "--upside-home", str(upside_path)])
+                       "--force-field", force_field, "--upside-home", str(upside_path)])
 
     print("Preparing the hybrid seed...")
     prep_cmd = [

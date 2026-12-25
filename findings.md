@@ -1818,6 +1818,7 @@ row is fixed; what was found and left unchanged follows the table. Full row text
 | A240 | H-bond occupancy (CPU, device) | yes | `logf(1-hb)`, `1-expf` | 2^-24 quantised | `log1pf`, `expm1f` (user 11-02); record `dev14_record.npz` |
 | A241 | `src/CMakeLists_Other.txt` | no | `-ffast-math` linked `crtfastmath.o` | flush-to-zero in every process | compile-only (user 11-22): regress 0 of 4064 |
 | A242 | `bead_interaction.h` `quadspline` (CPU, device) | yes | angular term singular below first knot (3.17) | chain tears (25,406 E_up/A) | smoothstep x^2 (3 - 2x) inside, bitwise beyond: force 30.1; records `dev17_record.npz`, `rec_u1.npz`; `checks/sc_core_20261130/` |
+| A243 | `upside_units.py`; `martini_build_tables.py`; prep; `run.py` | no | FF2's 350.588 K for every force field's lipid tables and T | ff3.0 hybrid: lipids 8% weak against the protein, 303 K run at 278 K | `T_ref_K.dat` and `martini.h5` per force field; supersedes A234's shared table and A235's check (user 12-23) |
 
 Left unchanged on purpose: the H-bond radial cutoff of 3.5 A truncates the factor at 3.4e-4, below BP's 1e-4-scale
 noise; 4.0 A would cut the jump to 6e-6 at about 1.5x the pairs in a node taking 13-19% of runtime.
@@ -3365,7 +3366,11 @@ from 12-17 (120 cores over 7 nodes, the GPUs idle) and drew a complaint on 12-18
 moved to caslake. "Consumes no SUs" and "the scheduler accepts it" settled what the job cost us. They did not settle
 whose resources it takes: a CPU-only job on a GPU node holds the cores and memory a GPU job needs. Before using any
 partition, read its nodes (`sinfo -p <p> -o "%N %G %c %m"`); a partition whose nodes carry GPUs takes GPU jobs only,
-whatever it bills. (Its facts: QOS `beagle3-prio` under `pi-trsosnic`, 12 jobs, 256 CPUs, 8 nodes a user; GPU jobs
+whatever it bills. The rule is CLAUDE.md "Which Partition a Job Goes To" since 12-25, when the user reported a second
+email. Read that day, the scheduler lists no CPU-only job of this account on beagle3 after `memb-condiv` ended 10:31
+12-18: every later one holds a GPU, and exp-ff31's 32 A100s averaged 74-98% over 25 s. The email's job is not identified.
+One thing that looks like a CPU job from outside: exp-ff31 kept its 32 GPUs idle 10:58-11:07 12-25 while `set_priors.py`
+ran on the CPU between the relaxation and the first training step. (Its facts: QOS `beagle3-prio` under `pi-trsosnic`, 12 jobs, 256 CPUs, 8 nodes a user; GPU jobs
 are allowed there, user 11-30; files stay on `/project`, since `/beagle3` has a group cap of 1.39 M files.)
 
 A tree whose `.venv` is built on midway2's `/software` python cannot run on midway3 (caslake, beagle3); the GPU tree's
@@ -3428,7 +3433,19 @@ benchmark is in its SI.
   (`asford/protease_experimental_analysis`, `workspace/four_rds_modelpred_*.csv`, `rd1234_allnames`) with `GSS` /
   `LESSGGS` padding (40 residues for EHEE, 43 otherwise); Tsuboyama 2023 (Zenodo 7992926) holds 10 of the 13 as Rosetta
   models. Upside writes `/output/hbond` only at `--log-level detailed` (the default when absent, `src/main.cpp:927`);
-  the Peng-benchmark runners pass `basic`. Upside 3's use: `upside3.md` section 6; ff3.0's run: plan.md Phase 54.
+  the Peng-benchmark runners pass `basic`. Upside 3's use: `upside3.md` section 6. Measured on
+  the tear-fixed engine (12-23, plan.md Phase 54): ff3.0 c 0.640 (Rg), 298 K at T_up 0.926; ff2.1 c 0.680, T_up 0.872.
+  All 13 designs melt higher under ff3.0 (Tm 0.937-0.991 against 0.878-0.940). Each force field carries its scale in
+  `T_ref_K.dat` (ff_3.0 321.8 K, ff_2.1 350.588 K) and its own `martini.h5` built on it. A fixed T_up is therefore a
+  different kelvin under the two: 303.15 K is 0.8647 for ff_2.1 and 0.9420 for ff_3.0.
+* **GlpG on ff3.0's own scale is less helical than on FF2's** (read 12-24; `glpg_ff30cal_s1-4` against
+  `glpg_ff34_f34_03_s1-4`, same seeds, length and kelvins; seeds' inputs differ only by the calibration; REMD on an A100 against 28 CPU cores, device check clean). Mean DSSP alpha
+  of the six start helices at the bottom rung (245 K): 0.782 against 0.851 (Welch p 0.006, 4 runs each); TM4 135-151
+  0.603 against 0.763 (p 0.10). At equal T_up (0.763 / 0.769) 0.782 against 0.840 (p 0.02), so the warmer ladder is not
+  the whole difference. Most of the loss comes in stage 7.0's 180 tu release (0.942 against 0.865 T_up) and a 2,100 tu
+  REMD does not heal it. Not separated: the warmer release against the 9% stronger lipid energies. The FF2-scale runs
+  held the protein at 278 K on ff3.0's scale. Follow helices from the start structure, not from the first REMD frame: TM4
+  is no longer a 10-residue helix there in two runs. Readouts: cluster `upside3_validation/glpg_ff30cal_read/`.
 * Residual H-bonds of the DSE (main text p. 552, Fig 3B; SI Fig S7; read 12-19). At the Tm, the H-bond distribution
   is split "at the minimum value between the two peaks"; "the ratio of the non-NSE H-bond fraction to the NSE H-bond
   fraction decreased from 38-50% to 20-31%" from FF1 to FF2 on two Rocklin designs, ubiquitin and L50E. Fig S7's FF2

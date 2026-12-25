@@ -73,7 +73,7 @@ step 5); the validation set chooses and the test sets judge once (Phase 38 item 
 **ff3.0 is the release** (user 12-04: "we most likely will adapt f34_03. It gives best TM score and RMSD, and holds all
 test cases"; named 12-19, Phase 58). It is judged against released ff2.1 on the tear-fixed engine by Phase 53's rule:
 mdCATH mean TM and Peng's native and de novo mean TM pass; the unfolded-state test, Peng's residual H-bond ratio at Tm
-since 12-19, waits on Phase 54's melts. The earlier targets (pre32 from 11-05, then pre33) are retired.
+since 12-19, passes (Phase 54, final read 12-23). The earlier targets (pre32 from 11-05, then pre33) are retired.
 
 **Retired designs** (pre30's era; detail in findings): `bio`, glycine's maps by iterative Boltzmann inversion on
 BioEmu's octapeptides (`parameters/common/rama31.dat`, 1.19); the H-bond/sheet-frozen arms (folded less, 1.21, 1.37);
@@ -926,7 +926,7 @@ full validation set for it"; scope "Full suite + ff2.1 refs". Session checklist:
    unfolded rungs), checked on 3a02 at 1000 tu (no assert, finite, KE/1.5kT 0.986-1.026, SARW weights bitwise the
    trainer's); both force fields submitted 22:42 12-04.
 4. [x] Read by the original rule, complete 12-15: mdCATH and Peng pass, h fails, so f34_03 failed that rule on h
-   alone. Under the 12-19 rule (Decisions) the verdict waits on Phase 54's residual H-bond ratio; the release is the
+   alone. Under the 12-19 rule (Decisions) f34_03 passes: Phase 54's residual H-bond ratio, f34_03 - ff2.1, is -0.003 [-0.050, +0.041] over 13 designs (final, 12-23); the release is the
    user's.
    * **Peng, read 12-15** (`peng_f34_03.txt` DONE 09:58 12-14, 64 of 64 scored). Health first: every arm's final
      frames finite, KE/1.5kT on the last chunk 0.999-1.016. Rule: native -0.009 [-0.037, +0.020] p 0.71 (f34_03 0.548,
@@ -1025,8 +1025,8 @@ Peng's method and what survives of it: findings 11b.
   95% interval by bootstrap over designs and 10 time blocks a melt; f34_03 fails if it lies wholly above 0, and the
   verdict is final only at 13 of 13. Beside: each melt's r and means, the bracketing rungs, the halves, and
   HEEH_rd4_0097 against Peng's FF2 5.8 / 20.8 = 0.28.
-* No parameter file changes in this phase. A released force field's T_ref_K and the MARTINI tables' rebuild, if c
-  moved (6.3 item 2), are later steps for the user.
+* No parameter file changed while the calibration was measured. ff3.0's T_ref_K and its MARTINI tables followed at the
+  user's word (step 9).
 
 **Cost.** Melts measured 17.6-25.2 tu/s on 14 CPUs (slowest EHEE_rd1_0284 and EHEE_rd1_0407, 18). At Peng's FF2
 durations (78.9 M tu over the 13) about 29,800 SU for both force fields (balance 74,491 SU on 12-10); the 4 M melts take
@@ -1052,19 +1052,34 @@ durations (78.9 M tu over the 13) about 29,800 SU for both force fields (balance
    0.017-0.024 under the state labels (its own bias, findings 11b). Null check beside: 20 pairs of alike synthetic
    force fields, the interval held 0 in 20. `read()` run end to end on synthetic melts (extract replaced) and the new
    functions in midway2's env (python 3.9.18, numpy 1.23.5).
-7. [ ] When all 26 are COMPLETE: `tcal_fit.py` on a compute node, read by the README; record the calibration in
-   `upside3.md` 6, findings 11b and remote_jobs.md, and the ratio's verdict in Phase 53. 12-19 (ff3_paper session):
+7. [x] The final read, 15:16 12-23 (50466912, submitted by the ff3_paper session; `tcal_result.txt` md5 c8b9e60a), all 13
+   designs covered under both force fields, every rung finite with KE/1.5kT 1.003-1.007. ff3.0: c 0.640 [0.630, 0.650]
+   Rg, 0.645 [0.632, 0.657] H-bonds, so 298 K is T_up 0.926 [0.913, 0.941] / 0.919 [0.903, 0.938], 1 T_up is 321.8 K and
+   E_up 2.676 kJ/mol (Rg). ff2.1: c 0.680 / 0.682, T_up 0.872 / 0.869. Halves agree within 0.004 (ff3.0). Residual H-bond
+   ratio, f34_03 - ff2.1: -0.003 [-0.050, +0.041], f34_03 passes (Phase 53). Shared rung 0.995: EEHEE_rd3_1049's two runs
+   DIFFER (Rg 16.75 against 12.73, 5 block SE; H-bonds 5.33 against 12.60), the other six agree within 3; by the README it
+   decides nothing, and without that design c moves by at most 0.001. dG(298 K) against experiment over the 13:
+   Pearson 0.31 for ff3.0, 0.44 for ff2.1 (beside). First read, 12-19 (ff3_paper session):
    all 26 COMPLETE 07:03; the first read crashed in the H-bond ratio. f34_03 melts 7 of 13 designs above the FF2
    ladder (not covered on either observable); ff2.1 covers all 13. ff2.1 read by the script's own functions
    (`tcal/diag_20261219/`): c 0.680 [0.670, 0.687] Rg, 0.682 [0.672, 0.690] H-bonds, 298 K at T 0.872 / 0.869.
-8. [ ] Coverage reruns (user 12-19 "repair the temperature calibration"; chose high-T rungs only, about 4,500 SU,
+8. [x] Coverage reruns (user 12-19 "repair the temperature calibration"; chose high-T rungs only, about 4,500 SU,
    over a full 20-rung rerun, about 12,800, with 21,306 SU left). README "Coverage reruns", fixed before any of their
    frames: 7-replica T-REMD on 0.995-1.073 (the FF2 ladder's T^2 spacing continued) for the 7 f34_03 designs at
    Table S3's times, joined to the first run's 14 rungs, the 0.995 rung an overlap check. `tcal_fit.py` reads
    per-melt ladders, the ratio only where covered, calibration over covered designs (INTERIM below 13 of 13);
    `selftest` unchanged on the FF2 ladder plus a Tm 1.000 case (Mac). Backups `*.bak_pre_hi_20261219`. Submitted
    14:01 12-19 by `submit_hi.sh apply` (50441466-50441472, all R; configs identical to the first run's apart from
-   path strings); the last, HHH_rd3_0008 at 12 M tu, about 12-26. Then `tcal_fit.sbatch` and step 7's records.
+   path strings); the last, HHH_rd3_0008, COMPLETE 15:06 12-23; read in step 7.
+9. [x] ff3.0's scale in the hybrid (user 12-23: "yes", to T_ref_K 321.8 K and the MARTINI rebuild).
+   Code: `parameters/<ff>/T_ref_K.dat` is the only source of the scale (`py/upside_units.py`); each force field has its
+   own `martini.h5` (ledger A243). Checks 12-23: ff2.1's tables rebuild to the installed ones (4e-13, side-chain
+   table 1.7e-6 relative, float32) and a short 1rkl preparation is unchanged to rounding; ff3.0's tables are ff2.1's
+   times 1.0894600, its preparation runs at 0.942 T_up. glpG (user "yes rerun them", on beagle3 GPUs): the paper's
+   four ff3.0 runs only, at the same kelvins and seeds (303.15 K; ladder 245.41-315.53 K, T_up 0.7626-0.9805); the
+   other epochs' and ff2.1's runs stand. Jobs: `remote_jobs.md` row glpg-ff30cal. Read 12-24
+   (findings 11b): healthy, but less helical than the old runs; ff3paper's paragraph rewritten. Open (user): whether to
+   separate the cause (warmer release or stronger lipid energies).
 
 ### Phase 55 - L2: the native against compact misfolds in free energy, RNase HI and the homeodomain (STARTED 2026-12-12, user)
 User 12-12: "Can you run L2 now?", then "f34_03 + ff2.1" and "2 M tu". The method is `upside3.md` 8.3.5 L2; its
@@ -1539,8 +1554,8 @@ bond at 0 with the same k (30) as trans and `CPR`; the device engine already tak
 * **CPU work runs on midway2 broadwl** unless the user names midway3 caslake (the membrane line, 12-18, Phase 56). No
   `amd`, GPU partitions or beagle3 for CPU work (beagle3's CPU-only jobs drew a complaint 12-18; findings 10.91), and
   not `broadwl-lc` (its nodes cannot see `/project`). GPU
-  work runs on midway2 `gpu2`, midway3 `gpu` and beagle3 (production allowed, user 11-30; billing read 12-17, Phase 48
-  item 11).
+  work runs on beagle3 if it is available (user 12-25), else midway2 `gpu2` or midway3 `gpu` (billing read 12-17,
+  Phase 48 item 11).
 * **HDX post-processing items await the user's decision** (user 10-11; findings 5.5, 5.8): three docstring/README
   statements that call TM helices non-exchanging, and the tail-contact criterion. Revised 11-01 (user: TM4 and TM5
   still show finite points with censoring alone): inside the hydrocarbon core an amide is shielded when a tail sits

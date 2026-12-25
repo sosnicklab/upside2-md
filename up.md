@@ -2,11 +2,12 @@
 
 All Upside data files are HDF5 archives. The `.up` extension is used for both simulation
 input/state files and dynamic output files. Parameter force-field files use `.h5`. A few
-scalar parameter files use plain text (`bb_env.dat`, `sheet`).
+scalar parameter files use plain text (`bb_env.dat`, `sheet`, `T_ref_K.dat`).
 
-Units throughout are Upside-native unless marked otherwise: energy in E_up
-(1 E_up = 2.914952774 kJ/mol), length in Angstrom, mass in m_up (12 g/mol),
-temperature in T_up (1.0 T_up = 350.59 K). The conversion from dry-MARTINI
+Units throughout are Upside-native unless marked otherwise: energy in E_up, length in
+Angstrom, mass in m_up (12 g/mol), temperature in T_up. The kelvin of one T_up is each force
+field's temperature calibration, in its `T_ref_K.dat` (`py/upside_units.py`): 350.588 K for
+ff_2.1 (1 E_up = 2.914952774 kJ/mol) and 321.8 K for ff_3.0 (2.6756 kJ/mol). The conversion from dry-MARTINI
 native units (nm, kJ/mol, e) to Upside units happens once at h5-build time in
 Python; the C++ engine reads pre-converted tables and performs no further conversion.
 
@@ -426,7 +427,9 @@ other files, `rama.dat` included.
 
 ### 2.6 `martini.h5`
 
-MARTINI non-bonded parameter tables. Two sub-groups:
+MARTINI non-bonded parameter tables, one file per force field, built by `py/martini_build_tables.py --force-field`
+in the E_up of the force field's calibration (`T_ref_K.dat`), so the same kJ/mol is 1.0895 times more E_up in
+ff_3.0's file than in ff_2.1's. Two sub-groups:
 
 #### `/particles`
 
@@ -455,7 +458,7 @@ the reference N, CA, CB at each of the state's (chi1, chi2) rows of `sidechain.h
 chi3 and chi4 at their staggered wells (-60, 60, 180; ARG's chi4 -85, 85, 180; the chi3 of GLU and GLN, which has
 no wells, every 30 degrees), syn-pentane combinations of adjacent sp3-sp3 dihedrals left out, all equally weighted
 (546 conformers over the 18 residues). Its beads are martinize's martini22 mapping centres, mass-weighted with
-martinize's masses. Each cell is the free energy, at the production temperature 0.8647 T_up, of one target over the
+martinize's masses. Each cell is the free energy, at dry-MARTINI's 303.15 K, of one target over the
 state's conformers and the side chain's rotation about the CB vector:
 exp(-F/kT) = sum_c w_c <exp(-E_c/kT)>, with E_c the dry-MARTINI energy (potential-shifted LJ and reaction-field
 Coulomb) of conformer c's beads with the target and <> the average over 2400 Fibonacci-sphere directions, binned
@@ -485,7 +488,7 @@ refused.
 
 Holds no parameter table. `DOPC.pdb` is the dry-MARTINI DOPC slab that `example/16.MARTINI/run_sim_hybrid.sh`
 passes as its default `--membrane-pdb`; `martini_prepare_system.py` itself requires the option and has no default.
-The dry-MARTINI non-bonded parameters are `ff_2.1/martini.h5` (2.6).
+The dry-MARTINI non-bonded parameters are the force field's `martini.h5` (2.6).
 
 ### 2.8 `rama.dat`
 
@@ -512,7 +515,7 @@ plain `[::-1,::-1]` is off by one bin and wrong by ~2.3 in practice.
 **Values are `-ln P`, normalised so that `sum(exp(-E)) = 1` over the grid.** That is exact: every
 map in `rama.dat` sums to `1.000000`, and `mixture_potential` states the requirement in its
 docstring. They are then used **directly as energies in E_up with no scale factor**, because
-Upside is defined so `kT = 1 E_up` at `T_up = 1` (350.588 K).
+Upside is defined so `kT = 1 E_up` at `T_up = 1`.
 
 **Writing an externally measured surface into a map therefore means dividing by `kT` at the
 temperature it was measured, not by the E_up factor.** A GROMACS PMF in kJ/mol at 300 K enters as
@@ -643,7 +646,8 @@ Force-field files (read-only, never modified at runtime):
   parameters/dryMARTINI/
     DOPC.pdb       -> dry-MARTINI DOPC slab template (2.7)
   parameters/ff_2.1/
-    martini.h5     -> MARTINI non-bonded spline tables
+    martini.h5     -> MARTINI non-bonded spline tables on ff_2.1's scale (2.6)
+    T_ref_K.dat    -> kelvin of one T_up, 350.588235
   parameters/ff_3.0/
     sidechain.h5   -> trained pair, coverage and hydrophobe interaction tables; hydrophobe placement
                       and rotamer centers ff_2.1's (they differ only by float rounding, at most 9e-16)
@@ -654,6 +658,8 @@ Force-field files (read-only, never modified at runtime):
     rama.dat       -> common/rama.dat with every coil map's basin depths trained (2.8); use this,
                       not common/rama.dat
     membrane.h5    -> implicit membrane potential retrained on ff_3.0's core (2.5)
+    T_ref_K.dat    -> kelvin of one T_up, 321.8 (measured, plan.md Phase 54)
+    martini.h5     -> MARTINI non-bonded spline tables on ff_3.0's scale (2.6)
 ```
 
 **`parameters/ff_3.0` is ff3.0, the release** (since 2026-12-19): the six files of the ff3.0 training's epoch-03
@@ -662,7 +668,7 @@ md5-checked (`rama.dat` `4058b86c`). It was trained from ff2.1 with ff2.1's own 
 (`training/ConDiv.py`, the depths by `training/rama_basin.py`) on the Upside 3 engine (`ff30.md`). Before 12-19 the
 directory held pre30 (`ff30_gdepth_dt009`, md5-identical to `$P/parameters/ff_3.0_gdepth`) and `parameters/ff_3.1`
 held pre31 (deleted 12-19); both are in git history. Build configs from all six files with the default
-`--environment-potential-type=1`, and take `martini.h5` from `ff_2.1`. The seventh file, `membrane.h5` (since
+`--environment-potential-type=1`. `T_ref_K.dat` and `martini.h5` (since 2026-12-23) serve the hybrid. The other file, `membrane.h5` (since
 2026-12-22), is the membrane retraining's (2.5); `example/08.MembraneSimulation/1.channel.run.py` runs it. The other
 examples name ff_2.1 and `common/rama.dat`, so a run of theirs on ff3.0 changes both; the hybrid
 preparation takes it by `--force-field ff_3.0` (`example/16.MARTINI/readme.md`).

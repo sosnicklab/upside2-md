@@ -10,7 +10,7 @@ into per-residue hydrogen–deuterium exchange (HDX) protection and uptake:
 
 Protein and environment couple through the Upside side-chain–environment (SC-env) and
 backbone–environment (BB-env) interface potentials. Every non-bonded interaction is read from
-pre-built spline tables in `parameters/ff_2.1/martini.h5`; the C++ engine does no unit conversion
+pre-built spline tables in the force field's `martini.h5`; the C++ engine does no unit conversion
 (dry-MARTINI → Upside units are applied once, at h5-build time).
 
 HDX free energies come from **equilibrium open probabilities**, not simulated labeling time. A single
@@ -45,11 +45,12 @@ source ../../.venv/bin/activate
 source ../../source.sh
 ```
 
-Build the consolidated dry-MARTINI force-field file once (and whenever its inputs change; writes
-`parameters/ff_2.1/martini.h5`). `run.py` does this automatically if the file is missing:
+Each protein force field has its own dry-MARTINI file, `parameters/<force field>/martini.h5`, because the kJ/mol of
+one E_up comes from the force field's temperature calibration (`T_ref_K.dat`, the kelvin of one T_up). Both releases
+ship it. Rebuild it when its inputs change; `run.py` does this automatically if the file is missing:
 
 ```bash
-python ../../py/martini_build_tables.py --upside-home ../../
+python ../../py/martini_build_tables.py --force-field ff_3.0 --upside-home ../../ --force
 ```
 
 ---
@@ -128,8 +129,10 @@ Without `--opm-reference` the stage-7.0 solvation gate cannot run (the belt is u
 
 `--force-field` (or `FORCE_FIELD`; `run.py`'s `force_field`) names the protein force field, a directory under
 `parameters/`: `ff_2.1`, or `ff_3.0` (ff3.0, the retrained release). A force field that ships its own
-`rama.dat` uses it, the others `common/rama.dat`. The side-chain/lipid table in `martini.h5` is built from ff_2.1's
-`sidechain.h5`, so the preparation refuses a force field with other rotamer states (ff_3.0 keeps ff_2.1's).
+`rama.dat` uses it, the others `common/rama.dat`. Its `T_ref_K.dat` sets
+what a kelvin is in T_up (350.588 K per T_up for ff_2.1, 321.8 K for ff_3.0), and its `martini.h5` is built on that
+scale and on the rotamer states of its `sidechain.h5`. dry-MARTINI's 303.15 K, the default `--temperature`, is
+0.8647 T_up for ff_2.1 and 0.9420 for ff_3.0.
 
 Common knobs (CLI flags or the matching `UPPER_CASE` environment variables): `--salt-molar`,
 `--protein-pbc-margin`, `--eq-6*-nsteps`, `--prod-70-nsteps`, `--temperature`, `--prep-seed`, `--seed`.
@@ -153,8 +156,8 @@ frame with the walker label it held, archives the block's `/output` as `output_p
 seed (`stage_seed(randomseed, "remd.segment<N>")`). A block queues the next one until `n_blocks` blocks are done;
 raise `n_blocks` and re-run `run.py` to extend. The chain stops at an engine error; nothing is rolled back.
 
-**Temperature ladder.** 48 replicas spanning 0.70–0.90 T_up (≈ 245–316 K; the physiological target
-0.8647 T_up = 303 K sits near the top). Spacing is uniform in √T so the exchange acceptance is roughly
+**Temperature ladder.** 48 replicas spanning 245–316 K (`T_low_K`, `T_high_K`; 0.70–0.90 T_up for ff_2.1,
+0.7626–0.9805 for ff_3.0; the physiological target, 303 K, sits near the top). Spacing is uniform in √T so the exchange acceptance is roughly
 constant along the ladder — `run.py` builds it with `np.linspace(√T_low, √T_high, n_rep)**2` and the
 neighbour swap sets with `ru.swap_table2d`.
 
@@ -210,7 +213,7 @@ protection-state, uptake, stability, and summary scripts. A single production ru
 and used as the uptake, stability and plotted temperature. A ladder has no one temperature, so a REMD analysis
 names its target with `HDX_T_UP` (it must lie on the ladder); `PLOT_T_TARGETS` sets the plotted ones (default `HDX_T_UP`).
 
-For the 48-replica REMD output:
+For the 48-replica REMD output (ff_2.1; on ff_3.0 the same 303 K is `HDX_T_UP=0.9420`):
 
 ```bash
 N_REP=48 HDX_T_UP=0.8647 HYBRID_SOURCE_DIR=/path/to/replicas \

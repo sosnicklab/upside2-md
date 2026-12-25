@@ -50,6 +50,7 @@ from martini_prepare_system_lib import (
     write_hybrid_mapping_h5,
     write_pdb,
 )
+from upside_units import DRY_MARTINI_TEMPERATURE_K, energy_conversion_kj_per_eup, temperature_up
 
 
 PY_DIR = Path(__file__).resolve().parent
@@ -60,7 +61,6 @@ DEFAULT_NPT_INTERVAL = 10
 # Monte-Carlo barostat lateral step: exp(+-mc_dmax_xy) per trial (~1% box change), tuned for a
 # reasonable acceptance rate on a dry-MARTINI membrane.
 DEFAULT_NPT_MC_DMAX_XY = 0.01
-DEFAULT_MARTINI_ENERGY_CONVERSION = 2.914952774272
 DEFAULT_MARTINI_LENGTH_CONVERSION = 10.0
 MARTINI_MD_INTEGRATOR = "v"
 MARTINI_MD_TIME_STEP = 0.009
@@ -1088,6 +1088,7 @@ def stage_conversion_env(args, npt_enable: int, lipidhead_fc: float, dynamics_ph
         "UPSIDE_MARTINI_ENERGY_CONVERSION": str(args.martini_energy_conversion),
         "UPSIDE_MARTINI_LENGTH_CONVERSION": str(args.martini_length_conversion),
         "UPSIDE_MARTINI_DYNAMICS_PHASE": dynamics_phase,
+        "UPSIDE_DOPC_REFERENCE_TEMPERATURE_UP": str(args.temperature),
         "UPSIDE_NPT_ENABLE": str(int(npt_enable)),
         # Tensionless (zero lateral pressure) dry-MARTINI membrane barostat.
         "UPSIDE_NPT_TARGET_PXY": "0.0",
@@ -1490,10 +1491,10 @@ def normalize_hybrid_workflow_args(args):
     args.itp_dir = args.upside_home / "example" / "16.MARTINI" / "dryMARTINI_itp"
     # The protein force field: a directory under parameters/ (ff_2.1, or ff_3.0, the retrained release). A
     # force field whose training changed the Ramachandran library ships its own rama.dat, as the benchmark reads it.
-    # martini.h5's side-chain/lipid table is built from the rotamer library of ff_2.1's sidechain.h5
-    # (martini_build_tables.py), so the force field must carry that library (validate_hybrid_workflow_args).
+    # martini.h5 is the force field's own (martini_build_tables.py): its E_up is that of the force field's temperature
+    # calibration, and its side-chain/lipid table is built from the rotamer states of the force field's sidechain.h5.
     ff_dir = args.upside_home / "parameters" / args.force_field
-    args.martini_h5 = args.upside_home / "parameters" / "ff_2.1" / "martini.h5"
+    args.martini_h5 = ff_dir / "martini.h5"
     args.upside_rama_library = (ff_dir / "rama.dat" if (ff_dir / "rama.dat").exists()
                                 else args.upside_home / "parameters" / "common" / "rama.dat")
     args.upside_rama_sheet_mixing = ff_dir / "sheet"
@@ -1502,7 +1503,9 @@ def normalize_hybrid_workflow_args(args):
     args.upside_reference_state_rama = args.upside_home / "parameters" / "common" / "rama_reference.pkl"
     args.npt_interval = DEFAULT_NPT_INTERVAL
     args.npt_mc_dmax_xy = DEFAULT_NPT_MC_DMAX_XY
-    args.martini_energy_conversion = DEFAULT_MARTINI_ENERGY_CONVERSION
+    args.martini_energy_conversion = energy_conversion_kj_per_eup(ff_dir)
+    if args.temperature is None:
+        args.temperature = temperature_up(ff_dir, DRY_MARTINI_TEMPERATURE_K)
     args.martini_length_conversion = DEFAULT_MARTINI_LENGTH_CONVERSION
     args.extract_vtf_script = workflow_path(args.extract_vtf_script).resolve()
     args.continue_stage_70_from = workflow_path(args.continue_stage_70_from).resolve() if args.continue_stage_70_from else None
@@ -1545,7 +1548,8 @@ def add_hybrid_workflow_arguments(parser):
                              "(0 = measure it from the packed lipids' PO4 beads)")
     parser.add_argument("--protein-orientation-mode", choices=["input", "lay-flat", "opm"], default=Config.text("PROTEIN_ORIENTATION_MODE", "opm"))
     parser.add_argument("--protein-pbc-margin", type=float, default=Config.floating("PROTEIN_PBC_MARGIN", 15.0))
-    parser.add_argument("--temperature", type=float, default=Config.floating("TEMPERATURE", 0.8647))
+    parser.add_argument("--temperature", type=float, default=os.environ.get("TEMPERATURE"),
+                        help="simulation temperature in T_up (default: dry-MARTINI's 303.15 K on the force field's calibration)")
     parser.add_argument("--thermostat-timescale", type=float, default=Config.floating("THERMOSTAT_TIMESCALE", 5.0))
     parser.add_argument("--thermostat-interval", type=int, default=Config.integer("THERMOSTAT_INTERVAL", -1))
     # CHARMM-GUI step6.0 and step6.1 each run 5000 steepest-descent steps.
@@ -1610,19 +1614,6 @@ def parse_hybrid_workflow_args(argv):
     return args
 
 
-# The datasets of sidechain.h5 that martini_build_tables.py builds martini.h5's side-chain/lipid table from: the
-# rotamer library's residue order, bead counts and per-state chi rows. Training changes the library's energies and
-# bead placement, not these.
-SIDECHAIN_TABLE_DATASETS = ("restype_order", "rotamer_start_stop_bead", "restype_and_chi_and_state")
-
-
-def rotamer_library_differences(sidechain_path, table_sidechain_path):
-    import h5py
-
-    with h5py.File(sidechain_path, "r") as h5, h5py.File(table_sidechain_path, "r") as table_h5:
-        return [name for name in SIDECHAIN_TABLE_DATASETS if not np.array_equal(h5[name][:], table_h5[name][:])]
-
-
 def validate_hybrid_workflow_args(args):
     if not args.upside_executable.exists():
         raise FileNotFoundError(args.upside_executable)
@@ -1644,12 +1635,6 @@ def validate_hybrid_workflow_args(args):
     for path in required:
         if not path.exists():
             raise FileNotFoundError(path)
-    table_sidechain = args.upside_home / "parameters" / "ff_2.1" / "sidechain.h5"
-    differing = rotamer_library_differences(args.upside_sidechain, table_sidechain)
-    if differing:
-        raise ValueError(f"{args.upside_sidechain} differs from {table_sidechain} in {', '.join(differing)}, the "
-                         f"rotamer library martini.h5's side-chain/lipid table is built from; {args.force_field} "
-                         f"needs its own table")
     require_bilayer_lipids(args.upside_home, args.lipid_name)
     lipid_diffusion_targets(active_lipid_names())
     # The belt is the protein's published hydrophobic band, so it only exists if an OPM reference was

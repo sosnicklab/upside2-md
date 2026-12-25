@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 """Build dry-MARTINI spline tables from ITP-derived parameters.
 
-    python py/martini_build_tables.py [--upside-home <repo>] [--force]
+    python py/martini_build_tables.py --force-field <name> [--upside-home <repo>] [--force]
 
-writes parameters/ff_2.1/martini.h5 (the /particles and /sc_table groups). The number of parallel
+writes parameters/<name>/martini.h5 (the /particles and /sc_table groups), in the E_up of that force field's
+calibration (T_ref_K.dat) and with the rotamer states of its sidechain.h5. The number of parallel
 table-build workers comes from UPSIDE_MARTINI_TABLE_WORKERS, then the Slurm CPU allocation, then the
 local CPU count.
 """
@@ -27,12 +28,11 @@ from martini_itp_reader import (
     parse_itp_file,
     sc_target_label,
 )
+from upside_units import DRY_MARTINI_TEMPERATURE_K, energy_conversion_kj_per_eup, temperature_up
 
 COULOMB_K_DRY_KJ_NM = 138.935458 / 15.0
-ENERGY_CONVERSION_KJ_PER_EUP = 2.914952774272
 LENGTH_CONVERSION_A_PER_NM = 10.0
 ANGSTROM_TO_NM = 0.1
-DEFAULT_PRODUCTION_TEMP_UPSIDE = 0.8647
 PARTICLES_GRID_N = 1000
 # The grid starts above zero because the dry-MARTINI pair potential diverges at r = 0 and the table must
 # BE that potential, not a variant of it. 0.3 A is far inside anything reachable: the repulsive core there
@@ -354,7 +354,7 @@ def _build_particles_group(
     atomtypes: List[str],
     pair_params: Dict[Tuple[str, str], Dict[str, float]],
     active_atom_types: Set[str],
-    energy_conv: float = ENERGY_CONVERSION_KJ_PER_EUP,
+    energy_conv: float,
     length_conv: float = LENGTH_CONVERSION_A_PER_NM,
 ) -> None:
     active_types = [t for t in atomtypes if t in active_atom_types]
@@ -482,11 +482,11 @@ def _run_sc_task(
     cb_anchor_nm: List[float],
     cb_vector_unit: List[float],
     sidechain_bead_frame_angles: List[float],
-    temperature: float,
+    kbt_kj_mol: float,
     dist_min_nm: float = NUMERICAL_DISTANCE_GUARD_NM,
 ) -> Dict[str, Any]:
     """The table of every rotamer state of `residue` against one target: at each (r, theta) node the free energy at
-    `temperature` of the target over the state's conformers, the rotations of their beads about the CB vector, and
+    `kbt_kj_mol` of the target over the state's conformers, the rotations of their beads about the CB vector, and
     the target directions binned onto the theta node."""
     positions = np.asarray(conformer_bead_positions_nm, dtype=np.float64)
     n_conformer, n_bead = positions.shape[:2]
@@ -534,7 +534,6 @@ def _run_sc_task(
     if min(len(d) for d in node_directions) == 0:
         raise RuntimeError(f"A theta node gets no target direction for {residue} target {target_type}")
     node_weight = [np.tile(bin_weight[d, k], len(bead_frame_angles)) for k, d in enumerate(node_directions)]
-    kbt_kj_mol = float(temperature) * ENERGY_CONVERSION_KJ_PER_EUP
 
     state_energy = np.zeros((len(state_start), n_radial, n_angle), dtype=np.float64)
     for ir, r_nm in enumerate(r_values):
@@ -569,6 +568,8 @@ def _build_sc_table_group(
     pair_params: Dict[Tuple[str, str], Dict[str, float]],
     conformers: Dict[str, Dict[str, Any]],
     active_targets: List[Tuple[str, float]],
+    energy_conv: float,
+    kbt_kj_mol: float,
 ) -> None:
     """Write /sc_table for every (residue, environment target), a target being a bead type with its
     topology charge (`active_targets` holds (type, charge) pairs), from each residue's rotamer-state
@@ -621,7 +622,7 @@ def _build_sc_table_group(
                     "cb_anchor_nm": cb_anchor_nm,
                     "cb_vector_unit": cb_vector_unit,
                     "sidechain_bead_frame_angles": sidechain_bead_frame_angles,
-                    "temperature": float(DEFAULT_PRODUCTION_TEMP_UPSIDE),
+                    "kbt_kj_mol": kbt_kj_mol,
                     "dist_min_nm": NUMERICAL_DISTANCE_GUARD_NM,
                 }
             )
@@ -667,7 +668,7 @@ def _build_sc_table_group(
     g.create_dataset("grid_ang", data=np.asarray(r_values) * LENGTH_CONVERSION_A_PER_NM, dtype=np.float32)
     g.create_dataset("theta_grid", data=np.asarray(theta_grid), dtype=np.float32)
     g.create_dataset("rotamer_count", data=rc, dtype=np.float32)
-    g.create_dataset("rotamer_full_energy_eup", data=r_full / ENERGY_CONVERSION_KJ_PER_EUP, dtype=np.float32)
+    g.create_dataset("rotamer_full_energy_eup", data=r_full / energy_conv, dtype=np.float32)
 
     print(
         f"  sc_table: {len(residues)} residues x {len(targets)} targets, "
@@ -778,36 +779,40 @@ def build_martini_h5(
     output_path: Path,
     dry_ff_path: Path,
     martinize_path: Path,
-    sidechain_lib_path: Path,
+    ff_dir: Path,
 ) -> None:
-    """Generate martini.h5 with both the particle and sidechain groups."""
+    """Generate the martini.h5 of the force field in `ff_dir`, with both the particle and sidechain groups."""
     output_path = Path(output_path).expanduser().resolve()
     dry_ff_path = Path(dry_ff_path).expanduser().resolve()
     martinize_path = Path(martinize_path).expanduser().resolve()
-    sidechain_lib_path = Path(sidechain_lib_path).expanduser().resolve()
+    ff_dir = Path(ff_dir).expanduser().resolve()
+    energy_conv = energy_conversion_kj_per_eup(ff_dir)
+    kbt_kj_mol = temperature_up(ff_dir, DRY_MARTINI_TEMPERATURE_K) * energy_conv
     atomtypes, pair_params = parse_dry_forcefield(dry_ff_path)
     residue_map = load_martini_forcefield(martinize_path, "martini22")
     conformers = _sidechain_conformers(
-        sidechain_lib_path, martinize_path, [r for r in CANONICAL_RESIDUES if residue_map[r]]
+        ff_dir / "sidechain.h5", martinize_path, [r for r in CANONICAL_RESIDUES if residue_map[r]]
     )
     environment_targets = _environment_targets(dry_ff_path)
 
     def _writer(h5: h5py.File) -> None:
-        _build_particles_group(h5, atomtypes, pair_params, set(atomtypes))
-        _build_sc_table_group(h5, residue_map, pair_params, conformers, active_targets=environment_targets)
+        _build_particles_group(h5, atomtypes, pair_params, set(atomtypes), energy_conv)
+        _build_sc_table_group(h5, residue_map, pair_params, conformers, environment_targets, energy_conv, kbt_kj_mol)
 
     _write_h5_atomically(output_path, _writer)
     print(f"Built {output_path}")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Build parameters/ff_2.1/martini.h5.")
+    parser = argparse.ArgumentParser(description="Build the martini.h5 of a protein force field.")
+    parser.add_argument("--force-field", required=True, help="a directory under parameters/ (e.g. ff_2.1 or ff_3.0)")
     parser.add_argument("--upside-home", type=Path, default=Path(__file__).resolve().parent.parent,
                         help="repository root (default: the one holding this script)")
     parser.add_argument("--force", action="store_true", help="rebuild an existing martini.h5")
     args = parser.parse_args()
     root = args.upside_home.expanduser().resolve()
-    output = root / "parameters" / "ff_2.1" / "martini.h5"
+    ff_dir = root / "parameters" / args.force_field
+    output = ff_dir / "martini.h5"
     if output.exists() and not args.force:
         print(f"{output} exists; pass --force to rebuild it")
     else:
@@ -815,5 +820,5 @@ if __name__ == "__main__":
             output_path=output,
             dry_ff_path=root / "example" / "16.MARTINI" / "dryMARTINI_itp" / "dry_martini_v2.1.itp",
             martinize_path=root / "py" / "martinize.py",
-            sidechain_lib_path=root / "parameters" / "ff_2.1" / "sidechain.h5",
+            ff_dir=ff_dir,
         )

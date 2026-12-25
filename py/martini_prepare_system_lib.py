@@ -1346,7 +1346,7 @@ def convert_stage(pdb_id, stage, run_dir, runtime_pdb):
             numerical_time_step = float(os.environ.get("UPSIDE_MARTINI_TIME_STEP_UP", "0.009"))
             protein_time_ps = float(os.environ.get("UPSIDE_PROTEIN_TIME_PS_PER_STEP", "40.0"))
             martini_time_factor = float(os.environ.get("UPSIDE_MARTINI_TIME_FACTOR", "4.0"))
-            reference_temperature = float(os.environ.get("UPSIDE_DOPC_REFERENCE_TEMPERATURE_UP", "0.8647"))
+            reference_temperature = float(os.environ["UPSIDE_DOPC_REFERENCE_TEMPERATURE_UP"])
             raw_relaxation_ps = float(os.environ.get("UPSIDE_DRY_MARTINI_RELAXATION_PS", "4.0"))
             dynamics_phase = os.environ["UPSIDE_MARTINI_DYNAMICS_PHASE"]
             lipid_names = list(active_lipid_names())
@@ -2143,7 +2143,7 @@ def inject_stage7_sc_table_nodes(
             missing_text = ", ".join(missing_sc_datasets)
             raise SystemExit(
                 f"ERROR: {martini_h5} is missing required rotamer-resolved SC datasets: {missing_text}. "
-                "Regenerate martini.h5 via build_martini_h5()."
+                "Regenerate it with py/martini_build_tables.py."
             )
         restype_order = decode_string_array(sc_grp["restype_order"])
         target_order = decode_string_array(sc_grp["target_order"])

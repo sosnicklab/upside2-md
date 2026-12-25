@@ -475,7 +475,9 @@ S1's gate is in section 3.
 
 ### 5.3 Plan (A+)
 
-1. [ ] The units module and `/input/units`. Each force-field directory carries its calibration record (`T_ref_K`,
+1. [ ] The units module and `/input/units`. Begun 12-23 for the hybrid: `py/upside_units.py` reads `T_ref_K.dat` (both
+   force fields have one), and the table builder, the preparation and `run.py` take E_up and T_up from it;
+   `/input/units` and the other sites remain. Each force-field directory carries its calibration record (`T_ref_K`,
    from its measured c, section 6). The same record is what S7 checks (9.3).
 2. [ ] Every Python site moved onto the module.
 3. [ ] The hard-coded `*10.0` and the duplicated literals (5.1).
@@ -556,8 +558,10 @@ prediction", read 10-29 from the local PDF (findings 11b gives its path).
    * The mapping stays fixed through S5, so a term that changes stability changes the model's stability instead of
      the temperature scale.
 2. **Upside 3's own calibration (S6).** The released force field's c is measured the same way.
-   * Its `T_ref_K` goes into its parameter directory (5.3 item 1).
-   * The MARTINI tables are rebuilt if it moves, since the dry-MARTINI conversion uses the same calibration.
+   * Measured for ff3.0 (12-23, plan.md Phase 54): c 0.640 [0.630, 0.650] (Rg), 298 K at T_up 0.926 [0.913, 0.941],
+     so T_ref_K 321.8 [316.5, 326.5]. ff2.1 on the same engine: c 0.680, T_up 0.872, T_ref_K 341.6.
+   * Its `T_ref_K` is in its parameter directory (`T_ref_K.dat`, 12-23), and its own `martini.h5` is built on that scale,
+     since the dry-MARTINI conversion uses the same calibration. ff2.1 keeps 350.588 K and its tables.
 3. **Per-experiment readings.** Peng's practice, a temperature per protein matched to dG_global, removes global
    stability from the comparison and answers a different question. It may be reported beside the fixed mapping, never
    in its place. H1 read ubiquitin at 273 and 300 K.
@@ -572,8 +576,8 @@ Two points bear on the mappings:
 
 1. [ ] The base's c (S3): 14-replica T-REMD of Peng's 13 mini-proteins under the base, two-state fits, eq. S16. Peng's
    ladders and lengths are in his SI. Running since 12-10 for ff2.1 on the tear-fixed engine (plan.md Phase 54).
-2. [ ] Upside 3's c (S6), the same procedure on the release candidate; then the MARTINI tables if c moved. Running
-   since 12-10 for ff3.0 (`f34_03`), beside step 1 (plan.md Phase 54).
+2. [x] Upside 3's c (S6), the same procedure on the release candidate, and the MARTINI tables on it: done for ff3.0
+   (`f34_03`) 12-23 (plan.md Phase 54).
 
 ## 7. The base force field (S3)
 
@@ -2235,19 +2239,18 @@ candidate is tested on every set of 2.3:
 
 ### 9.2 Calibration
 
-Upside 3's own c (6.3 item 2, 6.4 item 2). Its `T_ref_K` goes into the force field's parameter directory. The MARTINI
-tables are rebuilt if c moved.
+Upside 3's own c (6.3 item 2, 6.4 item 2), with its `T_ref_K.dat` and `martini.h5` in the force field's parameter
+directory. Done for ff3.0 12-23 (plan.md Phase 54 step 9); a later release needs the same.
 
 ### 9.3 Refusing ff2.1
 
 * **The user's words.** 10-19: "Later in the stage we should make it refuse to run ff2.1 (not yet ...)". 10-22: "keep
   ff2.1 useable for now". The records say nothing of how.
 * **When.** At release, after S6. Until then H3, B0's comparisons and S1's validation run ff2.1 on Upside 3.
-* **Constraint.** pre31 and pre32 share five files with ff2.1, and every force field's hybrid reads
-  `ff_2.1/martini.h5` (A234). So a refusal by file content would refuse them too.
+* **Constraint.** pre31 and pre32 share five files with ff2.1, so a refusal by file content would refuse them too.
 * **How (proposal, 11 item 11).**
-  * Each Upside 3 force-field directory carries the units record of 5.3 item 1 (`T_ref_K`), which ff2.1's directory
-    does not.
+  * Each Upside 3 force-field directory carries the units record of 5.3 item 1 (`T_ref_K.dat`). ff2.1's
+    directory has one too while the hybrid still runs it, and loses it when the refusal comes.
   * The config writer requires it and copies it into `/input/units`, and the engine refuses a config without
     `/input/units`.
   * The check is by directory, so the shared files are not caught.

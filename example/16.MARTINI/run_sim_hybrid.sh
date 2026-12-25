@@ -42,8 +42,8 @@ done
 PDB_ID="${PDB_ID:-1rkl}"
 # Protein force field, a directory under parameters/ (ff_2.1, or ff_3.0, the retrained release)
 FORCE_FIELD="${FORCE_FIELD:-ff_2.1}"
-# dry-MARTINI is parameterised at 303.15 K = 0.8647 T_up
-TEMPERATURE="${TEMPERATURE:-0.8647}"
+# dry-MARTINI is parameterised at 303.15 K, in T_up by the force field's temperature calibration (T_ref_K.dat)
+TEMPERATURE="${TEMPERATURE:-$(python3 "${PROJECT_ROOT}/py/upside_units.py" "${UPSIDE_HOME}/parameters/${FORCE_FIELD}" 303.15)}"
 
 # Full-resolution dynamics use one g-JF step for every physical degree of freedom. Production maps the
 # requested factor-four-corrected 40 ps clock onto the bare mobility of each MARTINI particle, each lipid's
@@ -52,7 +52,6 @@ TEMPERATURE="${TEMPERATURE:-0.8647}"
 # Molecular lipid COM diffusion remains an independently measured validation observable.
 export UPSIDE_PROTEIN_TIME_PS_PER_STEP="${UPSIDE_PROTEIN_TIME_PS_PER_STEP:-40.0}"
 export UPSIDE_MARTINI_TIME_FACTOR="${UPSIDE_MARTINI_TIME_FACTOR:-4.0}"
-export UPSIDE_DOPC_REFERENCE_TEMPERATURE_UP="${TEMPERATURE}"
 export UPSIDE_DRY_MARTINI_RELAXATION_PS="${UPSIDE_DRY_MARTINI_RELAXATION_PS:-4.0}"
 
 RUNTIME_PDB_ID="${RUNTIME_PDB_ID:-${PDB_ID}_hybrid_full}"
@@ -136,10 +135,10 @@ find_latest_stage7() {
 }
 
 ensure_martini_parameter_files() {
-    local martini_h5="${UPSIDE_HOME}/parameters/ff_2.1/martini.h5"
+    local martini_h5="${UPSIDE_HOME}/parameters/${FORCE_FIELD}/martini.h5"
     if [ ! -f "${martini_h5}" ]; then
         echo "MARTINI force-field file missing. Generating..."
-        python3 "${PROJECT_ROOT}/py/martini_build_tables.py" --upside-home "${UPSIDE_HOME}"
+        python3 "${PROJECT_ROOT}/py/martini_build_tables.py" --force-field "${FORCE_FIELD}" --upside-home "${UPSIDE_HOME}"
     fi
 }
 

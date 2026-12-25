@@ -166,7 +166,7 @@ Rules:
 * A wrapper that sets up the environment itself sets `UPSIDE_SKIP_SOURCE_SH=1` before invoking
   lower-level workflow scripts, so they do not re-enter the local-only bootstrap.
 * Never pipe `source <env file>`: the pipe runs it in a subshell and the environment is lost.
-* Submit through midway2 (Default Cluster below), and verify a new environment on a compute node
+* Submit CPU jobs through midway2 and GPU jobs to beagle3 (Which Partition a Job Goes To, below), and verify a new environment on a compute node
   (`command -v python3`, `python3 -V`, the imports the job needs) before submitting a fleet.
 
 Example wrapper skeleton:
@@ -252,6 +252,10 @@ compute node.
 
 ### Upside Unit Conversions
 
+The kelvin of 1 T_up is each force field's temperature calibration, in `parameters/<force field>/T_ref_K.dat` (read by
+`py/upside_units.py`), and E_up in kJ/mol follows from it. The table is ff_2.1's scale (Peng's FF2). ff_3.0's is
+321.8 K and 2.6756 kJ/mol, so its pressure and compressibility values differ by the same ratio.
+
 | Quantity | Upside Unit | Standard Equivalent |
 | --- | --- | --- |
 | **Energy** | 1 E_up | 2.914952774272 kJ/mol |
@@ -271,11 +275,33 @@ Training artifacts under `SC-training/` stay in native dry-MARTINI units.
 * The simulation code must not bake dry-MARTINI to Upside conversion numbers into the training artifacts.
 * The native dry-MARTINI to Upside unit conversion happens ONCE, at h5-build time in Python, which receives the required conversion factors as explicit parameters. The runtime h5 force-field files and configs therefore store Upside-unit values (energies in `E_up`, lengths in Angstrom), and the simulation code (C++ engine) performs NO unit conversion — it reads the pre-converted spline tables directly.
 
-### Default Cluster for Remote Jobs
+### Which Partition a Job Goes To
 
-**Unless the user explicitly specifies otherwise, all remote jobs go to midway2 (broadwl partition), not midway3.**
+Two rules (user, 2026-12-25, after a second email about CPU jobs on beagle3):
 
-Midway3 (caslake) has very long Priority queue times and should only be used when midway2 is unavailable or when a job requires midway3-specific resources. Submitting from the midway3 login node routes jobs to caslake even if the script requests broadwl, so always submit training and simulation jobs through the **midway2 SSH socket** (`~/.ssh/cm-mdw2.sock`). Never send CPU work to a GPU partition (`amd`, `gpu`, `beagle3`) because it accepts the job: on `amd` and `gpu` that bills the group's GPU allocation, and on beagle3, which consumes no SUs, CPU-only jobs take the cores and memory of GPU nodes from their GPU users (a complaint 2026-12-18 ended the membrane line's CPU jobs there; `findings.md` 10.91). beagle3 takes GPU jobs only; keep their files on `/project`: `/beagle3` has a group cap of 1.39 M files. midway3's login node may be used to move or read files on the shared `/project` and `/beagle3`.
+1. **Run GPU jobs on beagle3 if it is available.** Submit from midway3 with `--partition=beagle3 --qos=beagle3` on the
+   command line, because midway3's profile sets `SBATCH_PARTITION=caslake`, which beats the script. Use midway3 `gpu` or
+   midway2 `gpu2` only when beagle3 cannot take the job. Keep the job's files on `/project`: `/beagle3` has a group cap
+   of 1.39 M files.
+2. **Never run a CPU job on a GPU node.** This holds for short jobs, tests and idle nodes, whatever the partition bills
+   and even if the scheduler accepts the job. GPU nodes are those of `beagle3`, `gpu`, `gpu2` and any partition where
+   `sinfo -p <partition> -o "%N %G"` lists a GPU.
+
+How to keep them:
+
+* A GPU job requests a GPU (`--gres=gpu:N`) and its program runs on it. The preparation, analysis and scoring of a GPU
+  workflow are CPU jobs of their own.
+* After every submission to a GPU partition, run `scontrol show job <id> | grep gres/gpu`. If it prints nothing, cancel
+  the job at once.
+* CPU jobs go to midway2 `broadwl` (default) or midway3 `caslake`. If both refuse a job, stop and report; do not look for
+  a partition that accepts it. `amd` is no substitute: its nodes have no GPU, but it bills the group's GPU allocation
+  (`findings.md` 10.5).
+
+### Default Cluster for CPU Jobs
+
+**Unless the user explicitly specifies otherwise, all CPU jobs go to midway2 (broadwl partition), not midway3.**
+
+Midway3 (caslake) has very long Priority queue times and should only be used when midway2 is unavailable or when a job requires midway3-specific resources. Submitting from the midway3 login node routes jobs to caslake even if the script requests broadwl, so always submit CPU training and simulation jobs through the **midway2 SSH socket** (`~/.ssh/cm-mdw2.sock`). midway3's login node may be used to move or read files on the shared `/project` and `/beagle3`, and to submit beagle3 GPU jobs.
 
 ```bash
 # Submit to midway2:
@@ -298,8 +324,8 @@ holds `--partition=broadwl` and the excluded nodes; it is the only place a midwa
 
 | cluster | open the socket | socket |
 | --- | --- | --- |
-| midway2 (all job submission) | `expect /Users/yinhan/Documents/upside2-md/scratchpad/mdw2_master.exp` | `~/.ssh/cm-mdw2.sock` |
-| midway3 (file moves and reads) | `expect /Users/yinhan/Documents/upside2-md/scratchpad/mdw3_master.exp` | `~/.ssh/cm-mdw3.sock` |
+| midway2 (CPU job submission) | `expect /Users/yinhan/Documents/upside2-md/scratchpad/mdw2_master.exp` | `~/.ssh/cm-mdw2.sock` |
+| midway3 (beagle3 GPU jobs, file moves and reads) | `expect /Users/yinhan/Documents/upside2-md/scratchpad/mdw3_master.exp` | `~/.ssh/cm-mdw3.sock` |
 
 Both scripts read the password from `~/.bin/ssh_mdw3`, select Duo option 1 (push), and keep the socket with `ControlPersist=8h`. If midway2 refuses this IP, `scratchpad/mdw2_via_mdw3.exp` opens the midway2 socket through a live midway3 socket (`remote_jobs.md` §0).
 
