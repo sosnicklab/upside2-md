@@ -56,7 +56,7 @@ start_frame = int(os.environ.get('start_frame', '100'))  # checkme
 # 'auto' (barrier in the RMSD free-energy profile, hxfunctions_clean.rmsd_cutoff_auto), a number, or 'none'
 rmsd_cutoff = os.environ.get('rmsd_cutoff', 'auto').strip().lower()  # checkme
 
-HXMS_method = os.environ.get('HXMS_method', 'D_norm_uptake')  # checkme
+HXMS_method = os.environ.get('HXMS_method', 'stretch_exp')  # checkme
 protein_state = os.environ.get('protein_state', 'pd9')  # checkme
 exp_data_file = os.environ.get('exp_data_file', 'GlpG psWT Sub final peptides up sum 11192024.csv')  # checkme
 skip_experiment_data = bool_env('skip_experiment_data', False)
