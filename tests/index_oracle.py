@@ -17,7 +17,7 @@ import tables as tb
 UPSIDE_HOME = os.environ['UPSIDE_HOME']
 PARAM = UPSIDE_HOME + '/parameters/'
 ITP_DIR = UPSIDE_HOME + '/example/16.MARTINI/dryMARTINI_itp/'   # martini_prepare_system.py:1496
-E_UP_KJ = 2.914952774272   # kJ/mol per E_up (CLAUDE.md unit table)
+E_UP_KJ = 2.914952774272   # kJ/mol per E_up (AGENTS.md unit table)
 N_BIT_ROTAMER = 4          # bead_interaction.h:145
 MAX_ROWS = 200
 

@@ -257,7 +257,7 @@ ff2.1 useable for now").
    and glpG hybrid simulation with ff2.1, on midway2, as a validation for our entire debug"); runs finished 11-02
    (remote_jobs.md §1 line 3).
    1. [x] D9 by design (a), A231: a required per-element `sequence_id`, the exclusion key of sequence-distance nodes.
-   2. [x] The Upside 3 tree `/beagle3/trsosnic/yinhan/upside3` with `env_upside3.sh` (CLAUDE.md "Shared Upside
+   2. [x] The Upside 3 tree `/beagle3/trsosnic/yinhan/upside3` with `env_upside3.sh` (AGENTS.md "Shared Upside
       Deployment"), separate because running campaigns read the shared deployment.
    3. [ ] Peng: 16 proteins x {native, denovo} by `ff3_benchmark/bench_run.py`'s protocol, ff_2.1, in
       `/beagle3/trsosnic/yinhan/upside3_validation/peng/`, against the released-ff2.1 arms on the pre-audit binary.
@@ -299,7 +299,7 @@ ff2.1 useable for now").
    Still with the user: `upside3.md` 11.
 6. [x] Git is the user's; `tests/` and `example/15.SpatialTransformation/calc_rmsd.py` are committed (checked 12-13).
 
-**Revised decisions** (CLAUDE.md Development Rules, 10-19): martini-dev is Upside 3 and master is not changed; ff2.1
+**Revised decisions** (AGENTS.md Development Rules, 10-19): martini-dev is Upside 3 and master is not changed; ff2.1
 runs for development until refusal; the harness is `tests/`, its outputs in `scratchpad/upside3_audit/`.
 
 **Harness and pass 1 (10-19 to 10-21).** `tests/` (`fixtures.py`, `node_fd.py`, `regress.py`, `line_integral.py`,
@@ -658,7 +658,7 @@ accuracy, BBA and BBL on pre-audit Upside 2 builds, and for TM4 on an Upside 3 t
    the derivative of KL(SARW || unfolded), (p_U - p_S)/T + Cov_S(V_other, w)/T^2 (10.65), contrastive for the rest until
    Phase 44 step 5 (b); a relaxation visit before the first update, and parameter averaging (user 11-23). Its run
    `ff3x_u3r` passed test 1 at every epoch, `ur_02` alone all four (findings 1.47).
-8. [ ] Records: CLAUDE.md ("Shared Upside Deployment", the training tree), `upside3.md` 5.4, `remote_jobs.md`.
+8. [ ] Records: AGENTS.md ("Shared Upside Deployment", the training tree), `upside3.md` 5.4, `remote_jobs.md`.
 9. [ ] BBA's recurring loss (user 11-25: "we might need a ff design change to accomendate for failures like BBA";
    findings 1.47). Split at `ur_03` (`checks/ff3x_u3r_20261123/nse_dse_split/`): E_beta's weakening is the DSE's, the
    burial scale's fall the NSE's; taken up in Phase 44. Open: the next trainer records NSE and DSE separately for every
@@ -1484,8 +1484,81 @@ bond at 0 with the same k (30) as trans and `CPR`; the device engine already tak
    attribute outside `/input/args` (`checks/cis_20261220/cfg_all.py`, NaN-aware; its first run compared NaN as unequal,
    every glycine's `ref_pos` CB).
 
+### Phase 60 - HX-MS cooperativity analysis in upside2-md-master (STARTED 2026-12-21, user)
+User 12-21: "We are removing the CoF analysis, and replace it with analysis described in
+~/Downloads/CoopTextSept2_V3.docx and ~/Downloads/CoopSept2_fig.pptx." The work is in the published 2.x tree
+`/Users/yinhan/Documents/upside2-md-master`, folder `example/00.AnalysisScripts`, not in this repo. It is the lab's
+HX-MS procedure (stretched-exponential fit: beta_exp, beta_chem, beta_rel = beta_exp / beta_chem, dG_eff, per-residue
+beta maps, multi-state uptake overlays). User 12-24: it is "the analysis procedure we use for experiment, and the
+simulation should reproduce the same figures". Knowledge in findings 5.9 to 5.11; midway data in `remote_jobs.md`
+"Finished runs". Its notes live here (user 12-26), not in upside2-md-master.
+
+Decisions:
+- Baxa's notebooks (`last-stand-glpg.ipynb`, `last-stand-h145a.ipynb`) are the reference; step 0 equals a port of
+  them to 4e-15. Shared math in `helpers/hxfunctions_clean.py` (`fit_peptide`, `max_d_reference`, `forward_d`,
+  `chem_time_grid`, `pfave`, `rmsd_cutoff_auto`); filter thresholds are constants there, so experiment and simulation
+  share them. beta in [0, 1], log10 time; each state fitted from its raw rows (H145A replicate 1 only).
+- The simulation goes through the same procedure: step 4 supplies only each residue's open fraction
+  f = k_obs / k_chem; step 5 computes %D at the experiment's time points, pD and T (D_max 100, D_fwd 0) and fits it
+  with `fit_peptide` as state `Upside`; step 7 draws it in every figure.
+- Step 4 floors open fractions at 1/N_eff (Kish) with an `at_floor` flag, in place of the PF cap of 1000; Upside
+  peptides with every exchanging residue at the floor are not kept. Constant-T runs are analysed at their own T,
+  REMD and pooled runs at `analysis_T`.
+- RMSD filter (user 12-25: "Find a way to set up this RMSD automatically. It should be different for different
+  proteins. If automatic setup is impossible, just set it as a parameter"): `rmsd_cutoff` = `auto` | A | `none`;
+  frames above it get zero weight at the analysis T. The plan put the auto cutoff at the barrier top; it leaked
+  unfolded frames in 79HIS and moved to the native side (findings 5.11).
+- Config by module-level `os.environ.get(...)  # checkme`, as in the other scripts. Figures SciencePlots with basic
+  colours; SciencePlots added to `install_python_env.sh`.
+- The README covers Upside only (user 12-26: other MD engines are their users' responsibility); the `gromacs*`
+  helpers stay gitignored.
+
+Items:
+- [x] P0 to P4, P6: COF removed (`hxfunctions_clean.cof`, the unused `helpers/function.py` routines, step 5's COF
+  code); step 0 fits and CSVs; new `7.plot_cooperativity.py`; step 5 experiment against simulation; README, analysis.sh.
+- [x] P8 notebook alignment; P7 simulation through the procedure; P10 RMSD filter; P11 README usage guide.
+  Bugs fixed on the way: step 4 indexed a scalar T (since 095ea303); analysis.sh word-split `workflow_env` and did
+  not pass `pD_corr` to step 4; steps 2 and 3 overwrote `pdb_id`, `sim_id`, `n_rep`; step 4's legacy time-grid
+  fallback raised TypeError (3 placeholders, 4 arguments) without step 0 outputs (removed: the first glob covers it).
+- [x] P9 Upside against HX-MS on every GlpG ensemble on midway (45 cases), plus new T-REMD 0.80 to 1.05 (findings 5.10).
+- [ ] P5 deferred (scope 12-21): SI Fig 2 proteome beta_chem and the idealized curves of Figs 1 to 3.
+- [ ] Publication review (user 12-26: "do you think it is ready to be published"). Checked 12-26: pyflakes (one real
+  bug, the legacy fallback, fixed), README file references, no private paths or CoF remnants. The user committed and
+  pushed it to master (840e5887, 12-26). The full driver run is done (below); its fixes await review and commit.
+- [x] Merge master into `martini` (e2a8a933) and `martini-dev` (f3984cfc), pushed 12-26 (user: resolve
+  and merge, then push). Resolutions are in the merge commit messages and findings 5.12. Tested on GlpG 79HIS T 0.85 (steps 0,
+  4, 5, 7) against master: martini equal (step 4 open fractions within 3e-5); martini-dev differs only through its
+  temperature-dependent pK_D2O.
+- [x] Master's step 4 loaded the first `*_time_peps_*.npy` match (another state's, `pd9 H Sub`), so
+  `r_square.csv` compared 0 peptides. 12-26 (user: fix it): `select_state_file` ported to master's steps 4 and 5
+  (uncommitted). Local check: r_square now 49 peptides, every other CSV byte-identical.
+- [x] Full `analysis.sh` run from trajectories (user 12-26): midway3 job 66025096, caslake, steps 0 to 7 in 31 min,
+  exit 0 (tree and environment in remote_jobs.md, setup lessons in findings 5.13). Steps 2 and 3 equal the earlier
+  per-step arrays for all 48 replicas; with the driver's settings, steps 0 and 4 to 7 match a local run to 1e-8
+  except fit errors of 10 non-kept, ill-conditioned peptides; Table 1 WT 247-258 0.137, 249-258 0.602, 236-254
+  0.609. Fixes found by it, all in master and uncommitted: quoted Slurm env list, `ANALYSIS_SCRIPT_DIR`, step 4's
+  `HXMS_method` default `stretch_exp` (was `D_norm_uptake`, against the README table, step 5 and the driver), README
+  Slurm section (compute-node Python, libstdc++, zlib).
+- [x] Merge master fdfceff2 (the full-run fixes) into `martini` (fff7478c), `martini-dev` (98b559fe) and `upside4`
+  (2dd7e17b, new local branch tracking origin), 12-26 (user). Conflicts in `analysis.sh` and `helpers/function.py`
+  resolved as in the commit messages; the auto-merge's duplicate `select_state_file` import removed. Fake-sbatch test
+  (spool copy): pre-merge job stops at `env`, merged branches run every step with the full file name; steps 4 and 5
+  on GlpG match master's r_square. Pushed 12-26 at the user's request. Master README "Two things" -> "Three" (uncommitted).
+- [x] Group-meeting slides 25-28 on these changes (`GroupMeetings/next/update_next_hxms.py`, 12-26).
+
+Validation targets (manuscript, native numbering), all reproduced to the paper's rounding except substrate 249-259
+(0.269 against 0.26): WT TM4 206-210 beta_rel 0.52 +/- 0.04, dG 10.0; TM6 258-265 0.89 +/- 0.08, dG 10.7; H145A
+TM3 175-183 1.21, TM4 0.72, TM6 0.78. Table 1 (WT): 155-170 0.18, 184-205 0.23, 187-205 0.32, 190-202 0.33,
+225-232 0.23, 236-254 0.61, 238-266 0.45, 242-255 0.26, 247-258 0.14, 249-258 0.60, 249-259 0.34. With substrate:
+190-202 0.31, 236-254 0.43, 249-259 0.26.
+
 ## Known Errors / Blockers
 
+* **HX-MS analysis (Phase 60)**: `data-info.csv` not received from Baxa. GlpG pD 9.0 / 6.0 and 296 K were recovered
+  exactly from the notebooks' printed numbers, the all-D cutoff only to between 14 and 20 d, and t_min = 0 is assumed;
+  prestin, KvAP and SLC need their own values. Step 4's experimental T search reweights a constant-T run to other T
+  (N_eff about 1), so its T_optimal means nothing there (steps 5 and 7 do not use it). Upside's dG_eff is 0.6 to 5.5
+  kcal/mol below the experiment in every GlpG ensemble (findings 5.10).
 * **Native non-proline cis peptides in the inputs that were not re-marked** (findings 3.18; Phase 59): a FASTA `*`
   now holds such a bond cis, and the expanded set and every new preparation carry the marks. upside456 (28 bonds in 25
   proteins) and the membrane sets (5 of 45 training, 9 of 54 validation proteins) keep their old FASTA files by the

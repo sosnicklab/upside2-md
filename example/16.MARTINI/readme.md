@@ -181,7 +181,7 @@ OMP_NUM_THREADS=28 upside <id>.run.0.up ... <id>.run.47.up \
 wait on the preparation; run `run.py` on that cluster's login node, one chain per protein variant. Every job takes
 `--account`, `--time=run_time` (35:45:00, under the 36 h cap) and one node. On the CPU it takes
 `cpu_slurm_args[cluster]` (midway2: the partition and node exclusions of
-`/project/trsosnic/yinhan/slurm/midway2.args`, CLAUDE.md; midway3: caslake) with
+`/project/trsosnic/yinhan/slurm/midway2.args`, AGENTS.md; midway3: caslake) with
 `--cpus-per-task=min(n_rep, cpus_per_node)`, and sources `job_env_file`, the Upside 3 tree's environment
 (`/beagle3/trsosnic/yinhan/upside3/env_upside3.sh`). With `remd_engine = "gpu"` each REMD block takes
 `gpu_slurm_args[cluster]` (midway2: `gpu2`, a K80 or its one V100 node; midway3: `gpu` with a V100) and

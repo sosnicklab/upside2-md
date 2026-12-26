@@ -49,7 +49,7 @@ an instability.
 
 ### 1.2 NO GUARDS
 
-User directive, now a CLAUDE.md rule: no guard anywhere for any numerical problem. Removed from the
+User directive, now a AGENTS.md rule: no guard anywhere for any numerical problem. Removed from the
 engine on 2026-08-05:
 
 * `src/main.cpp`: the blow-up guard that aborted on a non-finite potential or kinetic energy, with
@@ -2376,6 +2376,144 @@ User 11-01: finite points inside off-scale TM bands in the 10-22 pre30 figures (
 * Consequences: H145A's TM2 amide 102 at -1.9 was the A61 shift. With the core test H145A raises TM6 and lowers TM5; S181T
   raises TM6 and lowers TM3; TM4 141-144 stay censored in all four but 79HIS_S115T's 142.
 
+### 5.9 The lab's HX-MS cooperativity procedure: manuscript, Baxa's notebooks and the code (2026-12-21 to 12-24; plan.md Phase 60)
+
+Sources: the manuscript `CoopTextSept2_V3.docx` ("TRS Sept 2. V3") with `CoopSept2_fig.pptx`, and Baxa's notebooks
+`last-stand-glpg.ipynb`, `last-stand-h145a.ipynb` (received 12-24). The manuscript reports experiment only; it has
+no simulation (user 12-21). Code: upside2-md-master `example/00.AnalysisScripts`, steps 0, 5, 7 and
+`helpers/hxfunctions_clean.py`.
+
+- Fit: D(t) = 100 [1 - exp(-(k_str t)^beta)] in log10 time, beta in [0, 1] (`fitstretchsig`, s = -log10 k). beta_chem
+  is the same fit to the unstructured-peptide curve, the mean of 1 - exp(-k_chem t) over the exchanging residues
+  (Start+2 to End, prolines excluded), on a grid from min(1/k_max, first time) to max(1/k_min, last time),
+  floor/ceil -/+ 1 decade, 0.2-decade steps, end excluded. beta_rel = beta_exp / beta_chem. dG_eff = RT ln PF_ave,
+  with `pfave` = 10^(s2 - s1) e^(gamma (1/b1 - 1/b2)), the ratio of log-mean exchange times (Hamuro 2021).
+- Normalization: each peptide's max-D reference is the larger of its last point before the all-D cutoff (maximized
+  over all protein states) and the all-D state's value after the cutoff. Forward exchange D_fwd, from the all-D state
+  at 0 < t <= t_min, is subtracted when t_min > 0 (KvAP, SLC, prestin; zero for GlpG). Fit points t_min < t < cutoff,
+  raw rows, no replicate averaging; peptides with <= 4 points are skipped.
+- Filters (all must hold): D_max >= 40%, Delta D_norm >= 40%, D_final,norm <= 110%, dG_eff >= 0.3 kcal/mol.
+  Residue map: 1/N_HX weighted mean of beta_rel over kept peptides with dG_eff >= 2. Effective time: geometric mean
+  over the exchanging residues of k_chem(condition) / k_chem(reference) (GlpG WT pD 9.0 against H145A pD 6.0: 997.6).
+- Conditions recovered from the notebooks' printed numbers (`data-info.csv` not received): WT pD 9.0, H145A pD 6.0,
+  296 K. They give the printed effective-time factors 997.5798291 / 997.579696 / 997.5789008 and 23-32 beta_rel
+  1.191514425 exactly; the paper's pD_read + 0.4 (9.03 / 6.02) at 296.15 K gives 1020.9 and 1.1921. The all-D cutoff
+  lies between 14 and 20 d. H145A uses replicate 1 only.
+- The port reproduces the paper: Table 1, all 11 to its rounding (weighted mean 0.327); with substrate 0.312 / 0.425 /
+  0.269 (paper 0.31 / 0.43 / 0.26); WT TM4 0.517 +/- 0.045, dG 10.04; TM6 0.888 +/- 0.079, dG 10.65; H145A 1.207 /
+  0.721 / 0.785. Table 1's +/- 0.16 is the unweighted SD (the 1/N-weighted SD is 0.151). My earlier mismatches came
+  from an own-state max-D reference, a removed beta cap (the text's "beta = 1.21" is beta_rel) and averaged H145A
+  replicates.
+- The old COF, the integral of (dD/dlog10 t)^2 over log10 t, equals 5757 beta for an ideal stretched exponential:
+  beta rescaled, over a truncated window and without a beta_chem reference. Nothing else read its outputs.
+- Data: WT `GlpG psWT Sub final peptides up sum 11192024.csv` (states pd9, pd9 SUB; `pd9 H Sub` is nearly all NaN
+  and `pD9 Repeat 2` has two points), H145A `Final H145A w reps combined up sum 10242024 ordered_good only_for all
+  peps.csv`, both in `/project2/trsosnic/yinhan/glpG-run5-REMD-wchannel-2/79HIS/1/`. Construct numbering (His tag
+  1 to 20); native = construct + 66. Baxa's readable midway directories hold simulation material only.
+
+### 5.10 Upside through the same procedure, against HX-MS on every GlpG ensemble (2026-12-24 to 12-26)
+
+Step 4 gives each residue's open fraction f = k_obs / k_chem; step 5 builds %D at the experiment's time points, pD
+and T (D_max 100, D_fwd 0) and fits it with `fit_peptide`. Kept in the experiment: WT pd9 42, H145A Rep 1 38. "In
+both" = kept in the experiment and in Upside. Null test: open fractions with their floor flags permuted over
+residues, 200 times; independent runs combined with Fisher's method. T 0.85 (298 K in step 4's mapping) unless noted.
+
+- Floor: open fractions below 1/N_eff (Kish, 1/sum w^2) are set to 1/N_eff. The old PF cap of 1000 ranked never-open
+  residues below rarely-open ones. An interim floor for never-open residues only let residues opened only in
+  near-zero-weight frames reach f = 1e-11 (implicit REMD, pooled T) and overstated WT agreement (r dG_eff 0.47 to
+  0.86). The open fraction is summed directly: 1 - mean p_protected cancels to 0 below weight 1e-16 (DDM). Equal-T
+  MBAR weights differ by up to 3e-5 (float32 reduced potentials), so the floor test uses rtol 1e-3.
+- Step 4's feature temperature was hardcoded at 1.14: a constant-T run reweighted there has N_eff = 1 of 139200.
+  Constant-T runs are now analysed at their own T. Peptides with every residue at the floor give beta_rel 1 and
+  dG_eff = RT ln N_eff by construction and are not kept.
+- Sampling alone: a uniform open fraction at the pd9 time points gives beta_rel 0.70 to 1.20 (median 1.0) and r
+  beta_rel up to 0.30 (WT) and 0.32 (H145A) against the experiment, so a single run's r beta_rel below about 0.5 is
+  within the null.
+- Ensembles: noREMD `/project2/trsosnic/yinhan/glpG-noREMD-10_13_25/glpG-run{1..4}/{79HIS,79ALA}/<T>/results`
+  (ff_2.1, 48 independent replicas at one T, 0.80 to 1.20, 3000 frames); implicit-membrane REMD
+  `/project/trsosnic/yinhan/implicit_79HIS_run3{,_r2,_r3,_r4}` (0.70 to 0.90); DDM micelle REMD
+  `/project/trsosnic/yinhan/glpG_DDM_micelle_REMD/hdx/<variant>/results`; new T-REMD
+  `/project/trsosnic/yinhan/glpG-REMD-std-20261224` (noREMD setup, 0.80 to 1.05, 2 seeds per mutant). 79HIS is
+  compared with WT, 79ALA with H145A. The channel-membrane REMD and POPE/POPG runs have no per-replica arrays.
+- H145A noREMD runs 1 to 4: r beta_rel 0.57 to 0.68 at 0.80 and 0.85 (combined P 1.5e-4, 1.2e-3), r dG_eff -0.29
+  to -0.03 (P 0.9); 28 to 30 peptides in both; dG_eff,sim median 3.3 to 3.8 against 5.0 to 5.1. At 0.90 r beta_rel
+  0.42 to 0.57.
+- WT noREMD: 11 to 18 in both at 0.80 and 0.85, nearly all with floor residues; r beta_rel 0.18 to 0.68 (combined
+  P 0.005, 0.012), r dG_eff -0.12 to 0.32 (P 0.8). Implicit REMD r1 to r4: 10 to 18 in both, r beta_rel 0.15 to
+  0.95 (P 0.002), r dG_eff -0.03 to 0.88 (P 0.15); pooled, 15 in both, r 0.87 / 0.63. DDM: 140 residues at the
+  floor (N_eff 11516 / 5041), not informative.
+- New T-REMD (N_eff about 7.6e4 at 0.85): H145A 31 to 34 in both, r beta_rel 0.47 to 0.51 (combined P 0.05), r
+  dG_eff about 0, dG_eff,sim median 2.3 to 2.9 against 5.2. The WT seeds disagree: r1 has 4 in both, r2 has 14 with
+  r 0.84 / 0.73. No better than constant T.
+- In every case the median dG_eff,sim is 0.6 to 5.5 kcal/mol below the experimental median of the same peptides;
+  the floor caps a residue at RT ln N_eff (7.0 kcal/mol at N_eff 139200).
+- Pooled runs on one T ladder must be merged per temperature before MBAR: 192 identical states stalled it for 11 h,
+  48 merged states take minutes. DDM arrays (hybrid pipeline) store a 1-D coupled potential.
+
+### 5.11 An RMSD filter for ensembles that unfold and never refold (2026-12-25/26)
+
+Upside can unfold some proteins for good. Unfolded frames open about 81% of GlpG's residues, native ones at most
+30%, so a few unfolded frames set the open fraction of every stable residue. Step 4's `rmsd_cutoff` (`auto`, a
+number in A, or `none`) gives frames above the cutoff zero weight at the analysis T; MBAR's free energies still use
+every frame.
+
+- No fixed RMSD works: GlpG CA RMSD (to frame 0, residues 1 to 11 excluded) has one basin per T, median 6.4 (79HIS)
+  and 8.5 (79ALA) A at 0.80, rising to 17 and 18 A at 1.05; the protein is globally unfolded (25 to 50 A) from 1.10.
+  79HIS at 0.85 has a reversible sub-basin near 18 A with a tail to 25 A.
+- `auto` (`rmsd_cutoff_auto`): F = -ln p(ln RMSD) of the weighted frames (Scott bandwidth at the Kish N_eff); the
+  native basin is the lowest-RMSD minimum within ln 20 of the deepest; an unfolded basin is a higher-RMSD minimum
+  behind a barrier >= 1 kT; the cutoff sits on the native side, where F first reaches the unfolded basin's lowest F.
+  A cutoff at the barrier top let unfolded frames through in 15 of 24 synthetic 79HIS cases.
+- Synthetic irreversible unfolding (1 to 16 of 48 replicas switched to T 1.15 frames, 96 cases): found in 94, no
+  unfolded frame kept, median 0.3 to 1.1% of the native frames left out (max 7%). In the 48 cases with protection
+  states, at most 5 residues end more than 2x from the native-only open fractions (111 to 143 without the filter).
+- Real data: no cutoff in the 39 earlier ensembles. In 5 of the 6 new T-REMD cases it cut at 19.7 to 28.3 A
+  (barriers 1.3 to 4.4 kT) and removed at most 5e-5 of the weight; rerun with `none`, the open fractions moved by
+  at most 0.35% and no summary value changed.
+- Not caught: an ensemble unfolded in every replica (one basin), and unfolded frames that merge into the native tail
+  without a barrier. The RMSD selection in `helpers/get_info_from_upside_traj.py` is set for GlpG.
+
+### 5.12 Master's analysis merged into martini and martini-dev (2026-12-26)
+
+- Both branches had changed the analysis scripts since 288d1fec: environment-overridable settings, hybrid-trajectory
+  projection, `select_state_file`, MBAR energy re-referencing; martini-dev also PDB numbering from `inputs/<pdb>.chi`,
+  chain termini in k_chem, a replica-ladder check, `T_fit_exclude_through` and censored dG. All kept; master's
+  procedure replaces CoF in steps 0, 5, 7.
+- Numbering on martini-dev: steps 0, 5, 7 read HX-MS Start/End as FASTA positions, step 4 as PDB numbers; both check
+  the peptide sequence and stop on a mismatch, so one table serves both only when the PDB numbers 1 to N.
+- martini-dev's `getkchem` uses pK_D2O interpolated in T (14.996 at 296 K) where the notebooks use 15.05: GlpG WT
+  dG_eff +0.07 kcal/mol for every peptide, beta_rel within 0.005, Table 1 to two decimals except 236-254 (0.604,
+  paper 0.61). Master keeps 15.05 and reproduces the notebooks.
+- The energy re-referencing (needed for hybrid potentials) moves constant-T open fractions by up to 3e-5 relative.
+- Merging fdfceff2 (12-26): when both sides add the same line at different places (the `select_state_file` import),
+  git merges cleanly and keeps both copies. After a merge, grep for duplicated imports and definitions as well as
+  conflict markers. The branches' `analysis.sh` sources `$script_dir/../../source.sh` under `set -e`, so on Slurm a
+  wrong `script_dir` stops the job at once; master sources it relative to the run directory.
+
+### 5.13 Full `analysis.sh` run on midway3 (2026-12-26)
+
+- Driver bugs the per-step tests could not see, fixed in master (uncommitted): `submit_to_slurm` passed the env list
+  unquoted, so `exp_data_file` with spaces broke `env`; under `sbatch`, `$0` is Slurm's spool copy, so the job must be
+  told the script directory (`ANALYSIS_SCRIPT_DIR`).
+- The job runs in the submit shell's environment and activates `$UPSIDE_HOME/.venv` on the compute node. On midway3:
+  - `/usr/bin/python3.11` exists only on login nodes; a venv from it falls back to `~/.bin/python` (3.10) on compute
+    nodes, and the dependency check reports `scienceplots` missing.
+  - `python/3.11.9` (and the hidden 3.11.8+gcc-12.2.0) carry a libstdc++ (GLIBCXX <= 3.4.28) on their RPATH, which
+    wins over gcc 12's; `libupside.so` then fails with `GLIBCXX_3.4.29 not found`. `python/3.11.5+gcc-13.2.0` works.
+  - `hdf5/1.14.4+gcc-12.2.0` loads `zlib/1.2` (1.2.8, cannot be unloaded). Python's `zlib` was built against 1.2.11,
+    and with 1.2.8 first on `LD_LIBRARY_PATH` a bare `import tables` raises `zlib.error ... inconsistent stream state`
+    (it passes if numpy is imported first, so a check that imports numpy first misses it). Prepend only
+    `/software/hdf5-1.14.4-el8-x86_64+gcc-12.2.0/lib`; libhdf5 then uses the system zlib.
+  - Building needs `HDF5_ROOT` set, or CMake finds `hdf5-2.1.1+oneapi` and asks for MPI.
+- Step 2 writes a 3000-frame VTF per replica (65 MB, 3 GB for 48).
+- Step 4 defaulted to `HXMS_method=D_norm_uptake` (step 0's 17 measured times) while the driver, step 5 and the
+  README table use `stretch_exp` (step 0's 200-point fit grid), so the README's per-step sequence and the driver wrote
+  different `r_square.csv` and `percentD.csv` (`percentD_feats.csv`, and so steps 5 and 7, did not change). Default
+  now `stretch_exp`. GlpG 79HIS T 0.85: r_square 52 peptides, mean 0.489; RMSD auto filter keeps all frames.
+- Linux (midway) and macOS runs with the same numpy 2.4.6 and scipy 1.17.1 agree to 1e-8 on kept peptides; the
+  standard errors of non-kept fits whose curve is complete by the first point (log10 k 3.9) differ by up to 1e4-fold,
+  because their covariance is singular. Compare kept rows only.
+
 ---
 
 ## 6. Reusable diagnostic procedures
@@ -3366,7 +3504,7 @@ from 12-17 (120 cores over 7 nodes, the GPUs idle) and drew a complaint on 12-18
 moved to caslake. "Consumes no SUs" and "the scheduler accepts it" settled what the job cost us. They did not settle
 whose resources it takes: a CPU-only job on a GPU node holds the cores and memory a GPU job needs. Before using any
 partition, read its nodes (`sinfo -p <p> -o "%N %G %c %m"`); a partition whose nodes carry GPUs takes GPU jobs only,
-whatever it bills. The rule is CLAUDE.md "Which Partition a Job Goes To" since 12-25, when the user reported a second
+whatever it bills. The rule is AGENTS.md "Which Partition a Job Goes To" since 12-25, when the user reported a second
 email. Read that day, the scheduler lists no CPU-only job of this account on beagle3 after `memb-condiv` ended 10:31
 12-18: every later one holds a GPU, and exp-ff31's 32 A100s averaged 74-98% over 25 s. The email's job is not identified.
 One thing that looks like a CPU job from outside: exp-ff31 kept its 32 GPUs idle 10:58-11:07 12-25 while `set_priors.py`
@@ -3383,6 +3521,23 @@ step without `--exact` takes every CPU of the job on its node, so the membrane t
 one at a time ("step creation temporarily disabled ... Requested nodes are busy" in `<protein>.srun`). A 3-step test on
 beagle3 (`checks/memb_smooth_20261216/srun_test/`) ran the steps together with `--exact` and not with
 `--mem-per-cpu` alone; `ConDivMembrane.py`'s worker srun carries `--exact` since 12-17, as `ConDiv.py`'s GPU path.
+
+### 10.92 CPU jobs never on midway3 `amd`; a parallel batch script exits nonzero when a replica fails (2026-12-25)
+
+`amd` has no GPUs but bills the group's GPU allocation, and Upside's compiled library dies there with "Illegal
+instruction". A steps-2-and-3 job there failed all 48 replicas in 9 s and was recorded COMPLETED, because the script
+ran the replicas with `xargs -P` and ended on an `echo`. CPU jobs go to caslake or broadwl only; a full caslake queue
+means waiting. A script that runs replicas in parallel ends by checking its outputs (count them), so that `afterok`
+stops the chain.
+
+### 10.93 Three lessons from the HX-MS cooperativity work (2026-12-21 to 12-24)
+
+- Before listing what a paper "reproduces", check that the paper has that quantity: the cooperativity manuscript
+  reports experiment only, so no simulation number is a paper result.
+- The manuscript documents the lab's procedure; the pipeline runs that procedure on experiment and simulation alike
+  and must give the same figures for both. Ask what a document is for before scoping code to it.
+- When a reference implementation exists, port it and diff before inferring conventions from the paper's text (the
+  beta cap: the text's "beta = 1.21" was beta_rel).
 
 ## 11. Reference: the two glpG PDBs disagree about TM4
 
