@@ -1,11 +1,58 @@
 # a variety of functions and fittings
 import numpy as np
 import pandas as pd
+from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import curve_fit
 from scipy.interpolate import interp1d
 
 # pKD of D2O against temperature (K), the table 4.calc_D_uptake.py takes the base-catalysed rate's [OD-] from
 pKD2O_at = interp1d([293, 298, 323, 348, 373], [15.05, 14.96, 14.18, 13.57, 13.11], kind='linear', fill_value='extrapolate')
+
+# automatic RMSD cutoff (rmsd_cutoff_auto): smallest barrier, in kT, between the native basin and an unfolded one;
+# the native basin is the lowest-RMSD minimum within RMSD_NATIVE_WINDOW kT of the deepest
+RMSD_MIN_BARRIER = 1.0
+RMSD_NATIVE_WINDOW = np.log(20)
+
+
+def rmsd_cutoff_auto(rmsd, weights, min_barrier=RMSD_MIN_BARRIER, n_grid=400):
+    """RMSD cutoff separating the native basin from a separate high-RMSD (unfolded) basin, or None if there is none.
+    F = -ln p(ln RMSD) of the weighted frames: weighted histogram smoothed with Scott's bandwidth at the Kish N_eff.
+    An unfolded basin is a higher-RMSD minimum behind a barrier at least min_barrier above the higher of the two
+    minima (the largest such barrier). The cutoff is on the native side of that barrier, where F first reaches the
+    unfolded basin's lowest F (at least min_barrier above the native minimum): unfolded frames that pass the cutoff
+    open most residues and set the open fraction of the stable ones, which costs far more than a few native-tail
+    frames left out. Returns (cutoff, profile)."""
+    w = np.asarray(weights, dtype=float) / np.sum(weights)
+    x = np.log(np.clip(np.asarray(rmsd, dtype=float), 0.1, None))
+    edges = np.linspace(x.min(), x.max(), n_grid + 1)
+    dx = edges[1] - edges[0]
+    sd = np.sqrt(np.sum(w * (x - np.sum(w * x)) ** 2))
+    bandwidth = max(sd * np.sum(w ** 2) ** 0.2, dx)  # at least one bin: weight on one frame has sd 0
+    p = gaussian_filter1d(np.histogram(x, bins=edges, weights=w)[0] / dx, bandwidth / dx, mode='constant')
+    F = -np.log(np.maximum(p, 1e-300))
+    F -= F.min()
+    profile = {'rmsd': np.exp(0.5 * (edges[1:] + edges[:-1])), 'F': F, 'note': 'one basin'}
+    minima = [i for i in range(1, n_grid - 1) if F[i] <= F[i - 1] and F[i] < F[i + 1] and F[i] <= RMSD_NATIVE_WINDOW]
+    if not minima:
+        return None, profile
+    native = minima[0]
+    minima = [i for i in range(native + 1, n_grid - 1) if F[i] <= F[i - 1] and F[i] < F[i + 1]]
+    best = None
+    for j in minima:
+        top = native + int(np.argmax(F[native:j + 1]))
+        height = F[top] - max(F[native], F[j])
+        if height >= min_barrier and (best is None or height > best[1]):
+            best = (top, height, j)
+    if best is None:
+        profile['note'] = 'native basin at %.1f A, no barrier >= %.1f kT to a higher-RMSD basin' % (
+            profile['rmsd'][native], min_barrier)
+        return None, profile
+    top, height, j = best
+    level = max(F[top:].min(), F[native] + min_barrier)
+    cut = native + int(np.argmax(F[native:top + 1] >= level))
+    profile['note'] = 'native basin at %.1f A, unfolded basin at %.1f A, barrier %.1f kT at %.1f A' % (
+        profile['rmsd'][native], profile['rmsd'][j], height, profile['rmsd'][top])
+    return float(profile['rmsd'][cut]), profile
 
 
 def numerical_derivative(x, y):
@@ -21,7 +68,7 @@ def mystretchsig(x, sig, b):
     return 1 - np.exp(-np.exp(b * (x - sig) * np.log(10)))
 
 
-def fitstretchsig(ys, xs, fout=False):
+def fitstretchsig(ys, xs, fout=False, bmax=1.0):
     if np.sum(np.isnan(ys)):
         return [-10, -10]
     xs1 = np.log10(xs)
@@ -33,10 +80,129 @@ def fitstretchsig(ys, xs, fout=False):
         ys,
         method='trf',
         p0=[sig1, 0.5],
-        bounds=([-9, 0.0], [9.0, 1.0]),
+        bounds=([-9, 0.0], [9.0, bmax]),
         full_output=fout,
     )
     return ptab
+
+
+def peptide_kchem(kchem, start, end):
+    """kchem of the exchanging sites of peptide start..end (1-based, inclusive):
+    the first two residues back-exchange and prolines have no amide H (kchem = 0)."""
+    k = np.asarray(kchem[start + 1:end], dtype=float)
+    return k[k > 0]
+
+
+def methods_time_grid(kfast, kslow, dx=0.2):
+    """Log-uniform times from one decade before the fastest to one decade after the slowest rate."""
+    x1 = np.floor(-np.log10(kfast)) - 1
+    x2 = np.ceil(-np.log10(kslow)) + 1
+    return 10.0 ** np.arange(x1, x2 + 0.5 * dx, dx)
+
+
+def fit_rates(ks, ts):
+    """Stretched-exponential fit (sig = -log10 k_str, beta) to the mean uptake of sites with rates ks."""
+    ys = np.mean(1 - np.exp(-np.outer(ks, ts)), axis=0)
+    popt, pcov = fitstretchsig(ys, ts)
+    return popt, np.sqrt(np.diag(pcov))
+
+
+# Peptide procedure of the lab's HX-MS analysis (Baxa notebook): fit peptides with more than MIN_POINTS
+# measurements; keep those whose max-D reference, normalized uptake change and dG_eff reach the minimums
+# and whose final normalized uptake is at most MAX_D_FINAL_NORM. D values in %.
+MIN_POINTS = 4
+MIN_D_MAX = 40.0
+MIN_DELTA_D_NORM = 40.0
+MAX_D_FINAL_NORM = 110.0
+MIN_DG_EFF = 0.3
+PEPTIDE_FIELDS = ['n_hx', 'n_points', 'D_max', 'D_fwd', 'delta_D_norm', 'D_final_norm', 'log10_kchem_gmean',
+                  'log10_kstr', 'log10_kstr_err', 'beta_exp', 'beta_exp_err', 'log10_kchem_str',
+                  'log10_kchem_str_err', 'beta_chem', 'beta_chem_err', 'beta_rel', 'beta_rel_err', 'dG_eff',
+                  'dG_eff_err']
+
+
+def max_d_reference(df, all_d_state, t_min, t_cut):
+    """Max-D reference (%D) per (Start, End): the larger of the last %D at t_min < t < t_cut, maximized over
+    all protein states, and the all-D control (all_d_state at t > t_cut)."""
+    t = df['Deut Time (sec)']
+    window = df[(t > t_min) & (t < t_cut)].dropna(subset=['%D'])
+    last = window.loc[window.groupby(['Protein State', 'Start', 'End'])['Deut Time (sec)'].idxmax()]
+    all_d = df[(df['Protein State'] == all_d_state) & (t > t_cut)]
+    return pd.concat([last, all_d]).groupby(['Start', 'End'])['%D'].max()
+
+
+def forward_d(df, all_d_state, t_min):
+    """Forward-exchange level (%D) per (Start, End): all_d_state at 0 < t <= t_min (empty when t_min = 0)."""
+    t = df['Deut Time (sec)']
+    return df[(df['Protein State'] == all_d_state) & (t > 0) & (t <= t_min)].groupby(['Start', 'End'])['%D'].max()
+
+
+def chem_time_grid(kp, t_first, t_last, dx=0.2):
+    """beta_chem time grid: log-uniform from a decade below min(1/k_max, t_first) to a decade above
+    max(1/k_min, t_last), end point excluded."""
+    lo = int(np.floor(np.log10(min(1 / kp.max(), t_first)))) - 1
+    hi = int(np.ceil(np.log10(max(1 / kp.min(), t_last)))) + 1
+    return 10.0 ** np.arange(lo, hi, dx)
+
+
+def fit_peptide(t, d, d_max, d_fwd, kp, T, t_min, t_cut):
+    """Fit one peptide in one state. t, d: all its measured times (s) and %D; d_max, d_fwd: max-D reference
+    and forward-exchange level (%D); kp: kchem of its exchanging sites; T in K. Fits
+    D_norm = (d - d_fwd) / (d_max - d_fwd) at t_min < t < t_cut. Returns the record (PEPTIDE_FIELDS plus
+    fitted, kept) and all points (time_s, D, D_norm in %, fit = inside the fit window)."""
+    order = np.argsort(t, kind='stable')
+    t, d = t[order], d[order]
+    window = (t > t_min) & (t < t_cut)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        d_norm = (d - d_fwd) / (d_max - d_fwd)
+    points = pd.DataFrame({'time_s': t, 'D': d, 'D_norm': 100 * d_norm, 'fit': window})
+    t_fit, y = t[window], d_norm[window]
+    rec = dict(fitted=False, kept=False, **dict.fromkeys(PEPTIDE_FIELDS, np.nan))
+    rec.update(n_hx=kp.size, n_points=t_fit.size, D_max=d_max, D_fwd=d_fwd)
+    if kp.size:
+        rec['log10_kchem_gmean'] = np.mean(np.log10(kp))
+    if t.size <= MIN_POINTS or t_fit.size < 2 or kp.size == 0 or not np.isfinite(d_max) or d_max == d_fwd:
+        return rec, points
+    rec.update(delta_D_norm=100 * (y[-1] - y[0]), D_final_norm=100 * y[-1])
+    try:
+        (s, b), pcov = fitstretchsig(y, t_fit)
+    except RuntimeError as exc:
+        print('stretched-exp fit failed: %s' % exc)
+        return rec, points
+    se, be = np.sqrt(np.diag(pcov))
+    (sc, bc), (sec, bec) = fit_rates(kp, chem_time_grid(kp, t_fit[0], t_fit[-1]))
+    dg, dg_err = dgeff(sc, bc, s, b, T, sec, bec, se, be)
+    rec.update(
+        fitted=True, log10_kstr=-s, log10_kstr_err=se, beta_exp=b, beta_exp_err=be, log10_kchem_str=-sc,
+        log10_kchem_str_err=sec, beta_chem=bc, beta_chem_err=bec, beta_rel=b / bc,
+        beta_rel_err=b / bc * np.hypot(be / b, bec / bc), dG_eff=dg, dG_eff_err=dg_err,
+    )
+    rec['kept'] = bool(d_max / 100 >= MIN_D_MAX / 100 and y[-1] - y[0] >= MIN_DELTA_D_NORM / 100
+                       and y[-1] <= MAX_D_FINAL_NORM / 100 and dg >= MIN_DG_EFF)
+    return rec, points
+
+
+def dgeff(s_chem, b_chem, s_obs, b_obs, T, se_chem=0.0, be_chem=0.0, se_obs=0.0, be_obs=0.0):
+    """Effective dG (kcal/mol) and its error from stretched-exp fits of the unstructured and observed uptake."""
+    pf = pfave(s_chem, b_chem, s_obs, b_obs)
+    rel = relerrpfave(s_chem, b_chem, s_obs, b_obs, se_chem, be_chem, se_obs, be_obs)
+    return dgcalc(pf, T), 0.001987 * T * rel
+
+
+def residue_mean(starts, ends, values, length, weights=None):
+    """Weighted mean of peptide values over the exchanging range (start+2..end) covering each residue.
+    Index r-1 holds residue r; NaN where no peptide with a finite value covers it."""
+    weights = np.ones(len(values)) if weights is None else weights
+    total = np.zeros(length)
+    norm = np.zeros(length)
+    count = np.zeros(length, dtype=int)
+    for start, end, value, weight in zip(starts, ends, values, weights):
+        if np.isfinite(value):
+            total[start + 1:end] += weight * value
+            norm[start + 1:end] += weight
+            count[start + 1:end] += 1
+    with np.errstate(invalid='ignore', divide='ignore'):
+        return total / norm, count
 
 
 def pfave(s1, b1, s2, b2):
@@ -57,10 +223,6 @@ def dgcalc(pf, T):
 
 def dgerr(pf, pferr, T):
     return abs(0.001987 * T * pferr / pf)
-
-
-def cof(beta):
-    return 10 ** 4 * np.log(10) * beta / 4.0
 
 
 def getkchem(sequence, pD, T):
