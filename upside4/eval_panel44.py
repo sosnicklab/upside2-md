@@ -68,7 +68,7 @@ def load_panel_domain(domains_dir: str, code: str) -> tuple[str, torch.Tensor]:
     with open(fa, encoding="latin-1") as fh:
         lines = [ln.strip() for ln in fh if ln.strip() and not ln.startswith(">")]
     seq = "".join(lines).replace("*", "")
-    arr = np.asarray(np.load(npy), dtype=np.float32)
+    arr = np.asarray(np.load(npy, allow_pickle=True), dtype=np.float32)
     L = len(seq)
     if arr.shape == (3 * L, 3):
         arr = arr.reshape(1, L, 3, 3)
