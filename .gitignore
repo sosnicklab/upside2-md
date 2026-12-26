@@ -41,3 +41,10 @@ training/*
 !training/membrane/
 
 *.bak_*
+data/
+runs/
+.pytest_cache/
+__pycache__/
+*.pyc
+!upside4/gate_inputs/
+!upside4/gate_inputs/*
