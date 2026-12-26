@@ -1,7 +1,8 @@
 #!/bin/bash
 set -eo pipefail
 
-script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# under sbatch, this script runs from Slurm's copy, so submit_to_slurm passes the script directory
+script_dir=${ANALYSIS_SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
 source "$script_dir/../../source.sh"
 set -u
 
@@ -235,40 +236,41 @@ submit_to_slurm() {
 
     log "Submitting analysis workflow to Slurm from $work_dir"
     env \
-        runner=$runner \
-        ANALYSIS_DRIVER_INNER=1 \
-        work_dir=$work_dir \
-        pdb_id=$pdb_id \
-        sim_id=$sim_id \
-        n_rep=$n_rep \
-        start_frame=$start_frame \
-        skip_experiment_data=$skip_experiment_data \
-        hxms_method=$hxms_method \
-        protein_state=$protein_state \
-        exp_data_file=$exp_data_file \
-        trajectory_mode=$trajectory_mode \
-        hybrid_source_dir=$hybrid_source_dir \
-        hybrid_source_pattern=$hybrid_source_pattern \
-        hybrid_project_overwrite=$hybrid_project_overwrite \
-        water_accessibility_dir=$water_accessibility_dir \
-        water_accessibility_pattern=$water_accessibility_pattern \
-        pD_corr=$pD_corr \
-        rmsd_cutoff=$rmsd_cutoff \
-        analysis_T=$analysis_T \
-        exp_temperature_K=$exp_temperature_K \
-        hxms_alld_state=$hxms_alld_state \
-        hxms_tcut=$hxms_tcut \
-        hxms_tmin=$hxms_tmin \
-        residue_offset=$residue_offset \
-        coop_ss_ranges=$coop_ss_ranges \
-        coop_extra_runs=$coop_extra_runs \
-        coop_table_peptides=$coop_table_peptides \
-        slurm_job_name=$slurm_job_name \
-        slurm_time=$slurm_time \
-        slurm_cpus_per_task=$slurm_cpus_per_task \
-        slurm_mem=$slurm_mem \
-        slurm_partition=$slurm_partition \
-        slurm_account=$slurm_account \
+        "runner=$runner" \
+        "ANALYSIS_DRIVER_INNER=1" \
+        "ANALYSIS_SCRIPT_DIR=$script_dir" \
+        "work_dir=$work_dir" \
+        "pdb_id=$pdb_id" \
+        "sim_id=$sim_id" \
+        "n_rep=$n_rep" \
+        "start_frame=$start_frame" \
+        "skip_experiment_data=$skip_experiment_data" \
+        "hxms_method=$hxms_method" \
+        "protein_state=$protein_state" \
+        "exp_data_file=$exp_data_file" \
+        "trajectory_mode=$trajectory_mode" \
+        "hybrid_source_dir=$hybrid_source_dir" \
+        "hybrid_source_pattern=$hybrid_source_pattern" \
+        "hybrid_project_overwrite=$hybrid_project_overwrite" \
+        "water_accessibility_dir=$water_accessibility_dir" \
+        "water_accessibility_pattern=$water_accessibility_pattern" \
+        "pD_corr=$pD_corr" \
+        "rmsd_cutoff=$rmsd_cutoff" \
+        "analysis_T=$analysis_T" \
+        "exp_temperature_K=$exp_temperature_K" \
+        "hxms_alld_state=$hxms_alld_state" \
+        "hxms_tcut=$hxms_tcut" \
+        "hxms_tmin=$hxms_tmin" \
+        "residue_offset=$residue_offset" \
+        "coop_ss_ranges=$coop_ss_ranges" \
+        "coop_extra_runs=$coop_extra_runs" \
+        "coop_table_peptides=$coop_table_peptides" \
+        "slurm_job_name=$slurm_job_name" \
+        "slurm_time=$slurm_time" \
+        "slurm_cpus_per_task=$slurm_cpus_per_task" \
+        "slurm_mem=$slurm_mem" \
+        "slurm_partition=$slurm_partition" \
+        "slurm_account=$slurm_account" \
         sbatch ${sbatch_args[@]} $self_path
 }
 

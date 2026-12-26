@@ -262,6 +262,19 @@ peptide-level validation.
 
 Set `runner=slurm` in `analysis.sh` and adjust the `slurm_*` settings. The driver submits itself with `sbatch` and runs the workflow inside the job.
 
+The job runs on a compute node with the environment of the shell that submitted it, and activates `$UPSIDE_HOME/.venv` there. Two things follow:
+
+- Load the modules `obj/libupside.so` needs at run time (the C++ runtime it was compiled with, and HDF5) before running `analysis.sh`.
+- Build `.venv` from a Python that the compute nodes have and that can load `libupside.so`. A venv made from a login node's system Python reports missing modules on a compute node. Some cluster Pythons put an older `libstdc++` on their own library path, and then loading the library fails with `GLIBCXX_... not found`.
+- Keep the library path free of a zlib older than the one Python was built with. An HDF5 module that loads its own old zlib makes `import tables` fail with `zlib.error: ... inconsistent stream state` when nothing else is imported first, which is how `py/extract_vtf.py` starts. Adding only the HDF5 library directory to `LD_LIBRARY_PATH`, instead of loading the module, avoids it.
+
+To check a setup, run this on a compute node in the environment you will submit from (`tables` first, alone):
+
+```bash
+source $UPSIDE_HOME/.venv/bin/activate
+python -c "import tables, ctypes, scienceplots; ctypes.CDLL('$UPSIDE_HOME/obj/libupside.so'); print('ok')"
+```
+
 ## Outputs
 
 - per-replica arrays in `results/`: Energy, Rmsd, Rg, Hbond, T, PS
