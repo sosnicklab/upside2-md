@@ -568,3 +568,32 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   `example/08.MembraneSimulation/1.channel.run.py` moved to ff_3.0 with its `rama.dat`. Test: 1qhj, 8 copies, 100 tu,
   all finite, KE/1.5kT 0.995-1.025, C-N at most 1.95 A, slab fraction 0.92-0.98; config arrays bitwise equal to the
   validation writer's. Docs: up.md 2.5 and 4, ff30.md, the example's readme.
+
+## 2026-12-21 to 12-26: HX-MS cooperativity analysis in upside2-md-master (plan.md Phase 60)
+
+* 12-21: read the manuscript and deck. Removed COF (`hxfunctions_clean.cof`, unused `helpers/function.py` routines,
+  step 5's COF code); added the beta_chem / dG_eff helpers, step 0 fits and CSVs, step 5 experiment against
+  simulation, a new step 7 (figures, residue CSV, B-factor PDBs, Table-1 CSV). Rebuilt upside2-md-master's `.venv`
+  (Python 3.11.18); SciencePlots in `install_python_env.sh`. Fixed step 4's scalar-T IndexError and analysis.sh's
+  env quoting.
+* 12-24: ported Baxa's notebooks (they reproduce the paper) and moved the procedure into `fit_peptide` and helpers;
+  step 0 equals the port to 4e-15. The simulation runs through the same procedure (step 4 floor 1/N_eff, step 5
+  `simulate_cooperativity`, step 7 state `Upside`); constant-T runs at their own T.
+* 12-24 to 12-26: midway comparison of 45 cases with null tests, and four new T-REMD runs (findings 5.10); the floor
+  rule was corrected after DDM and implicit REMD exposed it.
+* 12-25: RMSD filter in step 4 (findings 5.11); floor tolerance 1e-3; README usage guide; steps 2 and 3 take their
+  ids from the environment.
+* 12-26: README covers Upside only; the filter checked on the new REMD (no change); step 4's dead legacy fallback
+  removed (TypeError without step 0 outputs). Notes merged here from `upside2-md-master_notes/`. The user pushed the
+  analysis to master (840e5887). Merge into martini / martini-dev stopped at the dry run (conflicts, plan.md Phase
+  60). Group-meeting deck: four slides on the changes, validated and rendered.
+* 12-26 (later): resolved and merged master into `martini` and `martini-dev` locally (user: resolve and merge);
+  tested against master on GlpG (findings 5.12); pushed to origin at the user's request. Slide 25 now states that one curve per peptide is
+  the manuscript's procedure, with 247-258's two stages labelled.
+* 12-26 (later): master's step 4/5 state-file bug fixed (`select_state_file`). Full `analysis.sh` run on midway3
+  caslake (job 66025096, 31 min, exit 0) after fixing driver bugs it exposed (Slurm env quoting, `$0` under sbatch)
+  and the cluster environment (findings 5.13). Matches the per-step results; step 4's `HXMS_method` default aligned
+  with the README. Files: master `4.calc_D_uptake.py`, `5.analyze_D_uptake.py`, `helpers/function.py`,
+  `analysis.sh`, `README.md` (uncommitted).
+* 12-26 (later): user committed the full-run fixes to master (fdfceff2); merged into `martini`, `martini-dev`,
+  `upside4` locally (plan.md Phase 60), tested with a fake `sbatch` and steps 4/5 on GlpG. Pushed at the user's request.

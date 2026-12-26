@@ -22,7 +22,7 @@ Paths below are on midway2: `C=/project/trsosnic/yinhan/checks/ff34_fullval_2026
 
 ## Resume here
 
-1. **Connect** to midway2 (CLAUDE.md "Cluster SSH"), one Duo push if the socket is dead.
+1. **Connect** to midway2 (AGENTS.md "Cluster SSH"), one Duo push if the socket is dead.
 2. **Read and owed nothing** (plan.md Phase 53 steps 4-5; `$C/README.md` "Results"): mdCATH passes, Peng passes
    (native -0.009 [-0.037, +0.020], de novo +0.036 [-0.005, +0.084]; the native arms ran `--seed 1` in every chunk,
    say so beside the table), de novo mdCATH is level and beside the rule. h failed the original rule (+0.118

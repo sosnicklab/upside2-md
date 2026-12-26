@@ -53,7 +53,7 @@ the coding-style reference; it is not a parity target and is not changed.
   Each fix is still proven correct (2.1);
   the debug as a whole is validated on ff2.1 runs (4.4), and Upside 3 as a whole at stage S6 (9.1). Master and ff2.1
   stay as released.
-* **Clean slate.** No legacy layers, deprecated wrappers or options kept only for compatibility (CLAUDE.md).
+* **Clean slate.** No legacy layers, deprecated wrappers or options kept only for compatibility (AGENTS.md).
 * **ff2.1 during development.** ff2.1 configs keep running while Upside 3 is developed (user 10-22: "keep ff2.1
   useable for now"). Upside 3 refuses ff2.1 at release (S7, 9.3).
 
@@ -195,7 +195,7 @@ Every change to the engine or to a config writer follows the audit's method (4.2
     flagged direction is settled by `tests/line_integral.py`);
   * `tests/regress.py compare` against the build before the change to show every other path bitwise unchanged.
 * **Every parameter derivative is exact or raises "not implemented"** (A29-A31).
-* **NO GUARDS, spline tables only, and each table equal to its published form** (CLAUDE.md).
+* **NO GUARDS, spline tables only, and each table equal to its published form** (AGENTS.md).
 
 ### 2.2 Training changes
 
@@ -436,7 +436,7 @@ S1's gate is in section 3.
 
 **The kJ/mol value of E_up is a calibration, not a unit.**
 * 350.588 K is 298 K / 0.85, Peng's temperature calibration of FF2 (section 6). kB x 350.588 K = 2.915 kJ/mol is the
-  E_up of CLAUDE.md's table.
+  E_up of AGENTS.md's table.
 * Writing the parameter files in kJ/mol would bake one force field's fit into every number, and a retrained Upside 3
   needs its own calibration.
 * The MARTINI conversion factor is this same calibration: the hybrid's protein-lipid balance depends on it.
@@ -498,12 +498,12 @@ S1's gate is in section 3.
 * The audited trainer (A193-A199, A204; torch replaced by closed-form numpy, the 86 dead `rotscalar` coordinates
   removed) refuses older checkpoints. So the audited engine goes only to a tree no running campaign reads, and Upside 3
   campaigns start fresh (`remote_jobs.md` 0b).
-* The Upside 3 tree on `/beagle3` is rsynced without `training/` and serves validation (CLAUDE.md "Shared Upside
+* The Upside 3 tree on `/beagle3` is rsynced without `training/` and serves validation (AGENTS.md "Shared Upside
   Deployment").
 
 **Steps.**
 1. [ ] Decide U1 (4.5).
-2. [ ] Sync A236, A237 and later to the Upside 3 tree, and build on midway2 (CLAUDE.md "Compiling Upside on the
+2. [ ] Sync A236, A237 and later to the Upside 3 tree, and build on midway2 (AGENTS.md "Compiling Upside on the
    cluster").
 3. [ ] The training tree, a tree of its own:
    * the repo's `training/` with the audited trainer;
@@ -674,7 +674,7 @@ hybrid spline table as well."
 **The proposal.**
 * **The CG table.** The pair table is derived by coarse-graining an all-atom force field, as the hybrid's
   side-chain/lipid tables are derived from dry MARTINI (up.md 2.6). It is a free energy, and its spline must equal it
-  at every node, as for every table (CLAUDE.md). A second version derives it from dry MARTINI's side chains (CG-DM,
+  at every node, as for every table (AGENTS.md). A second version derives it from dry MARTINI's side chains (CG-DM,
   "A second version" below).
 * **One CG bead per side chain** (user 10-29: "Try to avoid adding a second bead to each SC. The ending SC should still
   be CG beads, but there should be addtional spline tables to represent it under different orientation, etc."). Each
@@ -1159,7 +1159,7 @@ side-chain definition and read by the same diagnostic: CG-AA from DES-Amber (abo
 * **Its construction is the hybrid's, with a side chain as the target.** `_run_sc_task` tabulates one state's
   conformers, as martini22 beads, against one environment bead. For CG-DM the target is a second side chain's
   martini22 beads over its own conformers. The Boltzmann sum runs over both conformer sets and the relative pose, and
-  each bead pair interacts by dry MARTINI's published form (CLAUDE.md: potential-shifted LJ and reaction field, to
+  each bead pair interacts by dry MARTINI's published form (AGENTS.md: potential-shifted LJ and reaction field, to
   1.2 nm), as in every hybrid table.
 * **No water to sample.** Dry MARTINI holds its solvent in its parameters, so the sum is the free energy (item 1 of
   "For two side chains in water" above). CG-DM is a numerical integral of the kind `/sc_table`'s build already does,
@@ -1176,7 +1176,7 @@ side-chain definition and read by the same diagnostic: CG-AA from DES-Amber (abo
     the guanidinium-acetate and butylammonium-acetate association constants, computed for dry MARTINI's beads of
     those groups, against 0.37 and 0.31 M^-1.
   * Its temperature is question 4's. Its native units are converted once at h5-build time, with the factors passed
-    explicitly, as for `martini.h5` (CLAUDE.md, the dry-MARTINI unit contract).
+    explicitly, as for `martini.h5` (AGENTS.md, the dry-MARTINI unit contract).
 * **How the two are compared (proposal).** Each is read on the native panels with no correction (BU5), then given its
   correction (BU6). A correction's departure from zero is its parent's error in a protein, pair by pair (above), so at
   equal native panels the parent with the smaller correction is the better one. CG-DM is the cheaper build, so it can
@@ -1195,7 +1195,7 @@ side chain as the pair table, so the two change together.
   not see chi1, and states that differ only in chi1 get nearly the same table (up.md 2.6). The full (r, theta, phi)
   free energy in the residue frame is compared with its azimuthal average, per state and target, and phi is added where
   the difference is large.
-* **Physical, untrained.** The side-chain/lipid table keeps no trained correction (CLAUDE.md: everything outside the
+* **Physical, untrained.** The side-chain/lipid table keeps no trained correction (AGENTS.md: everything outside the
   Upside core is physical). Only the pair table's correction is trained, on soluble proteins.
 * **Two parents.** In the hybrid the side chains then meet each other through an all-atom force field's free energy
   and meet the lipids through dry MARTINI's. That is the case today too (trained pair tables against dry MARTINI), and
@@ -1224,7 +1224,7 @@ side chain as the pair table, so the two change together.
    table that is the training temperature of 6.3. Free energies at two temperatures would give the enthalpy and
    entropy that 8.3.4 finds absent from every term; a later option.
 5. **Units.** The all-atom force field's units are converted once at h5-build time, with the factors passed explicitly,
-   as the dry-MARTINI contract does (CLAUDE.md).
+   as the dry-MARTINI contract does (AGENTS.md).
 6. **The rotamer 1-body** stays Dunbrack's PDB statistics. Those carry packing selection, as the Ramachandran map
    carries fold selection (findings 1.15-1.16), so with a CG pair table they may count packing twice. Not part of this
    plan; a measurement for after the pilot.
@@ -2461,7 +2461,7 @@ Measured 10-29 (findings 11g); the user's GPUs are midway2 `gpu2` and midway3 `g
 | # | stage | decision | section |
 |---|---|---|---|
 | 1 | S1 | the debug validation's gate (proposal in section 3) | 3, 4.4 |
-| 2 | S2 | units: A+ (recommended) or C; and whether `martini.h5` moves to native units, with conversion at config time, which would change the CLAUDE.md unit contract | 5.2 |
+| 2 | S2 | units: A+ (recommended) or C; and whether `martini.h5` moves to native units, with conversion at config time, which would change the AGENTS.md unit contract | 5.2 |
 | 3 | S3 | the side-chain model: BP (folds better, 7.1) or deterministic | 7.1 |
 | 4 | S3 | the starting parameters (ff2.1, pre31, a Phase 33 result), and which native target the Upside 3 trainer keeps | 7.2, 5.4 |
 | 5 | S3 | the gate for changes that co-train the trained tables, and what follows if the control loses | 7.3 |

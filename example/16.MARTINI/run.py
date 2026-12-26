@@ -61,7 +61,7 @@ randomseed         = 1
 account            = "pi-trsosnic"
 cluster            = "midway2"       # "midway2" or "midway3": every job of a variant runs there, so that the first REMD
                                      # block can wait on the preparation; run this script on that cluster's login node
-cpu_slurm_args     = {"midway2": "$(cat /project/trsosnic/yinhan/slurm/midway2.args)",   # broadwl and the node exclusions (CLAUDE.md)
+cpu_slurm_args     = {"midway2": "$(cat /project/trsosnic/yinhan/slurm/midway2.args)",   # broadwl and the node exclusions (AGENTS.md)
                       "midway3": "--partition=caslake"}
 cpus_per_node      = {"midway2": 28, "midway3": 48}   # broadwl, caslake; the replicas share the node's cores as OpenMP threads
 gpu_slurm_args     = {"midway2": "--partition=gpu2 --qos=gpu2 --gres=gpu:1",                  # a K80, or the one V100 node

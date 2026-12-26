@@ -87,7 +87,7 @@ sets the next step's weight
   an epoch, past the measured balance at ff2.1 (0.02-0.09), so a run can overshoot before h responds; the trace is
   read with the verdict for that reason. eta was kept at 0.3 when the rule was amended (11-11, before any data). No
   variant of eta or the window is tried on any outcome.
-- No upper cap on lambda (no arbitrary caps, CLAUDE.md); the max(0, .) is the KKT sign condition, not a guard.
+- No upper cap on lambda (no arbitrary caps, AGENTS.md); the max(0, .) is the KKT sign condition, not a guard.
 - The driver writes the step's lambda into the step directory (`dse_weight.txt`) before it launches the workers, and
   each worker reads it there, as `ConDiv_ramp57.py`'s `dse_weight_at` reads its schedule; each divergence file keeps
   its weight, its h and its three S values. After the update the driver writes `constraint.txt` in the step
@@ -199,7 +199,7 @@ is to run it on the other computer in the afternoon.
    gradients are noisy at 24 proteins a step.
 
 Not done: freezing or capping the backbone burial scale, or tuning lambda by hand until TM looks right. Both hide the
-conflict (CLAUDE.md: no twisting parameters, no guards).
+conflict (AGENTS.md: no twisting parameters, no guards).
 
 ## Retired trainings (renamed 2026-12-19)
 
