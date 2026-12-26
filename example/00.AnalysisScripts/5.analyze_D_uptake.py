@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-import csv, glob, math, os, runpy, sys
+import csv, glob, os, runpy
 
 import matplotlib
 if 'MPLBACKEND' not in os.environ:
@@ -16,30 +16,15 @@ if analysis_mode == 'compare_hxms':
 if analysis_mode != 'uptake':
     raise SystemExit('unsupported analysis_mode: %s' % analysis_mode)
 
-import mdtraj as md
-import mdtraj_upside as mu
 import numpy as np
-import scipy as sp
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.backends.backend_pdf as pdf
-import matplotlib.patches as patches
-import matplotlib.gridspec as gridspec
-from matplotlib import colors
 from matplotlib.font_manager import FontProperties
-from scipy.integrate import trapezoid
-from scipy.stats import percentileofscore
+import scienceplots  # noqa: F401, registers the 'science' styles
 
-import pymbar
-from pymbar import timeseries
-from helpers.function import (str_exp, plot_uptake, numerical_derivative, normalize_se, average_int,
-                             select_state_file)
-
-try:
-    from pyhdx.plot import apply_cmap
-except Exception:
-    def apply_cmap(values, cmap, norm):
-        return cmap(norm(np.asarray(values, dtype=float)))
+from helpers.function import normalize_se, select_state_file
+from helpers import hxfunctions_clean as hxf
 
 sans_serif_fonts = ['Arial', 'DejaVu Sans', 'Liberation Sans', 'Helvetica']
 
@@ -51,9 +36,7 @@ HXMS_method = os.environ.get('HXMS_method', 'stretch_exp')  # checkme
 protein_state = os.environ.get('protein_state', 'pd9')  # checkme
 
 work_dir         = './'
-n_rep            = int(os.environ.get('n_rep', '48'))  # checkme
-
-start_frame = int(os.environ.get('start_frame', '100'))  # checkme
+SIM_STATE        = 'Upside'
 
 pdb_input_env = os.environ.get('pdb_ids')
 if pdb_input_env:
@@ -69,17 +52,10 @@ output_dir = "{}/outputs".format(work_dir)
 pdb_dir    = "{}/pdb".format(work_dir)
 fig_dir    = "results"
 
-input_dirs = []
 result_dirs = []
-run_dirs = []
 for pdb_id in pdb_ids:
-    input_dir  = "{}/inputs/{}".format(work_dir, pdb_id)
     result_dir = "{}/results".format(work_dir)
-    run_dir    = "{}/{}/{}".format(output_dir, sim_id, pdb_id)
-
-    input_dirs.append(input_dir)
     result_dirs.append(result_dir)
-    run_dirs.append(run_dir)
 
 
 def load_optional_array(path, description):
@@ -143,9 +119,9 @@ def load_experimental_reference():
         ('_d_norm_peps_*.npy', 'experimental peptide uptake curves'),
         ('_d_norm_theor_*.npy', 'experimental theoretical uptake curves'),
     ]:
-        matches = glob.glob('%s/%s_%s%s' % (base, primary_pdb_id, HXMS_method, suffix))
+        matches = glob.glob('%s/%s_%s%s%s.npy' % (base, primary_pdb_id, HXMS_method, suffix.replace('*', ''), protein_state))
         if not matches:
-            matches = glob.glob('%s/%s_%s%s%s.npy' % (base, primary_pdb_id, HXMS_method, suffix.replace('*', ''), protein_state))
+            matches = glob.glob('%s/%s_%s%s' % (base, primary_pdb_id, HXMS_method, suffix))
         if not matches:
             print('%s not found in %s' % (desc, base))
             return None
@@ -193,14 +169,108 @@ def load_upside_peptide_outputs(result_dir, pdb_id):
     }
 
 
+def simulate_cooperativity(exp, points, feats):
+    """Run Upside through the experiment's procedure. For each peptide of exp: %D at its measured times,
+    100 * mean(1 - exp(-f kchem t)) over the exchanging residues, with the open fraction f = k_obs / k_chem from
+    4.calc_D_uptake.py and kchem at the experiment's pD and T; all-D reference 100%, no forward exchange; then
+    hxf.fit_peptide with the experiment's fit window. Peptides with residues missing from the simulation are skipped.
+    Peptides with every exchanging residue at the 1/N_eff open-fraction floor are not kept: their beta_rel = 1 and
+    dG_eff = RT ln N_eff follow from the floor."""
+    sequence = ''.join(feats['res'])
+    pD, T = exp['pD_corr'].iloc[0], exp['temperature_K'].iloc[0]
+    t_min, t_cut = exp['t_min_s'].iloc[0], exp['t_cut_s'].iloc[0]
+    kchem = hxf.getkchem(sequence, pD, T)
+    k_chem_sim = feats['k_chem'].to_numpy()
+    open_frac = np.divide(feats['k_obs'].to_numpy(), k_chem_sim, out=np.zeros(len(feats)), where=k_chem_sim > 0)
+    at_floor = feats['at_floor'].to_numpy(bool)
+    records, sim_points, missing = [], [], []
+    for row in exp.itertuples():
+        if sequence[row.start - 1:row.end] != row.sequence:
+            raise SystemExit('peptide %s at %d-%d does not match the simulated sequence' % (row.sequence, row.start, row.end))
+        idx = np.arange(row.start + 1, row.end)
+        idx = idx[kchem[idx] > 0]
+        if np.any(open_frac[idx] == 0):
+            missing.append('%d-%d' % (row.start, row.end))
+            continue
+        pts = points[(points['state'] == row.state) & (points['start'] == row.start) & (points['end'] == row.end)]
+        t = pts['time_s'].to_numpy(float)
+        d = 100 * np.mean(1 - np.exp(-np.outer(t, open_frac[idx] * kchem[idx])), axis=1)
+        rec, sim_pts = hxf.fit_peptide(t, d, 100.0, 0.0, kchem[idx], T, t_min, t_cut)
+        n_at_floor = int(at_floor[idx].sum())
+        if n_at_floor == idx.size:
+            rec['kept'] = False
+        peptide = dict(state=SIM_STATE, start=row.start, end=row.end, sequence=row.sequence)
+        records.append(dict(peptide, **rec, n_at_floor=n_at_floor))
+        sim_points.append(sim_pts.assign(**peptide))
+    if missing:
+        print('skipped %d peptides with residues missing from the simulation: %s' % (len(missing), ', '.join(missing)))
+    sim = pd.DataFrame(records).assign(pD_corr=pD, temperature_K=T, t_min_s=t_min, t_cut_s=t_cut)
+    sim_points = pd.concat(sim_points, ignore_index=True)[['state', 'start', 'end', 'sequence', 'time_s', 'D', 'D_norm', 'fit']]
+    return sim, sim_points
 
-def main():
-    # load data
-    
+
+def compare_cooperativity():
+    """Fit Upside with the experiment's procedure for the peptides of protein_state, write
+    results/<pdb>_upside_cooperativity.csv and _points.csv (read by 7.plot_cooperativity.py), and compare beta_rel
+    and dG_eff of the peptides kept in both."""
+    exp_path = '{}/{}/{}_cooperativity.csv'.format(output_dir, sim_id, primary_pdb_id)
+    feats_path = '{}/{}_percentD_feats.csv'.format(result_dirs[0], primary_pdb_id)
+    for path in (exp_path, feats_path):
+        if not os.path.isfile(path):
+            print('%s not found, skipping cooperativity comparison' % path)
+            return
+
+    exp = pd.read_csv(exp_path)
+    states = exp['state'].unique().tolist()
+    exp = exp[exp['state'] == protein_state]
+    if exp.empty:
+        print('no peptides for protein_state=%s (states: %s), skipping cooperativity comparison' % (protein_state, states))
+        return
+    points = pd.read_csv(exp_path.replace('_cooperativity.csv', '_cooperativity_points.csv'))
+    sim, sim_points = simulate_cooperativity(exp, points, pd.read_csv(feats_path))
+    sim.to_csv('{}/{}_upside_cooperativity.csv'.format(fig_dir, primary_pdb_id), index=False)
+    sim_points.to_csv('{}/{}_upside_cooperativity_points.csv'.format(fig_dir, primary_pdb_id), index=False)
+    print('%s at %s time points: %d peptides, %d fitted, %d kept' % (SIM_STATE, protein_state, len(sim), sim['fitted'].sum(), sim['kept'].sum()))
+
+    comp = exp.merge(sim, on=['start', 'end', 'sequence', 'n_hx'], suffixes=('_exp', '_sim'))
+    columns = ['start', 'end', 'sequence', 'n_hx', 'n_at_floor', 'kept_exp', 'kept_sim']
+    for key in ('beta_rel', 'dG_eff'):
+        columns += [key + '_exp', key + '_err_exp', key + '_sim', key + '_err_sim']
+    comp = comp[columns]
+    comp.to_csv('{}/{}_cooperativity_compare.csv'.format(fig_dir, primary_pdb_id), index=False)
+
+    both = comp[comp['kept_exp'] & comp['kept_sim']]
+    clean = both['n_at_floor'] == 0
+    with plt.style.context(['science', 'no-latex', 'nature']):
+        fig, axes = plt.subplots(1, 2, figsize=(6.0, 2.8))
+        for ax, key, label in [(axes[0], 'beta_rel', r'$\beta_{rel}$'), (axes[1], 'dG_eff', r'$\Delta G_{eff}$ (kcal/mol)')]:
+            x, y = both[key + '_exp'], both[key + '_sim']
+            xerr, yerr = both[key + '_err_exp'], both[key + '_err_sim']
+            ax.errorbar(x[clean], y[clean], xerr=xerr[clean], yerr=yerr[clean], fmt='o', color='black', ms=3, lw=0.5,
+                        label='open fraction resolved')
+            ax.errorbar(x[~clean], y[~clean], xerr=xerr[~clean], yerr=yerr[~clean], fmt='o', color='red', mfc='none', ms=3,
+                        lw=0.5, label='contains residues at the 1/N_eff floor')
+            lim = [0, max(x.max(), y.max(), 0.1) * 1.1]
+            ax.plot(lim, lim, '--', color='gray', lw=0.5)
+            r = np.corrcoef(x, y)[0, 1] if len(both) > 2 else np.nan
+            ax.set_title('r = %.2f (n = %d)' % (r, len(both)))
+            ax.set_xlabel('HX-MS ' + label)
+            ax.set_ylabel('Upside ' + label)
+        axes[0].legend(fontsize=5, loc='upper left')
+        fig.suptitle('{} {}, peptides kept in both'.format(primary_pdb_id, protein_state))
+        fig.tight_layout()
+        fig.savefig('{}/{}_cooperativity_compare.pdf'.format(fig_dir, primary_pdb_id))
+        plt.close(fig)
+    print('cooperativity comparison: %d peptides kept in both (%d experiment only, %d %s only), %d with residues at the floor'
+          % (len(both), (comp['kept_exp'] & ~comp['kept_sim']).sum(), (~comp['kept_exp'] & comp['kept_sim']).sum(),
+             SIM_STATE, (~clean).sum()))
+
+
+def compare_uptake_curves():
     experimental_reference = load_experimental_reference()
     if experimental_reference is None:
         print('HXMS ref files unavailable, skipping comparison')
-        sys.exit(0)
+        return
     
     peps_HXMS = experimental_reference['peps_HXMS']
     time_peps_HXMS = experimental_reference['time_peps_HXMS']
@@ -244,7 +314,7 @@ def main():
     
     if len(peps) == 0:
         print('no sim peptide uptake outputs, skipping comparison')
-        sys.exit(0)
+        return
     
     # identifiers for Upside peptides
     #pep_starts = np.array([])
@@ -274,66 +344,6 @@ def main():
         #pep_ends = np.concatenate([pep_ends, np.array(end_row)])
         #pep_ids = np.concatenate([pep_ids, np.array(pep_row)])
     
-    fasta = np.loadtxt('{}/inputs/{}.fasta'.format(work_dir, primary_pdb_id), skiprows = 1, dtype=str)
-    
-    if np.size(fasta) == 1:
-        sequence = fasta.tolist()
-    
-    else:
-        sequence = ''.join(fasta)
-    
-    # calculate dG_HX at different T
-    
-    dGhx_Ts = np.array([])
-    for p, (pdb_id, result_dir) in enumerate(zip(loaded_pdb_ids, loaded_result_dirs)):
-        PS = []
-        T_mean_vals = []
-        for i in range(n_rep):
-            PS.append(np.load('{}/{}_{}_{}_PS.npy'.format(result_dir, pdb_id, sim_id, i)))
-            # get_info_from_upside_traj.py stores one temperature per replica as a 0-d array
-            # (`output.temperature[0,0]`), so it cannot be sliced by frame; atleast_1d covers both that and a
-            # per-frame array, should a caller supply one.
-            t_arr = np.atleast_1d(np.load('{}/{}_{}_{}_T.npy'.format(result_dir, pdb_id, sim_id, i)))
-            T_mean_vals.append(np.mean(t_arr[start_frame:] if t_arr.size > start_frame else t_arr))
-    
-        min_idx = np.min([len(PS[i][:, 0]) for i in range(n_rep)])
-        PS_idx = [PS[i][:min_idx] for i in range(n_rep)]
-        PS = np.array(PS_idx)
-    
-        res = np.loadtxt('{}/{}.resid'.format(result_dir, pdb_id), dtype=int)
-        n_res = res.size
-    
-        dGhx_T = []
-        for t in T_mean_vals:
-            tt = t / 0.85 * 298.
-    
-            dG = np.zeros(n_res)
-            for r in range(n_res):
-                pf_i = PS[:,start_frame:,r].flatten()
-                mean_pf = np.average(pf_i)
-                #mean_pf = np.average(pf_i, weights=w1)
-                if mean_pf == 1:
-                #print(k, r)
-                    dG[r] = 1000.
-                else:
-                    dG[r] = 0.001987*tt*np.log((mean_pf/(1.-mean_pf)))
-            dGhx_T.append(dG)
-        dGhx_T = np.array(dGhx_T)
-    
-        dGhx_Ts = np.concatenate([dGhx_Ts, dGhx_T[0]], axis=0)
-    
-    dGhx_T_plots = []
-    for r in range(len(sequence)):
-        if r in res:
-            dGhx_T_plot = dGhx_Ts[np.argwhere(res==r)][0][0]
-            dGhx_T_plots.append(dGhx_T_plot)
-    
-        else:
-            dGhx_T_plot = np.nan
-            dGhx_T_plots.append(dGhx_T_plot)
-    
-    dGhx_T_plots = np.array(dGhx_T_plots)
-    
     # compare D uptake at peptide level
     
     # build dataframe of experimental start and stop indices for peptides
@@ -351,7 +361,7 @@ def main():
     #pep_ind = {"peps": pep_ids, "pep_starts": pep_starts, "pep_ends": pep_ends}
     #pep_ind_df = pd.DataFrame(pep_ind)
     
-    # build dataframe of D uptakes and COFs for computational peptides
+    # build dataframe of D uptakes for computational peptides
     Up_dfs = []
     for p, (p_id_Up, time_pep, d_norm_Up, d_norm_theor) in enumerate(zip(peps, time_peps, d_norm_peps, d_norm_peps_theors)):
     
@@ -374,48 +384,7 @@ def main():
     
     if merge_dfs.empty:
         print('no overlapping peptides between HXMS and sim, skipping comparison')
-        sys.exit(0)
-    
-    # calculate cooperativity factor (COF)
-    
-    # calculate the squared derivative and its integral for experimental peptides
-    integrals_pep_HXMS = []
-    for i, (p_id, d_norm_pep) in enumerate(zip(merge_dfs.peps, merge_dfs.d_norms_HXMS)):
-    
-        if np.size(d_norm_pep) == np.size(time_peps_HXMS): # ensure sizes match
-            derivative = numerical_derivative(time_peps_HXMS, d_norm_pep)
-            squared_derivative = np.square(derivative) # square the derivative
-    
-            # calculate the integral of the squared derivative using trap rule
-            integral = trapezoid(squared_derivative, time_peps_HXMS)
-    
-        else:
-            integral = np.nan
-    
-        integrals_pep_HXMS.append(integral)
-    
-    merge_dfs['COF_HXMS'] = integrals_pep_HXMS
-    
-    # calculate the squared derivative and its integral for computational peptides
-    integrals_pep_Upside = []
-    for p, (p_id, d_norm_pep) in enumerate(zip(merge_dfs.peps, merge_dfs.d_norms_Up)):
-    
-        if np.size(d_norm_pep) == np.size(time_peps[0]): # ensure sizes match
-            derivative = numerical_derivative(time_peps[0], d_norm_pep)
-            squared_derivative = np.square(derivative) # square the derivative
-    
-            # calculate the integral of the squared derivative using trap rule
-            integral = trapezoid(squared_derivative, time_peps[0])
-    
-        else:
-            integral = np.nan
-    
-        integrals_pep_Upside.append(integral)
-    
-    merge_dfs['COF_Up'] = integrals_pep_Upside
-
-    merge_dfs[['peps', 'pep_starts', 'pep_ends', 'COF_HXMS', 'COF_Up']].to_csv(
-        '{}/{}/{}_COF_peptides.csv'.format(work_dir, fig_dir, primary_pdb_id), index=False)
+        return
     
     # plot D uptake curves
     
@@ -471,8 +440,8 @@ def main():
         sim_uptake = np.asarray(row.d_norms_Up)
         sim_theory = np.asarray(row.d_norms_theor)
     
-        exp_mask = np.isfinite(exp_time) & np.isfinite(exp_uptake) & np.isfinite(exp_theory)
-        sim_mask = np.isfinite(sim_time) & np.isfinite(sim_uptake) & np.isfinite(sim_theory)
+        exp_mask = np.isfinite(exp_time) & np.isfinite(exp_uptake)
+        sim_mask = np.isfinite(sim_time) & np.isfinite(sim_uptake)
         if np.count_nonzero(exp_mask) == 0 or np.count_nonzero(sim_mask) == 0:
             continue
     
@@ -505,350 +474,12 @@ def main():
     pdf_d.close()
     if not plotted_compare:
         print('no peptide comparison plots generated')
-    
-    # plot bar charts and histograms of COFs
-    
-    # plot COFs for HX-MS vs. Upside
-    pdf_cof = pdf.PdfPages(fig_dir + '/COF_{}.pdf'.format(primary_pdb_id))
-    
-    # plot bar chart of COF integrals
-    #fig, axes = plt.subplots(1, 2, figsize=(15, 5))
-    #plt.rcParams['font.family'] = 'sans-serif'
-    #plt.rcParams['font.sans-serif'] = sans_serif_fonts
-    
-    #axes[0].bar(range(1, np.size(integrals_pep_HXMS) + 1), integrals_pep_HXMS, edgecolor='black')
-    #axes[0].set_xlabel('Fit Number')
-    #axes[0].set_ylabel('Integral of Squared Derivative')
-    #axes[0].set_title('COFs of HX-MS Peptides')
-    #axes[0].grid(axis='y')
-    
-    #axes[1].bar(range(1, np.size(integrals_seq_Upside) + 1), integrals_seq_Upside, edgecolor='black')
-    #axes[1].set_xlabel('Fit Number')
-    #axes[1].set_ylabel('Integral of Squared Derivative')
-    #axes[1].set_title('COFs of Upside Peptides')
-    #axes[1].grid(axis='y')
-    
-    #plt.tight_layout()
-    #pdf_cof.savefig(fig, dpi=300, bbox_inches = 'tight')
-    #plt.close()
-    
-    # plot histogram of COF integrals
-    #fig, axes = plt.subplots(1, 2, figsize=(15, 5))
-    #plt.rcParams['font.family'] = 'sans-serif'
-    #plt.rcParams['font.sans-serif'] = sans_serif_fonts
-    
-    #axes[0].hist(integrals_pep_HXMS, bins=40, edgecolor='black', density=True)
-    #axes[0].set_xlim(0, np.nanmax(integrals_pep_HXMS))
-    #axes[0].set_xlabel('Cooperativity Factor')
-    #axes[0].set_ylabel('Normalized Frequency')
-    #axes[0].set_title('COFs of HX-MS Peptides')
-    #axes[0].grid(True)
-    
-    #axes[1].hist(integrals_seq_Upside, bins=40, edgecolor='black', density=True)
-    #axes[1].set_xlim(0, np.nanmax(integrals_seq_Upside))
-    #axes[1].set_xlabel('Cooperativity Factor')
-    #axes[1].set_ylabel('Normalized Frequency')
-    #axes[1].set_title('COFs of Upside Peptides')
-    #axes[1].grid(True)
-    
-    #plt.tight_layout()
-    #pdf_cof.savefig(fig, bbox_inches = 'tight')
-    #plt.close()
-    
-    # plot peptide plots across protein
-    
-    def peptide_colors(merged_df, rows, df_row, quant):
-        colors = []
-        for index, row in merged_df.iterrows():
-            if quant == True: # use quantile coloring
-                if pd.isna(row['{}'.format(rows)]):
-                    colors.append('darkblue')
-                elif row['{}'.format(rows)] < np.nanquantile(df_row, 0.10):
-                    colors.append('mediumblue')
-                elif np.nanquantile(df_row, 0.10) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.20):
-                    colors.append('blue')
-                elif np.nanquantile(df_row, 0.20) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.30):
-                    colors.append('slateblue')
-                elif np.nanquantile(df_row, 0.30) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.40):
-                    colors.append('mediumslateblue')
-                elif np.nanquantile(df_row, 0.40) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.50):
-                    colors.append('blueviolet')
-                elif np.nanquantile(df_row, 0.50) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.60):
-                    colors.append('darkorchid')
-                elif np.nanquantile(df_row, 0.60) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.70):
-                    colors.append('mediumorchid')
-                elif np.nanquantile(df_row, 0.70) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.80):
-                    colors.append('orchid')
-                elif np.nanquantile(df_row, 0.80) <= row['{}'.format(rows)] < np.nanquantile(df_row, 0.90):
-                    colors.append('violet')
-                else:
-                    colors.append('magenta')
-    
-            elif quant == False: # use absolute coloring
-                if pd.isna(row['{}'.format(rows)]):
-                    colors.append('blue') # PD6 b factor = zero
-                elif row['{}'.format(rows)] < 500:
-                    colors.append('darkturquoise') # PD6 b factor within 20% of kchem
-                elif 500 <= row['{}'.format(rows)] < 1000:
-                    colors.append('darkorchid') # PD6 b factor ≥ kchem
-                else:
-                    colors.append('magenta') # PD6 b factor < kchem
-    
-            else:
-                break
-    
-        return colors
-    
-    #colors_HXMS_quant = peptide_colors(merge_df, 'COF_HXMS', merge_df.COF_HXMS, True)
-    #colors_HXMS = peptide_colors(merge_dfs, 'COF_HXMS', merge_dfs.COF_HXMS, False)
-    #colors_Upside_quant = peptide_colors(merge_dfs, 'COF_Up', merge_dfs.COF_Up, True)
-    #colors_Upside = peptide_colors(merge_dfs, 'COF_Up', merge_dfs.COF_Up, False)
-    
-    # define colormap and normalization
-    cmap = matplotlib.colormaps.get_cmap('bwr').reversed()
-    cof_HXMS_valid = merge_dfs['COF_HXMS'][np.isfinite(merge_dfs['COF_HXMS'])]
-    cof_Up_valid = merge_dfs['COF_Up'][np.isfinite(merge_dfs['COF_Up'])]
-    norm_HXMS_res = None
-    norm_Up_res = None
-    if cof_HXMS_valid.size > 0:
-        norm_HXMS_res = colors.TwoSlopeNorm(vmin=-np.nanmax(merge_dfs['COF_HXMS']), vcenter=-np.nanmedian(merge_dfs['COF_HXMS']), vmax=-np.nanmin(merge_dfs['COF_HXMS']))
-    if cof_Up_valid.size > 0:
-        norm_Up_res = colors.TwoSlopeNorm(vmin=-np.nanmax(merge_dfs['COF_Up']), vcenter=-np.nanmedian(merge_dfs['COF_Up']), vmax=-np.nanmin(merge_dfs['COF_Up']))
 
-    colors_HXMS = apply_cmap(-merge_dfs['COF_HXMS'], cmap, norm_HXMS_res) if norm_HXMS_res is not None else ['#cccccc'] * len(merge_dfs)
-    colors_Upside = apply_cmap(-merge_dfs['COF_Up'], cmap, norm_Up_res) if norm_Up_res is not None else ['#cccccc'] * len(merge_dfs)
-    
-    # set segment length, # of residues in a single plot for the map
-    segment_length = int(os.environ.get('segment_length', '250'))  # checkme
-    
-    # break sequence into segments based on segment length
-    sequence_segments = [sequence[i:i+segment_length] for i in range(0, len(sequence), segment_length)]
-    num_segments = len(sequence_segments)
-    
-    # set initial height and increment for staggered bars
-    initial_height = 0.02
-    increment = 0.02
-    
-    def bars_overlap(start1, end1, start2, end2):
-        return not (end1 < start2 or end2 < start1)
-    
-    # calculate adjusted heights
-    heights_HXMS = [initial_height] * len(merge_dfs)
-    heights_Upside = [initial_height] * len(merge_dfs)
-    
-    def height_overlap(merged_df, heights):
-        for i in range(len(merged_df)):
-            for j in range(i + 1, len(merged_df)):
-                if bars_overlap(merged_df.iloc[i]['pep_starts'], merged_df.iloc[i]['pep_ends'],
-                            merged_df.iloc[j]['pep_starts'], merged_df.iloc[j]['pep_ends']):
-                    heights[j] = max(heights[j], heights[i] + increment)
-    
-    height_overlap(merge_dfs, heights_HXMS)
-    height_overlap(merge_dfs, heights_Upside)
-    
-    def peptide_plot(merged_df, heights, colors):
-        for segment_index, segment in enumerate(sequence_segments):
-            fig, ax = plt.subplots(figsize=(60, 10))
-            plt.rcParams['font.family'] = 'sans-serif'
-            plt.rcParams['font.sans-serif'] = sans_serif_fonts
-    
-            start_pos_segment = segment_index * segment_length
-            end_pos_segment = start_pos_segment + segment_length - 1
-    
-            for index, row in merged_df.iterrows():
-                if start_pos_segment <= int(row['pep_starts']) <= end_pos_segment:
-                    start_pos = max(int(row['pep_starts']), start_pos_segment) - start_pos_segment
-                    end_pos = min(int(row['pep_ends']), end_pos_segment) - start_pos_segment
-                    height = heights[index] # use the calculated height
-                    bar = patches.Rectangle((start_pos, height), end_pos - start_pos + 1, 0.01, color=colors[index])
-                    ax.add_patch(bar)
-    
-            # set axis limits and labels for each segment
-            ax.set_xlim(0, segment_length + 1)
-            ax.set_ylim(0, max(heights) + 0.1) # increase y-space to avoid clipping
-    
-            # set x-ticks and x-tick labels to match the sequence positions
-            x_ticks = range(1, segment_length + 1)
-            sequence_segment = segment
-            x_tick_labels = [sequence_segment[i] if i < len(sequence_segment) else '' for i in range(len(sequence_segment))]
-    
-            # test whether x_tick_labels have the same length as x_ticks
-            if len(x_tick_labels) < len(x_ticks):
-                x_tick_labels.extend([''] * (len(x_ticks) - len(x_tick_labels)))
-    
-            ax.set_xticks(x_ticks)
-            ax.set_xticklabels(x_tick_labels[:len(x_ticks)], fontsize=20)
-    
-            ax.set_yticks([])
-            ax.spines['top'].set_visible(False)
-            ax.spines['right'].set_visible(False)
-            ax.spines['left'].set_visible(False)
-    
-            plt.tight_layout()
-            pdf_cof.savefig(fig, dpi=300, bbox_inches = 'tight')
-            plt.close()
-    
-    #peptide_plot(merge_df, heights_HXMS, colors_HXMS_quant)
-    peptide_plot(merge_dfs, heights_HXMS, np.asarray(colors_HXMS))
-    #peptide_plot(merge_dfs, heights_Upside, colors_Upside_quant)
-    peptide_plot(merge_dfs, heights_Upside, np.asarray(colors_Upside))
-    
-    def reg_plot(HXMS_value, Up_value, reg_method):
-        # determine r square value
-        COF_stats = sp.stats.linregress(HXMS_value.values[np.logical_and(~(np.isnan(HXMS_value.values)), ~(np.isnan(Up_value.values)))], Up_value.values[np.logical_and(~(np.isnan(HXMS_value.values)), ~(np.isnan(Up_value.values)))])
-        r_square = COF_stats.rvalue**2
-    
-        # plot regression for COF HXMS vs. Upside
-        fig = plt.figure()
-        plt.rcParams['font.family'] = 'sans-serif'
-        plt.rcParams['font.sans-serif'] = sans_serif_fonts
-        plt.scatter(HXMS_value.values[np.logical_and(~(np.isnan(HXMS_value.values)), ~(np.isnan(Up_value.values)))], Up_value.values[np.logical_and(~(np.isnan(HXMS_value.values)), ~(np.isnan(Up_value.values)))])
-        plt.xlabel('COF HXMS')
-        plt.ylabel('COF Upside')
-        plt.title('COF for HXMS vs. Upside')
-    
-        a, _, _, _ = np.linalg.lstsq(HXMS_value.values[:,np.newaxis][np.logical_and(~(np.isnan(HXMS_value.values)), ~(np.isnan(Up_value.values)))], Up_value.values[np.logical_and(~(np.isnan(HXMS_value.values)), ~(np.isnan(Up_value.values)))], rcond=None)
-        line = np.linspace(0, 8000, 100)
-        plt.plot(line, a*line, color='k', lw=2.5)
-    
-        plt.text(0.5, 7500, '$R^2$ = ' + str(round(r_square, 8)))
-    
-        plt.xlim(0, 8000)
-        plt.ylim(0, 8000)
-        plt.savefig(fig_dir + '/COF_HXMS_Up_R2_{}_{}.png'.format(reg_method, primary_pdb_id))
-        plt.close()
-    
-    # plot regression for COF HXMS vs. Upside at peptide-level
-    reg_plot(merge_dfs.COF_HXMS, merge_dfs.COF_Up, 'pep')
-    
-    comb_res_HXMS, comb_res_idx_HXMS, comb_res_COF_HXMS = average_int(merge_dfs, 'COF_HXMS', 'peps', 'pep_starts')
-    
-    comb_res_Up, comb_res_idx_Up, comb_res_COF_Up = average_int(merge_dfs, 'COF_Up', 'peps', 'pep_starts')
-    
-    # build dataframe of integrals for experimental residues
-    res_int_HXMS = {"res": comb_res_HXMS, "res_idx": comb_res_idx_HXMS, "res_COF_HXMS": comb_res_COF_HXMS}
-    res_int_df_HXMS = pd.DataFrame(res_int_HXMS)
-    
-    res_avg_int_df_HXMS = res_int_df_HXMS.groupby(['res_idx', 'res'])[['res_COF_HXMS']].mean()
-    
-    # build dataframe of integrals for computational residues
-    res_int_Up = {"res": comb_res_Up, "res_idx": comb_res_idx_Up, "res_COF_Up": comb_res_COF_Up}
-    res_int_df_Up = pd.DataFrame(res_int_Up)
-    
-    res_avg_int_df_Up = res_int_df_Up.groupby(['res_idx', 'res'])[['res_COF_Up']].mean()
-    
-    # merge dataframes of integrals
-    res_avg_int_df = pd.merge(res_avg_int_df_Up, res_avg_int_df_HXMS, on=['res_idx', 'res'])
-    
-    res_avg_int_export = res_avg_int_df.reset_index()
-    if 'res_idx' in res_avg_int_export.columns:
-        res_avg_int_export['res_idx'] = pd.to_numeric(res_avg_int_export['res_idx'], errors='coerce') - 1
-    res_avg_int_export.to_csv('{}/{}/{}_COF_values.csv'.format(work_dir, fig_dir, primary_pdb_id), index=False)
-    
-    # plot regression for COF HXMS vs. Upside at residue-level
-    reg_plot(res_avg_int_df.res_COF_HXMS, res_avg_int_df.res_COF_Up, 'res')
-    
-    # define colormap and normalization
-    cmap = matplotlib.colormaps.get_cmap('bwr').reversed()
-    res_cof_hxms_valid = res_avg_int_df_HXMS['res_COF_HXMS'][np.isfinite(res_avg_int_df_HXMS['res_COF_HXMS'])]
-    res_cof_up_valid = res_avg_int_df_Up['res_COF_Up'][np.isfinite(res_avg_int_df_Up['res_COF_Up'])]
-    diff_color_HXMS = None
-    diff_color_Up = None
-    if res_cof_hxms_valid.size > 0:
-        norm_HXMS = colors.TwoSlopeNorm(vmin=-np.nanmax(res_avg_int_df_HXMS['res_COF_HXMS']), vcenter=-np.nanmedian(res_avg_int_df_HXMS['res_COF_HXMS']), vmax=-np.nanmin(res_avg_int_df_HXMS['res_COF_HXMS']))
-        diff_color_HXMS = apply_cmap(-res_avg_int_df_HXMS['res_COF_HXMS'], cmap, norm_HXMS)
-    if res_cof_up_valid.size > 0:
-        norm_Up = colors.TwoSlopeNorm(vmin=-np.nanmax(res_avg_int_df_Up['res_COF_Up']), vcenter=-np.nanmedian(res_avg_int_df_Up['res_COF_Up']), vmax=-np.nanmin(res_avg_int_df_Up['res_COF_Up']))
-        diff_color_Up = apply_cmap(-res_avg_int_df_Up['res_COF_Up'], cmap, norm_Up)
-    
-    def peptide_plot_res(merged_df, colors, subplot):
-        fig, ax = plt.subplots(figsize=(60, 10))
-        plt.rcParams['font.family'] = 'sans-serif'
-        plt.rcParams['font.sans-serif'] = sans_serif_fonts
-    
-        for index, row in merged_df.reset_index().iterrows():
-            for segment_index, segment in enumerate(sequence):
-                if (int(row['res_idx']) == segment_index+1) and (row['res'] == segment):
-                    height = (index + 1) * 0.02 # use the calculated height
-                    bar = patches.Rectangle((index, height), 0.01, 0.01, color=colors[index])
-                    ax.add_patch(bar)
-    
-        # set axis limits and labels for each segment
-        ax.set_xlim(0, len(sequence) + 1)
-        ax.set_ylim(0, ((len(colors) + 1) * 0.02) + 0.1) # increase y-space to avoid clipping
-    
-        # set x-ticks and x-tick labels to match the sequence positions
-        x_ticks = range(1, len(sequence) + 1)
-        x_tick_labels = [c for i, c in enumerate(sequence)]
-    
-        # test whether x_tick_labels have the same length as x_ticks
-        if len(x_tick_labels) < len(x_ticks):
-            x_tick_labels.extend([''] * (len(x_ticks) - len(x_tick_labels)))
-    
-        ax.set_xticks(x_ticks)
-        ax.set_xticklabels(x_tick_labels[:len(x_ticks)], fontsize=20)
-    
-        ax.set_yticks([])
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.spines['left'].set_visible(False)
-    
-        if subplot == 'stability':
-            twin = ax.twinx()
-            for i, c in enumerate(sequence):
-                twin.plot(dGhx_T_plots[i])
-    
-            twin.set_ylim(0, np.nanmax(dGhx_T_plots))
-            twin.set_ylabel('∆G (kcal/mol)')
-    
-            plt.tight_layout()
-            pdf_cof.savefig(fig, dpi=300, bbox_inches = 'tight')
-            plt.close()
-    
-        elif subplot == 'helicity':
-            twin = ax.twinx()
-    
-            helicity_avg = []
-            for p, (pdb_id, run_dir) in enumerate(zip(pdb_ids, run_dirs)):
-                helicity = []
-                for i in range(n_rep):
-                    traj = mu.load_upside_traj('{}/{}.run.{}.up'.format(run_dir, pdb_id, i))
-                    dssp = md.compute_dssp(traj)
-                    time = traj._time * 1e-6
-                    #dssp.shape, time.shape
-                    helicity_matrix = (dssp=='H').astype('int').T
-                    helicity.append(np.average(helicity_matrix, axis=1)*100)
-    
-                helicity_avg.append(np.average(helicity, axis=0))
-    
-            helicity_avg = np.array(helicity_avg)
-    
-            for i, c in enumerate(sequence):
-                twin.plot(helicity_avg[i])
-    
-            twin.set_ylim(0, 100)
-            twin.set_ylabel("Helicity (%)")
-    
-            plt.tight_layout()
-            pdf_cof.savefig(fig, dpi=300, bbox_inches = 'tight')
-            plt.close()
-    
-        else:
-            plt.tight_layout()
-            pdf_cof.savefig(fig, dpi=300, bbox_inches = 'tight')
-            plt.close()
-    
-    
-    pdf_cof.close()
-    
-    # export colors to .npy file
-    np.save('{}/{}/{}_colors_res_HXMS.npy'.format(work_dir, fig_dir, primary_pdb_id), res_int_df_HXMS['res_idx'].unique())
-    if diff_color_HXMS is not None:
-        np.save('{}/{}/{}_colors_HXMS.npy'.format(work_dir, fig_dir, primary_pdb_id), diff_color_HXMS)
 
-    np.save('{}/{}/{}_colors_res_Up.npy'.format(work_dir, fig_dir, primary_pdb_id), res_int_df_Up['res_idx'].unique())
-    if diff_color_Up is not None:
-        np.save('{}/{}/{}_colors_Upside.npy'.format(work_dir, fig_dir, primary_pdb_id), diff_color_Up)
+def main():
+    compare_uptake_curves()
+    compare_cooperativity()
+
 
 if __name__ == "__main__":
     main()
