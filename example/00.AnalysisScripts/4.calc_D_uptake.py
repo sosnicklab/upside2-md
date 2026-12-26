@@ -21,6 +21,7 @@ from pymbar import timeseries
 import scienceplots  # noqa: F401, registers the 'science' styles
 
 from helpers import hxfunctions_clean as hxf
+from helpers.function import select_state_file
 
 sans_serif_fonts = ['Arial', 'DejaVu Sans', 'Liberation Sans', 'Helvetica']
 
@@ -55,7 +56,7 @@ start_frame = int(os.environ.get('start_frame', '100'))  # checkme
 # 'auto' (barrier in the RMSD free-energy profile, hxfunctions_clean.rmsd_cutoff_auto), a number, or 'none'
 rmsd_cutoff = os.environ.get('rmsd_cutoff', 'auto').strip().lower()  # checkme
 
-HXMS_method = os.environ.get('HXMS_method', 'D_norm_uptake')  # checkme
+HXMS_method = os.environ.get('HXMS_method', 'stretch_exp')  # checkme
 protein_state = os.environ.get('protein_state', 'pd9')  # checkme
 exp_data_file = os.environ.get('exp_data_file', 'GlpG psWT Sub final peptides up sum 11192024.csv')  # checkme
 skip_experiment_data = bool_env('skip_experiment_data', False)
@@ -275,7 +276,7 @@ def load_legacy_inputs():
         return np.array([]), np.array([]), np.array([]), np.array([])
 
     try:
-        legacy_time_log = np.load(time_matches[0])
+        legacy_time_log = np.load(select_state_file(time_matches, protein_state, 'legacy time grid'))
     except Exception as exc:
         print('failed to load legacy time grid: %s' % exc)
         return np.array([]), np.array([]), np.array([]), np.array([])
@@ -321,7 +322,7 @@ def load_legacy_reference_curves():
         if not matches:
             print('%s not found in %s' % (desc, base))
             return None
-        arr = np.load(matches[0])
+        arr = np.load(select_state_file(matches, protein_state, desc))
         if suffix == '_peps_*.npy':
             peps = arr
         else:

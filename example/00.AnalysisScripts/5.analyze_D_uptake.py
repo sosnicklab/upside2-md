@@ -23,7 +23,7 @@ import matplotlib.backends.backend_pdf as pdf
 from matplotlib.font_manager import FontProperties
 import scienceplots  # noqa: F401, registers the 'science' styles
 
-from helpers.function import normalize_se
+from helpers.function import normalize_se, select_state_file
 from helpers import hxfunctions_clean as hxf
 
 sans_serif_fonts = ['Arial', 'DejaVu Sans', 'Liberation Sans', 'Helvetica']
@@ -125,7 +125,7 @@ def load_experimental_reference():
         if not matches:
             print('%s not found in %s' % (desc, base))
             return None
-        matches_map[suffix] = matches[0]
+        matches_map[suffix] = select_state_file(matches, protein_state, desc)
 
     peps_hxms = np.load(matches_map['_peps_*.npy'])
     time_peps_hxms = np.load(matches_map['_time_peps_*.npy'])

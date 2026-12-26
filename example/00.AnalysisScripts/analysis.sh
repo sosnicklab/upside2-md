@@ -6,7 +6,8 @@ source ../../source.sh
 ## User settings
 #----------------------------------------------------------------------
 
-script_dir=$(cd $(dirname $0) && pwd)
+# under sbatch, $0 is Slurm's copy of this script, so submit_to_slurm passes the script directory
+script_dir=${ANALYSIS_SCRIPT_DIR:-$(cd $(dirname $0) && pwd)}
 self_path=$script_dir/$(basename $0)
 
 # checkme: update these for the target run mode, workflow directory, and repository install.
@@ -201,23 +202,24 @@ submit_to_slurm() {
 
     log "Submitting analysis workflow to Slurm from $work_dir"
     env \
-        runner=$runner \
-        ANALYSIS_DRIVER_INNER=1 \
-        work_dir=$work_dir \
-        pdb_id=$pdb_id \
-        sim_id=$sim_id \
-        n_rep=$n_rep \
-        start_frame=$start_frame \
-        skip_experiment_data=$skip_experiment_data \
-        hxms_method=$hxms_method \
-        protein_state=$protein_state \
-        exp_data_file=$exp_data_file \
-        slurm_job_name=$slurm_job_name \
-        slurm_time=$slurm_time \
-        slurm_cpus_per_task=$slurm_cpus_per_task \
-        slurm_mem=$slurm_mem \
-        slurm_partition=$slurm_partition \
-        slurm_account=$slurm_account \
+        "runner=$runner" \
+        "ANALYSIS_DRIVER_INNER=1" \
+        "ANALYSIS_SCRIPT_DIR=$script_dir" \
+        "work_dir=$work_dir" \
+        "pdb_id=$pdb_id" \
+        "sim_id=$sim_id" \
+        "n_rep=$n_rep" \
+        "start_frame=$start_frame" \
+        "skip_experiment_data=$skip_experiment_data" \
+        "hxms_method=$hxms_method" \
+        "protein_state=$protein_state" \
+        "exp_data_file=$exp_data_file" \
+        "slurm_job_name=$slurm_job_name" \
+        "slurm_time=$slurm_time" \
+        "slurm_cpus_per_task=$slurm_cpus_per_task" \
+        "slurm_mem=$slurm_mem" \
+        "slurm_partition=$slurm_partition" \
+        "slurm_account=$slurm_account" \
         sbatch ${sbatch_args[@]} $self_path
 }
 
