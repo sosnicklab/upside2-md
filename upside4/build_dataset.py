@@ -20,7 +20,7 @@ def load_upside456_dir(upside_input_dir: str, pdb_list_path: str | None = None) 
     if pdb_list_path is not None:
         codes = [ln.split()[0].strip() for ln in open(pdb_list_path) if ln.strip() and not ln.startswith("#")]
     else:
-        codes = sorted(f[:-6] for f in os.listdir(upside_input_dir) if f.endswith(".fasta"))
+        codes = sorted(f[:-6] for f in os.listdir(upside_input_dir) if f.endswith(".fasta") and not f.startswith("."))
 
     out = {}
     for code in codes:

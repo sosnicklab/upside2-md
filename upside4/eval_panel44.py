@@ -103,7 +103,7 @@ def main():
     device = pick_device(args.device)
     ff = load_checkpoint(args.ckpt, device)
     evo_store = torch.load(args.evo_pt, map_location="cpu", weights_only=False) if args.evo_pt else {}
-    codes = sorted(f[:-6] for f in os.listdir(args.domains_dir) if f.endswith(".fasta"))[: args.max_domains]
+    codes = sorted(f[:-6] for f in os.listdir(args.domains_dir) if f.endswith(".fasta") and not f.startswith("."))[: args.max_domains]
     print(f"[panel44] device={device}, domains={len(codes)}, seeds={args.n_seeds}, steps={args.n_steps}, evo_mode={args.evo_mode}", flush=True)
 
     per_domain = {}

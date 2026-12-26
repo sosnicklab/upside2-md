@@ -166,7 +166,7 @@ def collect_sequences(args) -> dict[str, str]:
             seqs[code] = str(entry["seq"])
     for d in args.fasta_dirs or []:
         for fn in sorted(os.listdir(d)):
-            if not fn.endswith(".fasta"):
+            if not fn.endswith(".fasta") or fn.startswith("."):
                 continue
             code = fn[:-6]
             lines = [ln.strip() for ln in open(os.path.join(d, fn)) if ln.strip() and not ln.startswith(">")]
