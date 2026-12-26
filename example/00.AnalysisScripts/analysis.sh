@@ -25,6 +25,19 @@ skip_experiment_data=false
 hxms_method=stretch_exp
 protein_state=pd9
 exp_data_file="GlpG psWT Sub final peptides up sum 11192024.csv"
+pD_corr=9.0 # pD_read + 0.4; used for kchem in steps 0 and 4
+rmsd_cutoff=auto # step 4: frames above this CA RMSD (A) are left out; auto (per protein, from the RMSD profile), a number, or none
+analysis_T= # Upside T for step 4's per-residue file; empty: the run's T if all replicas share one, else 1.14
+exp_temperature_K=296
+hxms_alld_state=pd9 # state whose point after hxms_tcut is the all-D control
+hxms_tcut=1.5e6 # s; points before it are fitted
+hxms_tmin=0 # s; points at or before it are dropped and, if > 0, subtracted as forward exchange
+
+# checkme: cooperativity figures (7.plot_cooperativity.py); ranges in construct numbering, labels shifted by residue_offset
+residue_offset=66
+coop_ss_ranges=29-47,82-102,106-126,135-151,162-175,183-207
+coop_extra_runs= # other runs' outputs/<sim_id>/<pdb_id>_cooperativity.csv to overlay on effective time
+coop_table_peptides=155-170,184-205,187-205,190-202,225-232,236-254,238-266,242-255,247-258,249-258,249-259
 
 # checkme: optional legacy HX plot step. Use auto to run only when the legacy inputs are present.
 hx_plot_enabled=auto # auto, true, or false
@@ -61,6 +74,17 @@ workflow_env=(
     "HXMS_method=$hxms_method"
     "protein_state=$protein_state"
     "exp_data_file=$exp_data_file"
+    "pD_corr=$pD_corr"
+    "analysis_T=$analysis_T"
+    "rmsd_cutoff=$rmsd_cutoff"
+    "exp_temperature_K=$exp_temperature_K"
+    "HXMS_ALLD_STATE=$hxms_alld_state"
+    "HXMS_TCUT=$hxms_tcut"
+    "HXMS_TMIN=$hxms_tmin"
+    "residue_offset=$residue_offset"
+    "coop_ss_ranges=$coop_ss_ranges"
+    "coop_extra_runs=$coop_extra_runs"
+    "coop_table_peptides=$coop_table_peptides"
 )
 
 log() {
@@ -215,7 +239,7 @@ activate_runtime() {
 }
 
 verify_python_environment() {
-    local module_list="numpy pandas scipy matplotlib pymbar mdtraj_upside"
+    local module_list="numpy pandas scipy matplotlib scienceplots pymbar mdtraj_upside"
     local missing_modules
 
     if ! is_true $skip_experiment_data; then
@@ -242,20 +266,20 @@ run_python_step() {
     shift 3
 
     log "Running $label"
-    env ${workflow_env[@]} analysis_mode=$mode python $script_path "$@"
+    env "${workflow_env[@]}" analysis_mode=$mode python $script_path "$@"
 }
 
 run_config_step() {
     local action=$1
     log "Running 1.config.py ($action)"
-    env ${workflow_env[@]} workflow_action=$action python $script_dir/1.config.py
+    env "${workflow_env[@]}" workflow_action=$action python $script_dir/1.config.py
 }
 
 run_shell_step() {
     local label=$1
     local script_path=$2
     log "Running $label"
-    env ${workflow_env[@]} bash $script_path
+    env "${workflow_env[@]}" bash $script_path
 }
 
 run_hx_plot_step() {
@@ -291,7 +315,7 @@ run_hx_plot_step() {
 
     log "Running 6.generate_hx_plots.py"
     env \
-        ${workflow_env[@]} \
+        "${workflow_env[@]}" \
         hx_plot_work_dir=$work_dir \
         hx_plot_results_dir=$result_dir \
         hx_plot_output_dir=$output_dir \
@@ -338,7 +362,7 @@ run_workflow() {
         log "Skipping 0.run_HXMS.py because skip_experiment_data=$skip_experiment_data"
     else
         log "Running 0.run_HXMS.py"
-        env ${workflow_env[@]} python $script_dir/0.run_HXMS.py
+        env "${workflow_env[@]}" python $script_dir/0.run_HXMS.py
     fi
 
     run_config_step config
@@ -353,6 +377,11 @@ run_workflow() {
     fi
     run_python_step "5.analyze_D_uptake.py (dg_summary)" dg_summary $script_dir/5.analyze_D_uptake.py
     run_hx_plot_step
+    if is_true $skip_experiment_data; then
+        log "Skipping 7.plot_cooperativity.py because skip_experiment_data=$skip_experiment_data"
+    else
+        run_python_step "7.plot_cooperativity.py" cooperativity $script_dir/7.plot_cooperativity.py
+    fi
 }
 
 case $runner in

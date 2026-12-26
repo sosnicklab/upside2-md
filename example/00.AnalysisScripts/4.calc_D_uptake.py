@@ -18,6 +18,9 @@ from scipy.optimize import minimize_scalar
 
 import pymbar
 from pymbar import timeseries
+import scienceplots  # noqa: F401, registers the 'science' styles
+
+from helpers import hxfunctions_clean as hxf
 
 sans_serif_fonts = ['Arial', 'DejaVu Sans', 'Liberation Sans', 'Helvetica']
 
@@ -48,6 +51,9 @@ def bool_env(name, default):
 pdb_id = os.environ.get('pdb_id', 'glpG-RKRK-79HIS')  # checkme
 sim_id = os.environ.get('sim_id', 'memb_test')  # checkme
 start_frame = int(os.environ.get('start_frame', '100'))  # checkme
+# frames above this CA RMSD (A) are left out, since Upside can unfold a protein that then never refolds:
+# 'auto' (barrier in the RMSD free-energy profile, hxfunctions_clean.rmsd_cutoff_auto), a number, or 'none'
+rmsd_cutoff = os.environ.get('rmsd_cutoff', 'auto').strip().lower()  # checkme
 
 HXMS_method = os.environ.get('HXMS_method', 'D_norm_uptake')  # checkme
 protein_state = os.environ.get('protein_state', 'pd9')  # checkme
@@ -164,6 +170,17 @@ Ts = np.array(Ts_idx)
 T = np.array(T)
 PS = np.array(PS_idx)
 
+# analysis temperature: analysis_T if set; else, for a constant-temperature run, the run's temperature
+# (reweighting it to another T leaves N_eff ~ 1); else legacy_T_range
+analysis_T = os.environ.get('analysis_T', '').strip()  # checkme
+run_T = np.unique(np.round(T.astype(float), 6))
+if analysis_T:
+    legacy_T_range = np.array([float(analysis_T)])
+    print('analysing at analysis_T = %.3f (replica T %.3f to %.3f)' % (legacy_T_range[0], run_T.min(), run_T.max()))
+elif run_T.size == 1:
+    legacy_T_range = run_T
+    print('all replicas at T = %.3f: analysing at that temperature' % run_T[0])
+
 res = np.loadtxt('{}/{}.resid'.format(result_dir, pdb_id), dtype=int)
 n_res = res.size
 res_to_idx = {int(residue): idx for idx, residue in enumerate(res)}
@@ -253,8 +270,6 @@ def load_legacy_inputs():
     base = '%s/%s' % (output_dir, sim_id)
     time_pattern = '%s_%s_time_peps_*.npy' % (pdb_id, HXMS_method)
     time_matches = glob.glob('%s/%s' % (base, time_pattern))
-    if not time_matches:
-        time_matches = glob.glob('%s/%s_time_peps_%s.npy' % (base, pdb_id, HXMS_method, protein_state))
     if not time_matches:
         print('legacy time grid not found, skipping')
         return np.array([]), np.array([]), np.array([]), np.array([])
@@ -482,15 +497,29 @@ def calculate_all_hdx_data(T_target, times, peptide_starts, peptide_ends, temper
     w1 = np.exp(log_w1 - max_log)
     w1 /= np.sum(w1)
 
-    k_obs = np.zeros(n_res)
-    mean_pf = np.zeros(n_res)
-    for r in range(n_res):
-        pf_i = PS[:, start_frame:, r].flatten()
-        mean_pf[r] = np.average(pf_i, weights=w1)
-        if mean_pf[r] == 1:
-            k_obs[r] = k_chem_Up[r] / 1000.0
-        else:
-            k_obs[r] = k_chem_Up[r] * (1 - mean_pf[r])
+    # RMSD filter: frames above the cutoff get weight 0 at this temperature (MBAR free energies keep every frame)
+    rmsd_n = Rmsd[:, start_frame:].flatten()
+    cutoff, rmsd_profile = hxf.rmsd_cutoff_auto(rmsd_n, w1)
+    if rmsd_cutoff == 'none':
+        cutoff = None
+    elif rmsd_cutoff != 'auto':
+        cutoff = float(rmsd_cutoff)
+    kept_weight = 1.0 if cutoff is None else float(np.sum(w1[rmsd_n <= cutoff]))
+    if kept_weight == 0:
+        raise SystemExit('rmsd_cutoff %.2f A leaves no frame at T=%.3f' % (cutoff, T_target))
+    if cutoff is not None:
+        w1 = np.where(rmsd_n <= cutoff, w1, 0) / kept_weight
+
+    # open fractions below 1/N_eff (Kish N_eff; one opening in a frame of average weight) are not resolved by the
+    # sampled frames: they get 1/N_eff and are flagged at the floor, residues never seen open included. The open
+    # fraction is summed directly: 1 - mean_pf cancels to 0 when the open frames carry a weight below 1e-16.
+    n_eff = 1.0 / np.sum(w1 ** 2)
+    open_frac = np.array([np.average(1 - PS[:, start_frame:, r].flatten(), weights=w1) for r in range(n_res)])
+    mean_pf = 1 - open_frac
+    # rtol 1e-3: MBAR's float32 reduced potentials leave equal-T weights unequal by ~3e-5, well below the factor 2
+    # between one and two openings
+    at_floor = (open_frac < 1 / n_eff) | np.isclose(open_frac, 1 / n_eff, rtol=1e-3, atol=0)
+    k_obs = k_chem_Up * np.maximum(open_frac, 1 / n_eff)
 
     if np.min(np.subtract(k_chem_Up, k_obs)) < 0:
         print('T=%.3f skipped, k_obs > k_chem' % T_target)
@@ -580,6 +609,12 @@ def calculate_all_hdx_data(T_target, times, peptide_starts, peptide_ends, temper
         'k_chem': k_chem,
         'mean_pf_res': mean_pf,
         'k_obs_res': k_obs,
+        'at_floor_res': at_floor,
+        'n_eff': n_eff,
+        'n_frames': w1.size,
+        'rmsd_cutoff': cutoff,
+        'kept_weight': kept_weight,
+        'rmsd_profile': rmsd_profile,
         'D_peps': D_peps,
         'D_peps_theors': D_peps_theors,
         'D_norm_peps': D_norm_peps,
@@ -641,6 +676,14 @@ def export_percentd_feature_table(hdx_data):
 
     mean_pf = expand_residue_values(hdx_data['mean_pf_res'])
     k_obs = expand_residue_values(hdx_data['k_obs_res'])
+    at_floor = expand_residue_values(hdx_data['at_floor_res']).astype(bool)
+    cutoff = hdx_data['rmsd_cutoff']
+    print('RMSD cutoff (%s) at T=%.3f: %s, weight kept %.4f; auto profile: %s'
+          % (rmsd_cutoff, hdx_data['T_target'], 'none' if cutoff is None else '%.1f A' % cutoff,
+             hdx_data['kept_weight'], hdx_data['rmsd_profile']['note']))
+    plot_rmsd_profile(hdx_data)
+    print('percentD_feats at T=%.3f: N_eff = %.0f of %d frames, %d residues at the floor (open fraction <= 1/N_eff)'
+          % (hdx_data['T_target'], hdx_data['n_eff'], hdx_data['n_frames'], at_floor.sum()))
     dGhx_T = np.zeros(len(sequence), dtype=float)
 
     unity_mask = mean_pf >= 1.0 - 1.0e-12
@@ -658,10 +701,31 @@ def export_percentd_feature_table(hdx_data):
             'k_chem': np.asarray(hdx_data['k_chem'], dtype=float),
             'mean_pf': mean_pf,
             'k_obs': k_obs,
+            'at_floor': at_floor,
             'dGhx_T': dGhx_T,
+            'rmsd_cutoff': np.nan if cutoff is None else cutoff,
+            'kept_weight': hdx_data['kept_weight'],
         }
     )
     feature_df.to_csv('{}/{}_percentD_feats.csv'.format(result_dir, pdb_id), index=False)
+
+
+def plot_rmsd_profile(hdx_data):
+    profile = hdx_data['rmsd_profile']
+    with plt.style.context(['science', 'no-latex', 'nature']):
+        fig, ax = plt.subplots(figsize=(3.5, 2.5))
+        ax.plot(profile['rmsd'], profile['F'], color='black')
+        if hdx_data['rmsd_cutoff'] is not None:
+            ax.axvline(hdx_data['rmsd_cutoff'], color='red')
+            ax.text(hdx_data['rmsd_cutoff'], 9, ' cutoff %.1f Å\n weight kept %.3f'
+                    % (hdx_data['rmsd_cutoff'], hdx_data['kept_weight']), color='red', va='top')
+        ax.set(xscale='log', ylim=(-0.5, 10), xlabel='CA RMSD (Å)', ylabel='F (kT)',
+               title='T = %.3f, rmsd_cutoff = %s' % (hdx_data['T_target'], rmsd_cutoff))
+        ax.set_xticks([t for t in (1, 2, 5, 10, 20, 50, 100) if profile['rmsd'][0] <= t <= profile['rmsd'][-1]])
+        ax.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        fig.savefig('{}/{}_rmsd_profile.png'.format(result_dir, pdb_id), dpi=200)
+        plt.close(fig)
 
 
 def export_r_square_summary(T_targets, peptide_labels, plot_data, legacy_reference):
@@ -982,8 +1046,7 @@ exp_pep_starts, exp_pep_ends, exp_pep_labels = build_experimental_peptides(exp_d
 # mbar
 
 kB = 1.0
-T_arr = np.array(T)
-T_mean = np.mean(T_arr[:, start_frame:], axis=1)
+T_mean = np.mean(Ts[:, start_frame:], axis=1)
 beta = kB * T_mean ** (-1)
 
 cE0 = Pot[:, start_frame:]

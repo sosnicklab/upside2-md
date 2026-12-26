@@ -2,9 +2,10 @@
 
 source ../../source.sh
 
-pdb_id=glpG-RKRK-79HIS # checkme
-sim_id=memb_test # checkme
-n_rep=48 # checkme
+# checkme: defaults when run alone; analysis.sh passes its own settings
+pdb_id=${pdb_id:-glpG-RKRK-79HIS}
+sim_id=${sim_id:-memb_test}
+n_rep=${n_rep:-48}
 
 work_dir=./
 input_dir=$work_dir/inputs
