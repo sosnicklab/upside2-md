@@ -119,33 +119,36 @@ class AdaLNZero(nn.Module):
 
 
 class CondEmbedding(nn.Module):
-    """Smooth sinusoidal + MLP embedding of (sigma, temperature)."""
+    """Smooth low-order thermodynamic embedding of (sigma, temperature).
+
+    Avoids high-frequency Fourier features in (sigma, T) so the learned PMF cannot
+    overfit discrete training temperatures or form energy cliffs between sigma = 0
+    (FM/CD) and sigma > 0 (DSM) that break HREX / T-REMD swap overlap.
+    """
 
     def __init__(self, d_cond: int):
         super().__init__()
-        half = d_cond // 4
-        freqs = torch.exp(torch.linspace(0.0, math.log(16.0), half)) * math.pi
-        self.register_buffer("freqs", freqs)
-        in_dim = 2 + 4 * half
         self.net = nn.Sequential(
-            nn.Linear(in_dim, d_cond),
+            nn.Linear(8, d_cond),
             nn.SiLU(),
             nn.Linear(d_cond, d_cond),
             nn.SiLU(),
         )
 
     def forward(self, sigma: Tensor, temp: Tensor) -> Tensor:
-        t_norm = (temp - 320.0) / 100.0
-        s_ang = sigma.unsqueeze(-1) * self.freqs
-        t_ang = t_norm.unsqueeze(-1) * self.freqs
+        s = sigma.unsqueeze(-1)
+        t_norm = (temp - 320.0).unsqueeze(-1) / 100.0
+        t_log = torch.log(torch.clamp(temp, min=50.0) / 320.0).unsqueeze(-1)
         raw = torch.cat(
             [
-                sigma.unsqueeze(-1),
-                t_norm.unsqueeze(-1),
-                torch.sin(s_ang),
-                torch.cos(s_ang),
-                torch.sin(t_ang),
-                torch.cos(t_ang),
+                s,
+                s * s,
+                s * s * s,
+                torch.sin(math.pi * s),
+                torch.cos(math.pi * s),
+                t_norm,
+                t_norm * t_norm,
+                t_log,
             ],
             dim=-1,
         )
@@ -270,9 +273,10 @@ class LocalGeometricPointAttention(nn.Module):
         kp_loc = self.k_pts(hn).view(B, L, H, P, 3)
         vp_loc = self.v_pts(hn).view(B, L, H, P, 3)
 
-        qp_g = ca_c[:, :, None, None, :] + torch.einsum("bixq,bihpq->bihpx", rot, qp_loc)
-        kp_g = ca_c[:, :, None, None, :] + torch.einsum("bjxq,bjhpq->bjhpx", rot, kp_loc)
-        vp_g = ca_c[:, :, None, None, :] + torch.einsum("bjxq,bjhpq->bjhpx", rot, vp_loc)
+        rot_t = rot.transpose(-1, -2)
+        qp_g = ca_c[:, :, None, None, :] + torch.matmul(qp_loc.reshape(B, L, H * P, 3), rot_t).reshape(B, L, H, P, 3)
+        kp_g = ca_c[:, :, None, None, :] + torch.matmul(kp_loc.reshape(B, L, H * P, 3), rot_t).reshape(B, L, H, P, 3)
+        vp_g = ca_c[:, :, None, None, :] + torch.matmul(vp_loc.reshape(B, L, H * P, 3), rot_t).reshape(B, L, H, P, 3)
 
         qp_flat = qp_g.permute(0, 2, 1, 3, 4).reshape(B, H, L, P * 3)
         kp_flat = kp_g.permute(0, 2, 1, 3, 4).reshape(B, H, L, P * 3)
@@ -299,7 +303,7 @@ class LocalGeometricPointAttention(nn.Module):
         v_sum = torch.matmul(alpha_h, vp_flat).reshape(B, H, L, P, 3).permute(0, 2, 1, 3, 4)
         a_sum = alpha_h.sum(dim=-1).permute(0, 2, 1)[:, :, :, None, None]
         v_rel_g = v_sum - a_sum * ca_c[:, :, None, None, :]
-        v_rel_loc = torch.einsum("bixq,bihpx->bihpq", rot, v_rel_g)
+        v_rel_loc = torch.matmul(v_rel_g.reshape(B, L, H * P, 3), rot).reshape(B, L, H, P, 3)
         v_rel_norm = safe_norm(v_rel_loc, dim=-1, keepdim=True)
 
         feat = torch.cat(
@@ -330,6 +334,8 @@ class EvoBridgePotential(nn.Module):
         self.r_cut_bridge = cfg.r_cut_bridge
         self.rbf = GaussianRBF(2.5, cfg.r_cut_bridge, cfg.n_rbf_bridge)
         d_h = 32
+        self.s_norm = RMSNorm(cfg.d_evo_single)
+        self.p_norm = RMSNorm(cfg.d_evo_pair)
         self.s_proj = nn.Linear(cfg.d_evo_single, d_h)
         self.p_proj = nn.Linear(cfg.d_evo_pair, d_h)
         self.mlp = nn.Sequential(
@@ -364,13 +370,13 @@ class EvoBridgePotential(nn.Module):
 
         if evo_single is not None:
             es = evo_single.unsqueeze(0).expand(B, -1, -1) if evo_single.ndim == 2 else evo_single
-            sh = self.s_proj(es)
+            sh = self.s_proj(self.s_norm(es))
         else:
             sh = torch.zeros((B, L, 32), dtype=dtype, device=device)
 
         if evo_pair is not None:
             ep = evo_pair.unsqueeze(0).expand(B, -1, -1, -1) if evo_pair.ndim == 3 else evo_pair
-            ph = self.p_proj(ep)
+            ph = self.p_proj(self.p_norm(ep))
         else:
             ph = torch.zeros((B, L, L, 32), dtype=dtype, device=device)
 
@@ -509,8 +515,10 @@ class EquivariantFrameEBM(nn.Module):
             nn.Linear(c.d_edge, c.d_edge),
         )
 
-        # Optional CFG dual-mode evolutionary projections + sigma*(1-sigma) bridge
+        # Optional CFG dual-mode evolutionary projections (RMSNorm-normalized) + sigma*(1-sigma) bridge
         if c.use_evo:
+            self.evo_single_norm = RMSNorm(c.d_evo_single)
+            self.evo_pair_norm = RMSNorm(c.d_evo_pair)
             self.evo_single_proj = nn.Linear(c.d_evo_single, c.d_node)
             self.evo_pair_proj = nn.Linear(c.d_evo_pair, c.d_edge)
             nn.init.zeros_(self.evo_single_proj.weight)
@@ -521,6 +529,8 @@ class EquivariantFrameEBM(nn.Module):
             self.evo_pair_null = nn.Parameter(torch.zeros(c.d_edge))
             self.evo_bridge = EvoBridgePotential(c)
         else:
+            self.evo_single_norm = None
+            self.evo_pair_norm = None
             self.evo_single_proj = None
             self.evo_pair_proj = None
             self.evo_single_null = None
@@ -602,8 +612,8 @@ class EquivariantFrameEBM(nn.Module):
         eye = torch.eye(L, dtype=torch.bool, device=device).unsqueeze(0)
         w_cut = torch.where(eye, torch.zeros_like(w_cut), w_cut)
 
-        local_dir = torch.einsum("bipq,bijp->bijq", rot, dir_ca)
-        rel_rot = torch.einsum("bipq,bjpr->bijqr", rot, rot).reshape(B, L, L, 9)
+        local_dir = torch.matmul(dir_ca, rot)
+        rel_rot = torch.matmul(rot.unsqueeze(2).transpose(-1, -2), rot.unsqueeze(1)).reshape(B, L, L, 9)
 
         r_cb = safe_norm(pos_cb_eff[:, None, :, :] - pos_cb_eff[:, :, None, :], dim=-1)
         r_ho = safe_norm(pos_o[:, None, :, :] - pos_h[:, :, None, :], dim=-1)
@@ -645,13 +655,13 @@ class EquivariantFrameEBM(nn.Module):
         if c.use_evo:
             if evo_mode == "dual" and evo_single is not None:
                 es = evo_single.unsqueeze(0).expand(B, -1, -1) if evo_single.ndim == 2 else evo_single
-                h = h + self.evo_single_proj(es)
+                h = h + self.evo_single_proj(self.evo_single_norm(es))
             else:
                 h = h + self.evo_single_null.view(1, 1, -1)
 
             if evo_mode == "dual" and evo_pair is not None:
                 ep = evo_pair.unsqueeze(0).expand(B, -1, -1, -1) if evo_pair.ndim == 3 else evo_pair
-                e = e + w_cut.unsqueeze(-1) * self.evo_pair_proj(ep)
+                e = e + w_cut.unsqueeze(-1) * self.evo_pair_proj(self.evo_pair_norm(ep))
             else:
                 e = e + w_cut.unsqueeze(-1) * self.evo_pair_null.view(1, 1, 1, -1)
 
@@ -680,6 +690,43 @@ class Upside4ForceField(nn.Module):
         super().__init__()
         self.phys = PhysicalBaseline(phys_cfg)
         self.ebm = EquivariantFrameEBM(model_cfg)
+        self._compiled_energy_fn = None
+
+    def compile_for_md(self, mode: str = "reduce-overhead") -> "Upside4ForceField":
+        """Compile static-shape energy evaluation (Inductor + CUDA Graphs) for fast CUDA MD."""
+        torch._dynamo.config.cache_size_limit = max(torch._dynamo.config.cache_size_limit, 128)
+        if hasattr(torch, "_inductor") and hasattr(torch._inductor.config, "triton"):
+            # Avoid PyTorch 2.14 MixOrderReduction assertion on L~140 chains
+            torch._inductor.config.triton.mix_order_reduction = False
+        self._compiled_energy_fn = torch.compile(self.energy, mode=mode, dynamic=False)
+        return self
+
+    def energy_md(
+        self,
+        pos: Tensor,
+        seq: Tensor,
+        sigma: Tensor | float = 0.0,
+        temp: Tensor | float = 320.0,
+        cis_mask: Tensor | None = None,
+        evo_single: Tensor | None = None,
+        evo_pair: Tensor | None = None,
+        evo_mode: str = "none",
+    ) -> Tensor:
+        if self._compiled_energy_fn is not None:
+            torch.compiler.cudagraph_mark_step_begin()
+            fn = self._compiled_energy_fn
+        else:
+            fn = self.energy
+        return fn(
+            pos,
+            seq,
+            sigma=sigma,
+            temp=temp,
+            cis_mask=cis_mask,
+            evo_single=evo_single,
+            evo_pair=evo_pair,
+            evo_mode=evo_mode,
+        )
 
     def energy(
         self,
@@ -741,7 +788,12 @@ class Upside4ForceField(nn.Module):
     ) -> tuple[Tensor, Tensor]:
         """Compute total energy (B,) and exact conservative forces -dE/dx (B, L, 3, 3)."""
         p = pos if pos.requires_grad else pos.detach().requires_grad_(True)
-        e = self.energy(
+        if not create_graph and self._compiled_energy_fn is not None:
+            torch.compiler.cudagraph_mark_step_begin()
+            fn = self._compiled_energy_fn
+        else:
+            fn = self.energy
+        e = fn(
             p,
             seq,
             sigma=sigma,
@@ -754,4 +806,6 @@ class Upside4ForceField(nn.Module):
         grad = torch.autograd.grad(
             e.sum(), p, create_graph=create_graph, retain_graph=create_graph
         )[0]
+        if not create_graph and self._compiled_energy_fn is not None:
+            return e.detach().clone(), (-grad).detach().clone()
         return e, -grad

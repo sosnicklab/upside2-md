@@ -58,15 +58,20 @@ def evaluate(
             e_p = ff.phys(p_phys, seq)
             f_p = -torch.autograd.grad(e_p.sum(), p_phys)[0]
             phys_vals.append(float(((f_p - forces) ** 2).mean().item()))
-            l_fm = force_matching_loss(ff, pos, forces, seq, temps)
+            l_fm = force_matching_loss(ff, pos, forces, seq, temps, create_graph=False)
             fm_vals.append(float(l_fm.detach().item()))
-        l_dsm = torsional_dsm_loss(ff, pos, seq, temps)
+            del l_fm
+        l_dsm = torsional_dsm_loss(ff, pos, seq, temps, create_graph=False)
         dsm_vals.append(float(l_dsm.detach().item()))
+        del l_dsm
         if ff.ebm.cfg.use_evo:
             es, ep = ds.get_evo(dom_idx, device)
             if es is not None or ep is not None:
-                l_dsm_evo = torsional_dsm_loss(ff, pos, seq, temps, evo_single=es, evo_pair=ep, evo_mode="dual")
+                l_dsm_evo = torsional_dsm_loss(
+                    ff, pos, seq, temps, evo_single=es, evo_pair=ep, evo_mode="dual", create_graph=False
+                )
                 dsm_evo_vals.append(float(l_dsm_evo.detach().item()))
+                del l_dsm_evo
     out = {
         "val_phys_rmse": math.sqrt(float(np.mean(phys_vals))) if phys_vals else float("nan"),
         "val_force_rmse": math.sqrt(float(np.mean(fm_vals))) if fm_vals else float("nan"),
@@ -92,7 +97,10 @@ def _stratified_split(ds_path: str, val_frac: float, rng: np.random.Generator) -
     all_domains = list_dataset_domains(ds_path)
     groups: dict[str, list[str]] = {}
     for d in all_domains:
-        key = "mdcath" if d.startswith("mdcath_") else ("u456" if d.startswith("u456_") else "other")
+        key = (
+            "mdcath" if d.startswith("mdcath_")
+            else ("u456" if d.startswith("u456_") else ("idp" if d.startswith("idp_") else "other"))
+        )
         groups.setdefault(key, []).append(d)
     train_d, val_d = [], []
     for doms in groups.values():
@@ -125,14 +133,18 @@ def main():
     p.add_argument("--use-evo", action="store_true", help="Enable CFG dual-mode evolutionary conditioning + sigma*(1-sigma) bridge")
     p.add_argument("--d-evo-single", type=int, default=None, help="Evolutionary single dim (auto-inferred from --evo-pt if set)")
     p.add_argument("--d-evo-pair", type=int, default=None, help="Evolutionary pair dim (auto-inferred from --evo-pt if set)")
-    p.add_argument("--p-evo-drop", type=float, default=0.5, help="CFG evolutionary feature dropout probability")
-    p.add_argument("--fm-prob", type=float, default=0.5, help="Sampling probability for force-matched domains in mixed datasets")
+    p.add_argument("--p-evo-drop", type=float, default=0.34, help="CFG evolutionary feature dropout probability")
+    p.add_argument("--fm-prob", type=float, default=0.45, help="Sampling probability for force-matched domains in mixed datasets")
+    p.add_argument("--idp-prob", type=float, default=0.15, help="Sampling probability for IDP ensembles when present")
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--lr", type=float, default=5e-4)
     p.add_argument("--stage1-steps", type=int, default=1000)
     p.add_argument("--stage2-steps", type=int, default=300)
     p.add_argument("--w-dsm", type=float, default=1.0)
     p.add_argument("--w-cd", type=float, default=0.2)
+    p.add_argument("--cd-margin", type=float, default=0.35)
+    p.add_argument("--dsm-sigma-min", type=float, default=0.05)
+    p.add_argument("--dsm-energy-reg", type=float, default=1e-3)
     p.add_argument("--replay-md-steps", type=int, default=30)
     p.add_argument("--log-every", type=int, default=50)
     p.add_argument("--eval-every", type=int, default=200)
@@ -151,7 +163,7 @@ def main():
     val_ds = CompactMDCATHDataset(args.data_h5, domains=val_domains, evo_pt=evo_store)
     print(
         f"[upside4] device={device}, train_domains={len(train_ds)} "
-        f"(fm={len(train_ds.fm_indices)}, static={len(train_ds.static_indices)}), "
+        f"(fm={len(train_ds.fm_indices)}, static={len(train_ds.static_indices)}, idp={len(train_ds.idp_indices)}), "
         f"val_domains={len(val_ds)}, evo_entries={len(evo_store)}",
         flush=True,
     )
@@ -218,8 +230,12 @@ def main():
             w_fm=1.0,
             w_dsm=args.w_dsm,
             w_cd=args.w_cd if in_stage2 else 0.0,
+            cd_margin=args.cd_margin,
+            dsm_sigma_min=args.dsm_sigma_min,
+            dsm_energy_reg=args.dsm_energy_reg,
             p_evo_drop=args.p_evo_drop,
             fm_prob=args.fm_prob,
+            idp_prob=args.idp_prob,
             replay_md_steps=args.replay_md_steps,
         )
         m = train_step(ff, opt, train_ds, tcfg, rng, device, replay=replay if in_stage2 else None)

@@ -74,6 +74,7 @@ def main():
     p.add_argument("--upside456-dir", default=None, help="Directory with upside456 *.fasta and *.initial.pkl")
     p.add_argument("--pdb-list", default=None, help="Optional pdb_list restricting upside456 entries")
     p.add_argument("--mdcath-h5", default=None, help="Optional compact CG mdCATH .h5 file")
+    p.add_argument("--idp-pt", default=None, help="Optional PED IDP single-file .pt dataset (from fetch_idp.py)")
     p.add_argument("--out-pt", required=True, help="Output single-file .pt dataset")
     args = p.parse_args()
 
@@ -82,6 +83,16 @@ def main():
         u456 = load_upside456_dir(args.upside456_dir, args.pdb_list)
         blob.update(u456)
         print(f"Loaded {len(u456)} upside456 static native proteins", flush=True)
+
+    if args.idp_pt:
+        idp_blob = torch.load(args.idp_pt, map_location="cpu", weights_only=False)
+        for k, v in idp_blob.items():
+            key = k if k.startswith("idp_") else f"idp_{k}"
+            v_copy = dict(v)
+            v_copy["has_forces"] = False
+            v_copy["is_idp"] = True
+            blob[key] = v_copy
+        print(f"Loaded {len(idp_blob)} PED disordered-protein ensembles", flush=True)
 
     if args.mdcath_h5:
         import h5py

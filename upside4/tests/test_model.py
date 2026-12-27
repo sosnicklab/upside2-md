@@ -290,3 +290,109 @@ def test_evo_dual_cfg_fd_and_double_backward():
         loss = (fp ** 2).mean()
         loss.backward()
         assert all(torch.isfinite(p.grad).all() for p in ff32.ebm.parameters() if p.grad is not None)
+
+
+def test_evo_rmsnorm_scale_invariance():
+    """Verify RMSNorm makes bridge and dual modes invariant to raw Boltz-2 (s, z) activation scaling."""
+    torch.manual_seed(23)
+    ff = Upside4ForceField(_full_af23_evo_cfg()).double()
+    _activate_zero_inits(ff)
+
+    pos, seq = _make_chain(B=2, L=8, seed=24, dtype=torch.float64)
+    g = torch.Generator().manual_seed(25)
+    evo_s = torch.randn((2, 8, 16), generator=g, dtype=torch.float64)
+    evo_p = torch.randn((2, 8, 8, 8), generator=g, dtype=torch.float64)
+
+    for mode in ("bridge", "dual"):
+        e1 = ff.energy(pos, seq, sigma=0.35, temp=320.0, evo_single=evo_s, evo_pair=evo_p, evo_mode=mode)
+        e100 = ff.energy(
+            pos, seq, sigma=0.35, temp=320.0, evo_single=100.0 * evo_s, evo_pair=100.0 * evo_p, evo_mode=mode
+        )
+        assert torch.allclose(e1, e100, atol=1e-5, rtol=1e-5), f"{mode} not scale-invariant: {e1} vs {e100}"
+
+
+def test_debye_huckel_exact_formula_switching_and_fd():
+    """Verify PhysicalBaseline Debye-Huckel matches analytical screened Coulomb, C^2 switch, and 4th-order FD."""
+    from upside4.constants import AA_TO_IDX, COULOMB_KCAL_A
+    from upside4.geometry import place_virtual_sites
+    from upside4.physics import PhysicalBaseline, PhysicsConfig
+
+    phys = PhysicalBaseline(PhysicsConfig(use_debye_huckel=True)).double()
+    pos, _ = _make_chain(B=1, L=10, seed=55, dtype=torch.float64)
+
+    # 1. All-neutral sequence -> strictly zero electrostatic energy
+    seq_neutral = torch.full((1, 10), AA_TO_IDX["A"], dtype=torch.long)
+    assert abs(phys.electrostatic_energy(pos, seq_neutral).item()) == 0.0
+
+    # 2. Single charged pair (i=1 D, j=6 K) -> exact analytical value inside r_on = 32 A
+    seq_pair = seq_neutral.clone()
+    seq_pair[0, 1] = AA_TO_IDX["D"]  # -1
+    seq_pair[0, 6] = AA_TO_IDX["K"]  # +1
+    _, _, cb = place_virtual_sites(pos)
+    r_16 = torch.linalg.norm(cb[0, 1] - cb[0, 6]).item()
+    assert r_16 < phys.cfg.dh_r_on_A
+    e_expected = -(COULOMB_KCAL_A / phys.cfg.dh_eps_r) * math.exp(-r_16 / phys.cfg.dh_lambda_A) / r_16
+    e_got = phys.electrostatic_energy(pos, seq_pair).item()
+    assert abs(e_got - e_expected) < 1e-12, f"DH mismatch: {e_got} vs {e_expected}"
+
+    # 3. Same-charge pair (D, E) gives exact positive repulsion of equal magnitude
+    seq_like = seq_neutral.clone()
+    seq_like[0, 1] = AA_TO_IDX["D"]
+    seq_like[0, 6] = AA_TO_IDX["E"]
+    assert abs(phys.electrostatic_energy(pos, seq_like).item() + e_expected) < 1e-12
+
+    # 4. Pair moved beyond r_cut = 40 A gives exact 0.0; pair inside switching zone [32, 40] is strictly between
+    pos_sw = pos.clone()
+    pos_sw[0, 6] = pos_sw[0, 6] + torch.tensor([36.0, 0.0, 0.0], dtype=torch.float64)
+    _, _, cb_sw = place_virtual_sites(pos_sw)
+    r_sw = torch.linalg.norm(cb_sw[0, 1] - cb_sw[0, 6]).item()
+    assert phys.cfg.dh_r_on_A < r_sw < phys.cfg.dh_r_cut_A
+    e_sw = phys.electrostatic_energy(pos_sw, seq_like).item()
+    e_raw = (COULOMB_KCAL_A / phys.cfg.dh_eps_r) * math.exp(-r_sw / phys.cfg.dh_lambda_A) / r_sw
+    assert 0.0 < e_sw < e_raw
+
+    pos_far = pos.clone()
+    pos_far[0, 6] = pos_far[0, 6] + torch.tensor([60.0, 0.0, 0.0], dtype=torch.float64)
+    assert abs(phys.electrostatic_energy(pos_far, seq_like).item()) == 0.0
+
+    # 5. 4th-order central finite-difference gradient check across both core and switching region
+    seq_mix = torch.tensor(
+        [[AA_TO_IDX[c] for c in "ADEKRAERKD"]], dtype=torch.long
+    )
+    p_req = pos_sw.detach().clone().requires_grad_(True)
+    e_dh = phys.electrostatic_energy(p_req, seq_mix)
+    grad_ad = torch.autograd.grad(e_dh.sum(), p_req)[0].detach()
+
+    h = 1e-5
+    flat = pos_sw.reshape(-1)
+    grad_fd = torch.zeros_like(flat)
+    for idx in range(flat.numel()):
+        def eval_at(delta: float) -> float:
+            q = flat.clone()
+            q[idx] += delta
+            return phys.electrostatic_energy(q.reshape_as(pos_sw), seq_mix).item()
+        grad_fd[idx] = (-eval_at(2 * h) + 8 * eval_at(h) - 8 * eval_at(-h) + eval_at(-2 * h)) / (12.0 * h)
+    rel_err = (grad_ad.reshape(-1) - grad_fd).abs().max().item() / grad_fd.abs().max().item()
+    assert rel_err < 1e-8, f"DH 4th-order FD mismatch: rel_err={rel_err}"
+
+
+def test_cond_embedding_smoothness():
+    """Verify smooth low-order CondEmbedding has no high-frequency ripples in sigma or T."""
+    from upside4.model import CondEmbedding
+
+    torch.manual_seed(7)
+    emb = CondEmbedding(32).double()
+    temps = torch.linspace(280.0, 460.0, 37, dtype=torch.float64)
+    sigs = torch.zeros_like(temps)
+    out_t = emb(sigs, temps)  # (37, 32)
+    # Second finite difference across 5 K grid should be tiny relative to first differences
+    d1 = (out_t[1:] - out_t[:-1]).norm(dim=-1).mean().item()
+    d2 = (out_t[2:] - 2.0 * out_t[1:-1] + out_t[:-2]).norm(dim=-1).max().item()
+    assert d2 < 0.25 * max(d1, 1e-6), f"CondEmbedding not smooth in T: d2={d2}, d1={d1}"
+
+    sigs2 = torch.linspace(0.0, 1.0, 41, dtype=torch.float64)
+    temps2 = torch.full_like(sigs2, 320.0)
+    out_s = emb(sigs2, temps2)
+    d1_s = (out_s[1:] - out_s[:-1]).norm(dim=-1).mean().item()
+    d2_s = (out_s[2:] - 2.0 * out_s[1:-1] + out_s[:-2]).norm(dim=-1).max().item()
+    assert d2_s < 0.5 * max(d1_s, 1e-6), f"CondEmbedding not smooth in sigma: d2={d2_s}, d1={d1_s}"

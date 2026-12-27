@@ -43,7 +43,7 @@ def wrapped_normal_score(theta: Tensor, theta0: Tensor, std: Tensor, n_wrap: int
 def corrupt_dihedrals_wrapped(
     pos0: Tensor,
     sigma: Tensor,
-    s_min: float = 0.08,
+    s_min: float = 0.20,
     s_max: float = math.pi,
     generator: torch.Generator | None = None,
 ) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]:
@@ -76,9 +76,10 @@ class DomainRecord:
     seq: str
     seq_idx: np.ndarray     # (L,) int64
     coords: np.ndarray      # (N_f, L, 3, 3) float32
-    forces: np.ndarray | None  # (N_f, L, 3, 3) float32 or None for static natives (upside456)
+    forces: np.ndarray | None  # (N_f, L, 3, 3) float32 or None for static natives / IDPs
     temps: np.ndarray       # (N_f,) float32
     has_forces: bool = True
+    is_idp: bool = False
 
 
 class CompactMDCATHDataset:
@@ -104,6 +105,7 @@ class CompactMDCATHDataset:
             for d in names:
                 g = blob[d]
                 has_f = bool(g.get("has_forces", g.get("forces") is not None))
+                is_idp = bool(g.get("is_idp", d.startswith("idp_")))
                 self.records.append(
                     DomainRecord(
                         domain=d,
@@ -113,6 +115,7 @@ class CompactMDCATHDataset:
                         forces=np.asarray(g["forces"], dtype=np.float32) if has_f else None,
                         temps=np.asarray(g["temps"], dtype=np.float32),
                         has_forces=has_f,
+                        is_idp=is_idp,
                     )
                 )
         else:
@@ -133,7 +136,8 @@ class CompactMDCATHDataset:
         if not self.records:
             raise ValueError(f"No domains loaded from {path}")
         self.fm_indices = [i for i, r in enumerate(self.records) if r.has_forces]
-        self.static_indices = [i for i, r in enumerate(self.records) if not r.has_forces]
+        self.idp_indices = [i for i, r in enumerate(self.records) if r.is_idp and not r.has_forces]
+        self.static_indices = [i for i, r in enumerate(self.records) if not r.has_forces and not r.is_idp]
 
     def __len__(self) -> int:
         return len(self.records)
@@ -145,12 +149,28 @@ class CompactMDCATHDataset:
         device: torch.device | str,
         domain_idx: int | None = None,
         fm_prob: float | None = None,
+        idp_prob: float | None = None,
     ) -> tuple[Tensor, Tensor | None, Tensor, Tensor, int]:
         """Sample batch_size frames from one domain -> (pos, forces, seq, temps, domain_idx)."""
         if domain_idx is None:
-            if fm_prob is not None and self.fm_indices and self.static_indices:
-                pool = self.fm_indices if rng.random() < fm_prob else self.static_indices
-                domain_idx = int(pool[int(rng.integers(0, len(pool)))])
+            pools, weights = [], []
+            if self.fm_indices:
+                pools.append(self.fm_indices)
+                weights.append(fm_prob if fm_prob is not None else len(self.fm_indices))
+            if self.idp_indices:
+                pools.append(self.idp_indices)
+                weights.append(idp_prob if idp_prob is not None else len(self.idp_indices))
+            if self.static_indices:
+                pools.append(self.static_indices)
+                rem = 1.0 - (fm_prob if (fm_prob is not None and self.fm_indices) else 0.0) - (
+                    idp_prob if (idp_prob is not None and self.idp_indices) else 0.0
+                )
+                weights.append(max(rem, 0.05) if (fm_prob is not None or idp_prob is not None) else len(self.static_indices))
+            if len(pools) > 1 and (fm_prob is not None or idp_prob is not None):
+                probs = np.asarray(weights, dtype=np.float64)
+                probs = probs / probs.sum()
+                pick_pool = pools[int(rng.choice(len(pools), p=probs))]
+                domain_idx = int(pick_pool[int(rng.integers(0, len(pick_pool)))])
             else:
                 domain_idx = int(rng.integers(0, len(self.records)))
         rec = self.records[domain_idx]

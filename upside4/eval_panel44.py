@@ -95,13 +95,17 @@ def main():
     p.add_argument("--burn-frac", type=float, default=0.2)
     p.add_argument("--save-every", type=int, default=50)
     p.add_argument("--temp-k", type=float, default=300.0)
-    p.add_argument("--dt-fs", type=float, default=2.0)
+    p.add_argument("--dt-fs", type=float, default=3.0)
+    p.add_argument("--gamma-inv-fs", type=float, default=0.005)
+    p.add_argument("--compile", action="store_true", help="Use torch.compile for fast CUDA MD")
     p.add_argument("--max-domains", type=int, default=44)
     p.add_argument("--seed", type=int, default=2026)
     args = p.parse_args()
 
     device = pick_device(args.device)
     ff = load_checkpoint(args.ckpt, device)
+    if args.compile and device == "cuda":
+        ff.compile_for_md(mode="reduce-overhead")
     evo_store = torch.load(args.evo_pt, map_location="cpu", weights_only=False) if args.evo_pt else {}
     codes = sorted(f[:-6] for f in os.listdir(args.domains_dir) if f.endswith(".fasta") and not f.startswith("."))[: args.max_domains]
     print(f"[panel44] device={device}, domains={len(codes)}, seeds={args.n_seeds}, steps={args.n_steps}, evo_mode={args.evo_mode}", flush=True)
@@ -125,7 +129,7 @@ def main():
         def ef_fn(x, s, t):
             return ff.energy_and_forces(x, seq_t, sigma=s, temp=t, evo_single=es, evo_pair=ep, evo_mode=args.evo_mode)
 
-        integ = BAOABIntegrator(ef_fn, masses, MDConfig(dt_fs=args.dt_fs, gamma_inv_fs=0.015))
+        integ = BAOABIntegrator(ef_fn, masses, MDConfig(dt_fs=args.dt_fs, gamma_inv_fs=args.gamma_inv_fs))
         gen = torch.Generator(device=device).manual_seed(args.seed + idx_d)
         pos = ref_pos.expand(B, -1, -1, -1).clone()
         temps = torch.full((B,), args.temp_k, dtype=torch.float32, device=device)

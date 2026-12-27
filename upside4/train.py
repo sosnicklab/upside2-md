@@ -25,12 +25,14 @@ class TrainConfig:
     w_fm: float = 1.0          # Stage 1: force matching weight at sigma = 0
     w_dsm: float = 1.0         # Stage 1: bonded-manifold torsional DSM weight at sigma in (0, 1)
     w_cd: float = 0.0          # Stage 2: replay-buffer contrastive weight (0 during Stage 1)
-    cd_margin: float = 3.0     # Target native-vs-misfold margin in kcal/mol/res (prevents energy runaway)
-    cd_energy_reg: float = 1e-2  # L2 energy-scale stabilizer (kcal/mol/res)^2
+    cd_margin: float = 0.35    # Physical folding stability margin in kcal/mol/res
+    cd_energy_reg: float = 2e-2  # L2 energy-scale stabilizer (kcal/mol/res)^2
+    dsm_energy_reg: float = 1e-3  # Gauge anchor keeping arbitrary C(sigma) near 0 across sigma in [0, 1]
     dsm_sigma_min: float = 0.05
     dsm_sigma_max: float = 0.95
-    p_evo_drop: float = 0.50   # CFG dropout probability when evolutionary features are supplied
-    fm_prob: float | None = 0.50  # When mixed mdCATH + static natives, probability of sampling a force-matched domain
+    p_evo_drop: float = 0.34   # CFG dropout -> 34% none, 33% bridge (unbiased sigma=0), 33% dual
+    fm_prob: float | None = 0.45   # Force-matched mdCATH share in mixed datasets
+    idp_prob: float | None = 0.15  # Disordered-protein (PED) share when IDPs are present
     replay_md_steps: int = 40
     replay_dt_fs: float = 2.0
     replay_reset_prob: float = 0.15
@@ -45,10 +47,12 @@ def force_matching_loss(
     evo_single: Tensor | None = None,
     evo_pair: Tensor | None = None,
     evo_mode: str = "none",
+    create_graph: bool = True,
 ) -> Tensor:
     """Exact MS-CG force-matching MSE loss at sigma = 0 (kcal/(mol*A))^2."""
     _, f_pred = ff.energy_and_forces(
-        pos, seq, sigma=0.0, temp=temps, evo_single=evo_single, evo_pair=evo_pair, evo_mode=evo_mode, create_graph=True
+        pos, seq, sigma=0.0, temp=temps, evo_single=evo_single, evo_pair=evo_pair,
+        evo_mode=evo_mode, create_graph=create_graph,
     )
     return ((f_pred - forces_target) ** 2).mean()
 
@@ -63,12 +67,14 @@ def torsional_dsm_loss(
     evo_single: Tensor | None = None,
     evo_pair: Tensor | None = None,
     evo_mode: str = "none",
+    energy_reg: float = 0.0,
     generator: torch.Generator | None = None,
+    create_graph: bool = True,
 ) -> Tensor:
     """Bonded-manifold torsional denoising score matching on E_ebm(NeRF(theta_sigma), sigma, T).
 
     Trains E_ebm (and EvoBridgePotential when evo_mode is 'bridge'/'dual') across
-    sigma in (sigma_min, sigma_max) without covalent spring interference.
+    sigma in [sigma_min, sigma_max] without covalent spring interference.
     """
     B, L = pos0.shape[0], pos0.shape[1]
     sigma = sigma_min + (sigma_max - sigma_min) * torch.rand(
@@ -86,7 +92,7 @@ def torsional_dsm_loss(
     )
 
     d_phi, d_psi = torch.autograd.grad(
-        e_ebm.sum(), (phi_t, psi_t), create_graph=True, retain_graph=True
+        e_ebm.sum(), (phi_t, psi_t), create_graph=create_graph, retain_graph=create_graph
     )
     inv_kt = (1.0 / (KB * temps)).unsqueeze(-1)
     pred_phi = -inv_kt * d_phi
@@ -94,7 +100,11 @@ def torsional_dsm_loss(
 
     res_phi = std * (pred_phi[:, 1:] - score_phi[:, 1:])
     res_psi = std * (pred_psi[:, :-1] - score_psi[:, :-1])
-    return 0.5 * ((res_phi ** 2).mean() + (res_psi ** 2).mean())
+    loss = 0.5 * ((res_phi ** 2).mean() + (res_psi ** 2).mean())
+    if energy_reg > 0.0:
+        # Pin the arbitrary per-residue gauge offset C(sigma) smoothly near zero across sigma
+        loss = loss + energy_reg * ((e_ebm / float(L)) ** 2).mean()
+    return loss
 
 
 class ReplayBuffer:
@@ -207,7 +217,7 @@ def train_step(
     optimizer.zero_grad(set_to_none=True)
 
     pos, forces, seq, temps, dom_idx = dataset.sample_batch(
-        cfg.batch_size, rng, device, fm_prob=cfg.fm_prob
+        cfg.batch_size, rng, device, fm_prob=cfg.fm_prob, idp_prob=cfg.idp_prob
     )
     evo_s, evo_p = dataset.get_evo(dom_idx, device) if hasattr(dataset, "get_evo") else (None, None)
     has_evo = ff.ebm.cfg.use_evo and (evo_s is not None or evo_p is not None)
@@ -244,6 +254,7 @@ def train_step(
             evo_single=evo_s,
             evo_pair=evo_p,
             evo_mode=evo_mode,
+            energy_reg=cfg.dsm_energy_reg,
         )
         (cfg.w_dsm * l_dsm).backward()
         dsm_v = float(l_dsm.detach().item())

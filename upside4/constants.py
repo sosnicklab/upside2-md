@@ -15,6 +15,9 @@ import math
 # Boltzmann constant in kcal/(mol * K)
 KB: float = 0.001987204259
 
+# Vacuum Coulomb constant e^2 / (4 * pi * eps_0) in kcal * A / (mol * e^2)
+COULOMB_KCAL_A: float = 332.06371
+
 # Acceleration conversion: (kcal / (mol * A)) / amu -> A / fs^2
 # 1 kcal/mol = 4184 J/mol; 1 amu = 1e-3 kg/mol; 1 A = 1e-10 m; 1 fs = 1e-15 s
 FORCE_TO_ACCEL: float = 4.184e-4
@@ -45,6 +48,12 @@ NUM_AA: int = len(AA_LIST)
 AA_TO_IDX: dict[str, int] = {aa: i for i, aa in enumerate(AA_LIST)}
 GLY_IDX: int = AA_TO_IDX["G"]
 PRO_IDX: int = AA_TO_IDX["P"]
+
+# Physiological pH 7.0 residue formal charges (e) indexed by AA_LIST order ("ACDEFGHIKLMNPQRSTVWY")
+AA_CHARGES: tuple[float, ...] = tuple(
+    -1.0 if aa in ("D", "E") else (1.0 if aa in ("K", "R") else 0.0)
+    for aa in AA_LIST
+)
 
 THREE_TO_ONE: dict[str, str] = {
     "ALA": "A", "CYS": "C", "ASP": "D", "GLU": "E", "PHE": "F",

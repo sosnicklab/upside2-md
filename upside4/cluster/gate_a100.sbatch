@@ -5,7 +5,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=6
 #SBATCH --mem=32G
-#SBATCH --time=04:00:00
+#SBATCH --time=06:00:00
 
 set -euo pipefail
 
@@ -15,8 +15,10 @@ OUT_DIR="$3"
 REPO_DIR="/beagle3/trsosnic/yinhan/upside4-md"
 
 source /software/modules/init/bash
-module load python/3.11.9
+module load gcc/12.2.0 python/3.11.9
 source /beagle3/trsosnic/yinhan/boltz_hdx/.venv/bin/activate
+export CXX="$(which g++)"
+export CC="$(which gcc)"
 export PYTHONPATH="$REPO_DIR"
 export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 
@@ -35,6 +37,6 @@ for MODE in none bridge dual; do
         "${EXTRA[@]}" \
         --evo-mode "$MODE" \
         --out-json "$OUT_DIR/gate_${MODE}.json" \
-        --device cuda \
-        --n-steps 3000 --save-every 30 --n-rungs 10
+        --device cuda --compile --adapt-ladder --sigma-power 2.0 --dt-fs 3.0 --gamma-inv-fs 0.005 \
+        --n-steps 6000 --save-every 30 --n-rungs 16
 done

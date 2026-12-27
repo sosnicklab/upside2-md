@@ -192,3 +192,66 @@ def test_biased_evo_bridge_hrex_remains_unbiased_at_sigma_zero():
     dg_mbar_kt = -math.log(p_right_mbar / (1.0 - p_right_mbar))
     assert res.pair_accept_rate.min().item() > 0.25, f"Biased bridge starved overlap: {res.pair_accept_rate}"
     assert abs(dg_mbar_kt - dg_exact_kt) < 0.15, f"Biased bridge leaked into sigma=0: {dg_mbar_kt:.3f} vs {dg_exact_kt:.3f}"
+
+
+def test_adapt_sigma_ladder_improves_overlap_and_mbar():
+    """Verify adapt_ladder fixes uneven acceptance on a steep nonlinear potential while preserving exact MBAR."""
+    T_K = 300.0
+    kT = KB * T_K
+
+    # Steep (1 - sig)^3 weighting concentrates almost all energy change near sigma = 0
+    def energy_fn(x: torch.Tensor, sig: torch.Tensor, temp: torch.Tensor) -> torch.Tensor:
+        xv = x.squeeze(-1)
+        u0 = kT * (10.0 * (xv * xv - 1.0) ** 2 - 0.5 * xv)
+        u1 = kT * 0.5 * (xv * xv)
+        w = (1.0 - sig) ** 3
+        return w * u0 + (1.0 - w) * u1
+
+    def ef_fn(x: torch.Tensor, sig: torch.Tensor, temp: torch.Tensor):
+        xv = x.squeeze(-1)
+        e = energy_fn(x, sig, temp)
+        du0 = kT * (40.0 * xv * (xv * xv - 1.0) - 0.5)
+        du1 = kT * xv
+        w = (1.0 - sig) ** 3
+        return e, -(w * du0 + (1.0 - w) * du1).unsqueeze(-1)
+
+    grid = np.linspace(-3.0, 3.0, 60001)
+    u_grid = 10.0 * (grid ** 2 - 1.0) ** 2 - 0.5 * grid
+    w_grid = np.exp(-(u_grid - u_grid.min()))
+    p_right_exact = w_grid[grid > 0].sum() / w_grid.sum()
+    dg_exact_kt = -math.log(p_right_exact / (1.0 - p_right_exact))
+
+    sigmas_lin = torch.linspace(0.0, 1.0, 8, dtype=torch.float64)
+    K = len(sigmas_lin)
+    temps = torch.full((K,), T_K, dtype=torch.float64)
+    masses = torch.tensor([[12.0]], dtype=torch.float64)
+    hrex = SigmaHREX(energy_fn, ef_fn, masses, sigmas_lin, temps, MDConfig(dt_fs=5.0, gamma_inv_fs=0.02, swap_interval=10))
+    adapted_sig, pos_eq = hrex.adapt_ladder(
+        torch.full((K, 1), -1.0, dtype=torch.float64), n_warmup_steps=1000, n_rounds=3, seed=11
+    )
+    # Interior rungs should shift denser toward sigma=0 where (1 - sig)^3 changes fastest
+    assert adapted_sig[0].item() == 0.0 and adapted_sig[-1].item() == 1.0
+    assert adapted_sig[1].item() < sigmas_lin[1].item()
+
+    res = hrex.run(pos_eq, n_steps=30000, save_every=10, seed=19)
+    assert res.pair_accept_rate.min().item() > 0.30, f"Adapted ladder min_acc too low: {res.pair_accept_rate}"
+
+    burn = res.frames.shape[0] // 5
+    frames = res.frames[burn:]
+    x_all = frames.reshape(-1, 1)
+    N = x_all.shape[0]
+    u_kn = np.zeros((K, N), dtype=np.float64)
+    with torch.no_grad():
+        for k in range(K):
+            u_kn[k] = (
+                energy_fn(
+                    x_all,
+                    torch.full((N,), adapted_sig[k].item(), dtype=torch.float64),
+                    torch.full((N,), T_K, dtype=torch.float64),
+                ) / kT
+            ).numpy()
+    _, log_w_kn = solve_mbar(u_kn, np.full(K, frames.shape[0], dtype=np.float64))
+    w0 = np.exp(log_w_kn[0])
+    p_right_mbar = float(w0[(x_all.squeeze(-1) > 0.0).numpy()].sum())
+    dg_mbar_kt = -math.log(p_right_mbar / (1.0 - p_right_mbar))
+    assert abs(dg_mbar_kt - dg_exact_kt) < 0.15, f"Adapted ladder MBAR bias: {dg_mbar_kt:.3f} vs {dg_exact_kt:.3f}"

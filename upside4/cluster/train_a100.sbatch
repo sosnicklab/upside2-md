@@ -32,8 +32,10 @@ PANEL44_DIR="/project/trsosnic/yinhan/ff3_selection/domains"
 PANEL89_DIR="/project/trsosnic/yinhan/ff3_selection/domains_mdcath"
 
 source /software/modules/init/bash
-module load python/3.11.9
+module load gcc/12.2.0 python/3.11.9
 source /beagle3/trsosnic/yinhan/boltz_hdx/.venv/bin/activate
+export CXX="$(which g++)"
+export CC="$(which gcc)"
 PY="python"
 
 export PYTHONPATH="$REPO_DIR"
@@ -57,8 +59,9 @@ fi
     --lr 4e-4 \
     --stage1-steps 6000 \
     --stage2-steps 1500 \
-    --fm-prob 0.5 \
-    --p-evo-drop 0.5 \
+    --fm-prob 0.45 \
+    --idp-prob 0.15 \
+    --p-evo-drop 0.34 \
     --replay-md-steps 25 \
     --log-every 100 \
     --eval-every 500
@@ -68,14 +71,14 @@ if [ ! -f "$CKPT" ]; then
     CKPT="$OUT_DIR/latest.pt"
 fi
 
-# 1. Head-to-head vs ff3.0 on the 44-domain CATH panel (unconditional physical force field + dual CFG evo)
+# 1. Head-to-head vs ff3.0 on the 44-domain CATH panel (compiled CUDA MD, dt=3 fs, gamma=0.005)
 "$PY" -m upside4.eval_panel44 \
     --ckpt "$CKPT" \
     --domains-dir "$PANEL44_DIR" \
     --out-json "$OUT_DIR/panel44_none.json" \
     --evo-mode none \
-    --device cuda \
-    --n-seeds 4 --n-steps 5000 --save-every 50
+    --device cuda --compile --dt-fs 3.0 --gamma-inv-fs 0.005 \
+    --n-seeds 4 --n-steps 10000 --save-every 100
 
 if [ "${#EVO_ARGS[@]}" -gt 0 ]; then
     "$PY" -m upside4.eval_panel44 \
@@ -84,18 +87,18 @@ if [ "${#EVO_ARGS[@]}" -gt 0 ]; then
         "${EVO_ARGS[@]}" \
         --evo-mode dual \
         --out-json "$OUT_DIR/panel44_dual.json" \
-        --device cuda \
-        --n-seeds 4 --n-steps 5000 --save-every 50
+        --device cuda --compile --dt-fs 3.0 --gamma-inv-fs 0.005 \
+        --n-seeds 4 --n-steps 10000 --save-every 100
 fi
 
-# 2. 6-system proof-of-concept gate (none, bridge [exact unbiased sigma=0], and dual)
+# 2. 6-system proof-of-concept gate (compiled CUDA MD + adaptive nonlinear sigma-HREX ladder)
 "$PY" -m upside4.run_gate \
     --ckpt "$CKPT" \
     --inputs-dir "$REPO_DIR/upside4/gate_inputs" \
     --out-json "$OUT_DIR/gate_none.json" \
     --evo-mode none \
-    --device cuda \
-    --n-steps 6000 --save-every 30 --n-rungs 10
+    --device cuda --compile --adapt-ladder --sigma-power 2.0 --dt-fs 3.0 --gamma-inv-fs 0.005 \
+    --n-steps 6000 --save-every 30 --n-rungs 16
 
 if [ "${#EVO_ARGS[@]}" -gt 0 ]; then
     "$PY" -m upside4.run_gate \
@@ -104,8 +107,8 @@ if [ "${#EVO_ARGS[@]}" -gt 0 ]; then
         "${EVO_ARGS[@]}" \
         --evo-mode bridge \
         --out-json "$OUT_DIR/gate_bridge.json" \
-        --device cuda \
-        --n-steps 6000 --save-every 30 --n-rungs 10
+        --device cuda --compile --adapt-ladder --sigma-power 2.0 --dt-fs 3.0 --gamma-inv-fs 0.005 \
+        --n-steps 6000 --save-every 30 --n-rungs 16
 
     "$PY" -m upside4.run_gate \
         --ckpt "$CKPT" \
@@ -113,8 +116,8 @@ if [ "${#EVO_ARGS[@]}" -gt 0 ]; then
         "${EVO_ARGS[@]}" \
         --evo-mode dual \
         --out-json "$OUT_DIR/gate_dual.json" \
-        --device cuda \
-        --n-steps 6000 --save-every 30 --n-rungs 10
+        --device cuda --compile --adapt-ladder --sigma-power 2.0 --dt-fs 3.0 --gamma-inv-fs 0.005 \
+        --n-steps 6000 --save-every 30 --n-rungs 16
 fi
 
 # 3. 89-domain mdCATH native panel vs ff3.0
@@ -123,7 +126,7 @@ fi
     --domains-dir "$PANEL89_DIR" \
     --out-json "$OUT_DIR/panel89_none.json" \
     --evo-mode none \
-    --device cuda \
+    --device cuda --compile --dt-fs 3.0 --gamma-inv-fs 0.005 \
     --max-domains 89 --n-seeds 4 --n-steps 5000 --save-every 50
 
 if [ "${#EVO_ARGS[@]}" -gt 0 ]; then
@@ -133,6 +136,6 @@ if [ "${#EVO_ARGS[@]}" -gt 0 ]; then
         "${EVO_ARGS[@]}" \
         --evo-mode dual \
         --out-json "$OUT_DIR/panel89_dual.json" \
-        --device cuda \
+        --device cuda --compile --dt-fs 3.0 --gamma-inv-fs 0.005 \
         --max-domains 89 --n-seeds 4 --n-steps 5000 --save-every 50
 fi

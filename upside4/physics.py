@@ -12,12 +12,14 @@ import torch
 from torch import Tensor, nn
 
 from upside4.constants import (
+    AA_CHARGES,
     ANGLE_CA_C_N,
     ANGLE_C_N_CA,
     ANGLE_N_CA_C,
     BOND_CA_C,
     BOND_C_N,
     BOND_N_CA,
+    COULOMB_KCAL_A,
     GLY_IDX,
 )
 from upside4.geometry import place_virtual_sites, safe_norm, unit_vec
@@ -48,6 +50,13 @@ class PhysicsConfig:
     steric_core_r: float = 2.6      # inner steep repulsive core radius (A)
     steric_core_k: float = 80.0     # kcal/mol/A^3 -> prevents neural holes at r -> 0
 
+    # Long-range aqueous Debye-Huckel electrostatics on virtual CB sites (pH 7.0, I = 150 mM)
+    use_debye_huckel: bool = True
+    dh_eps_r: float = 78.3          # bulk water relative permittivity at ~300 K
+    dh_lambda_A: float = 7.85       # Debye screening length at I = 150 mM (A)
+    dh_r_on_A: float = 32.0         # C^2 quintic switch onset (A)
+    dh_r_cut_A: float = 40.0        # C^2 quintic switch cutoff (A)
+
 
 class PhysicalBaseline(nn.Module):
     """Differentiable physical backbone potential E_phys(x) in kcal/mol."""
@@ -58,6 +67,7 @@ class PhysicalBaseline(nn.Module):
         self.cos_n_ca_c = math.cos(self.cfg.angle_n_ca_c)
         self.cos_ca_c_n = math.cos(self.cfg.angle_ca_c_n)
         self.cos_c_n_ca = math.cos(self.cfg.angle_c_n_ca)
+        self.register_buffer("aa_charges", torch.tensor(AA_CHARGES, dtype=torch.float32))
 
     def bond_energy(self, pos: Tensor) -> Tensor:
         """Harmonic bond stretching energy for N-CA, CA-C, C-N_next, shape (B,)."""
@@ -168,6 +178,38 @@ class PhysicalBaseline(nn.Module):
         e_pair = torch.where(pair_valid, e_pair, torch.zeros_like(e_pair))
         return e_pair.sum(dim=(-1, -2))
 
+    def electrostatic_energy(self, pos: Tensor, seq: Tensor) -> Tensor:
+        """Screened aqueous Debye-Huckel electrostatics on virtual CB sites (|i - j| >= 2), shape (B,)."""
+        B, L = pos.shape[0], pos.shape[1]
+        if not self.cfg.use_debye_huckel or L < 3:
+            return torch.zeros((B,), dtype=pos.dtype, device=pos.device)
+
+        _, _, pos_cb = place_virtual_sites(pos)
+        seq_b = seq.unsqueeze(0).expand(B, -1) if seq.ndim == 1 else seq
+        q = self.aa_charges.to(dtype=pos.dtype, device=pos.device)[seq_b]  # (B, L)
+        qq = q.unsqueeze(2) * q.unsqueeze(1)  # (B, L, L)
+
+        idx = torch.arange(L, device=pos.device)
+        pair_mask = ((idx[None, :] - idx[:, None]) >= 2).unsqueeze(0)  # (1, L, L)
+
+        diff = pos_cb[:, :, None, :] - pos_cb[:, None, :, :]
+        r2 = (diff * diff).sum(dim=-1)
+        # Keep non-pair entries at r=1.0 so 1/r and sqrt gradients are strictly finite in double-backward
+        r = torch.sqrt(torch.where(pair_mask, r2, torch.ones_like(r2)))
+
+        # C^2 quintic switching function: 1 for r <= r_on, 0 for r >= r_cut
+        u = torch.clamp(
+            (r - self.cfg.dh_r_on_A) / (self.cfg.dh_r_cut_A - self.cfg.dh_r_on_A),
+            min=0.0,
+            max=1.0,
+        )
+        sw = 1.0 - (u ** 3) * (10.0 - 15.0 * u + 6.0 * (u ** 2))
+
+        prefactor = COULOMB_KCAL_A / self.cfg.dh_eps_r
+        e_pair = prefactor * qq * torch.exp(-r / self.cfg.dh_lambda_A) / r * sw
+        e_pair = torch.where(pair_mask, e_pair, torch.zeros_like(e_pair))
+        return e_pair.sum(dim=(-1, -2))
+
     def forward(
         self,
         pos: Tensor,
@@ -180,6 +222,7 @@ class PhysicalBaseline(nn.Module):
             + self.angle_energy(pos)
             + self.omega_energy(pos, cis_mask=cis_mask)
             + self.steric_energy(pos, seq=seq)
+            + self.electrostatic_energy(pos, seq=seq)
         )
 
 

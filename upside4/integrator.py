@@ -218,13 +218,47 @@ class SigmaHREX:
                 accepted_rungs.extend([a, b])
 
         if accepted_rungs:
-            r_idx = torch.tensor(accepted_rungs, device=pos.device)
-            e_new, f_new = self.ef_fn(pos[r_idx], self.sigmas[r_idx], self.temps[r_idx])
-            forces = forces.clone()
-            forces[r_idx] = f_new.detach()
-            energy[r_idx] = e_new.detach()
+            # Re-evaluate full fixed-shape batch K so torch.compile sees static shapes (only every swap_interval steps)
+            e_new, f_new = self.ef_fn(pos, self.sigmas, self.temps)
+            forces = f_new.detach()
+            energy = e_new.detach()
 
         return pos, vel, energy, forces, new_round_trips
+
+    def adapt_ladder(
+        self,
+        pos_init: Tensor,
+        n_warmup_steps: int = 200,
+        n_rounds: int = 3,
+        seed: int = 0,
+    ) -> tuple[Tensor, Tensor]:
+        """Adapt interior sigma rungs (fixing sigma_0=0, sigma_{K-1}=1) for uniform swap acceptance.
+
+        Uses cumulative thermodynamic resistance R_k = sum_{j<k} max(-log(max(a_j, 1e-3)), 0.05)
+        to place interior rungs at equal-resistance quantiles before fixed-ladder production HREX.
+        Exact detailed balance holds because the ladder is frozen before production run().
+        """
+        if self.K < 3:
+            return self.sigmas.clone(), pos_init.clone()
+        pos = pos_init.clone().detach()
+        for r in range(n_rounds):
+            res = self.run(pos, n_steps=n_warmup_steps, save_every=n_warmup_steps, seed=seed + 1000 * r)
+            pos = res.frames[-1].to(pos.device)
+            acc = res.pair_accept_rate.detach().cpu().numpy().astype(np.float64)
+            sig = self.sigmas.detach().cpu().numpy().astype(np.float64)
+            # Thermodynamic resistance per interval (monotone positive)
+            res_step = np.maximum(-np.log(np.clip(acc, 1e-3, 1.0)), 0.05)
+            cum_r = np.concatenate([[0.0], np.cumsum(res_step)])
+            targets = np.linspace(0.0, cum_r[-1], self.K)
+            new_sig = np.interp(targets, cum_r, sig)
+            new_sig[0] = float(sig[0])
+            new_sig[-1] = float(sig[-1])
+            # Dampen update slightly to avoid oscillation
+            sig_next = 0.7 * new_sig + 0.3 * sig
+            sig_next[0] = float(sig[0])
+            sig_next[-1] = float(sig[-1])
+            self.sigmas = torch.tensor(sig_next, dtype=self.sigmas.dtype, device=self.sigmas.device)
+        return self.sigmas.clone(), pos
 
     def run(
         self,
@@ -326,3 +360,13 @@ def solve_mbar(u_kn: np.ndarray, n_k: np.ndarray, max_iter: int = 2000, tol: flo
     # Normalize each row strictly
     log_w_kn -= _logsumexp(log_w_kn, axis=1)[:, None]
     return f_k, log_w_kn
+
+
+def nonlinear_sigma_ladder(
+    K: int,
+    power: float = 2.0,
+    dtype: torch.dtype = torch.float32,
+    device: torch.device | str = "cpu",
+) -> Tensor:
+    """Power-law sigma ladder in [0, 1], denser near sigma=0 where |dE/dsigma| is largest."""
+    return torch.linspace(0.0, 1.0, K, dtype=dtype, device=device) ** power
