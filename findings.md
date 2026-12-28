@@ -3818,6 +3818,35 @@ slab fraction 0.916 against 0.944 (-0.029 [-0.045, -0.015], inside the 0.05 marg
 three large proteins (4zdy, 4lxj, 5hk1, to 0.59-0.72), the same in every copy from the first quarter on, with their
 TM-scores up; no copy leaves the bilayer. The cause is not measured.
 
+## 11i. An energy-trained generator (VaFES) does not replace REMD here (2026-12-27)
+
+User 12-27: can VaFES (Li et al. 2026, Nat Mach Intell, doi 10.1038/s42256-026-01361-2; arXiv 2604.09769; code
+`li012589/vafes`) replace REMD, training included. It trains a normalizing flow on the energy alone (reverse KL),
+conditioned on chosen collective variables, so F(s) is an upper bound and frames are drawn without MD. **No**, for
+production or for ConDiv's visits. Files: `scratchpad/vafes_20261227/`.
+- **The paper's reach.** Its largest case is chignolin (10 residues, 225 degrees of freedom), 76 h on an RTX 4090; that
+  surface has no reference calculation. It states that the objective can miss modes and that its ESS and IWAE
+  diagnostics do not detect it.
+- **Test on ff3.0**, the same objective on Upside's N/CA/C internal coordinates, energies and forces from the engine.
+  Chignolin at T 0.80 is 45 +- 7% native (CA-RMSD under 2 A) by REMD, so native and non-native differ by 0.2 kT. The
+  H-bond energies' derivative (`hb` entries 0 and 1 summed, what ConDiv reads) is 2.42 there.
+
+  | flow | bound F (kT) | native | H-bond derivative |
+  |---|---|---|---|
+  | trained from random coil | 61.1 | 0% | 0.00 |
+  | fitted to REMD frames (9% native), then the energy alone | 57.6 | 0% | 0.01 |
+  | fitted to native frames only (76% native), then the energy alone | 61.3 | 61% | 0.87 |
+
+  The start decides the state, and the bounds put native 3.7 kT above coil against the true 0.2. With the paper's two
+  CA distances as variables, from REMD frames, the surface is off by 2.6 kT RMS where its whole range is 3.9.
+- **Why.** Missing a state of population P costs the objective only -ln(1 - P): 0.6 kT at 45%, under the 5 kT or more
+  the flow is short by anyway. The error is a bias, so averaging over proteins and steps does not remove it.
+- **Cost.** A ConDiv visit is about 7 A100-minutes; the paper's one 10-residue protein is about 670 of them, for one
+  parameter set.
+- **Limits.** Minutes of training per flow (0.5 to 1.0 M evaluations against about 45 M in the paper's script), one
+  seed each. The 40-residue flow (EHEE, 0% within 4 A of the native against REMD's 100%) was far from converged and shows only that.
+  The from-coil flow's optimiser was unstable; the other two ran at learning rate 1e-4 and were stable.
+
 ## 12. Claims that turned out to be wrong
 
 Each: what was believed, what is true, where corrected, and the lesson where there is one.
