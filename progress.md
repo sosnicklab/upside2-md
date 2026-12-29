@@ -90,8 +90,10 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   Phase 37), the user's choice, released 10-31 to the four trees and the Mac repo and 11-01 to the GPU tree: 44 domains
   fold 0.631 against released ff2.1's 0.603, mdCATH TM +0.004. Phase 38 arms: DSE off (`ff32_dse0`, `z32_00` 0.575,
   +0.127 over `n32_00`) and the SI's SARW (`ff32_sarwsi`, 0.446).
-* **glpG on Upside 3 (findings 3.15).** TM4 is lost in prep stage 7.0 under ff2.1; Upside 2's ff2.1 TM4 references
-  predate the placement fix (lesson 10.40). A234 (`--force-field` in the hybrid prep) and A235 (side-chain check on
+* **glpG on Upside 3 (findings 3.15).** TM4 is lost in prep stage 7.0 under ff2.1; the paper attributes the unwinding
+  to ff2.1's untrained backbone Ramachandran potential (NDRD's loop-only glycine statistics give the alpha_L bias
+  applied to helical glycines; 12-28). Upside 2's ff2.1 TM4 references predate the placement fix (lesson 10.40).
+  A234 (`--force-field` in the hybrid prep) and A235 (side-chain check on
   the three `sidechain.h5` datasets) deployed to the Upside 3 tree. Block 1 TM4: ff2.1 0.44, the merged pre31 0.42,
   pre30 0.85.
 * **10-26, other.** `~/Downloads/rama_all_ff21_ff31.pdf` (every residue, ff2.1 against pre31). glpG in a DDM micelle
@@ -245,8 +247,9 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   (126 arms) submitted 11-27.
 * **11-25.** E_beta's weakening comes from the DSE, the burial scale's fall from the NSE (findings 1.47).
 * **glpG TM4 run to run (Phase 43, 11-25; findings 3.16, 10.79, 10.80).** TM4 starts to unwind within 51 tu of the
-  release, whose trajectory sets block 1; a TM4 glycine at phi > 0 locks the fray. The implicit membrane model is no
-  reference (user).
+  release, whose trajectory sets block 1; a TM4 glycine at phi > 0 locks the fray. The paper attributes the unwinding
+  to the untrained backbone Ramachandran potential (NDRD loop-only glycine bias, 12-28). The implicit membrane model
+  is no reference (user).
 * **pre33 (`ff3x_u3p`, 11-26 to 11-29; findings 1.49).** Adam groups on the NSE alone with Gaussian priors on the
   start. Through the user's corrections the Rama design went from a glycine balance prior, own-data depths and thin
   cells at the original map to glycine not set ("We do not need to set GLY"; lesson 10.81), a start from ff2.1, and a
@@ -597,3 +600,11 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   `analysis.sh`, `README.md` (uncommitted).
 * 12-26 (later): user committed the full-run fixes to master (fdfceff2); merged into `martini`, `martini-dev`,
   `upside4` locally (plan.md Phase 60), tested with a fake `sbatch` and steps 4/5 on GlpG. Pushed at the user's request.
+
+## 2026-12-28: TM4 reason aligned with the paper
+
+* The ff3.0 paper attributes ff2.1's unphysical TM4 unwinding to the backbone Ramachandran potential that stayed
+  outside ConDiv training. NDRD's coil statistics count only loop residues, so glycine's left-handed preference
+  reflects loop placement and is applied by Upside to helical glycines. plan.md, findings.md, upside3.md and
+  remote_jobs.md now use this attribution; the local temperature, H-bond and seed diagnostics remain as observations,
+  not as the cause.

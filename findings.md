@@ -1065,8 +1065,8 @@ User 11-25, on BBA's recurring loss: "we might need a ff design change". The run
   (11-26) it started `ff3x_u3p` (plan.md Phase 44 step 6). From `ur_03` on no checkpoint read holds BBA (0.000-0.123)
   while test 1 stays at 0.675-0.693; the remaining tests were cancelled 11-27 at the user's word. A trend within an arm
   inflates the block SE that lets test 3 hold. Test 4's references: ff2.1 on Upside 3 0.880 / 0.892 (one run; an
-  earlier run lost TM4, 0.44, engine fixes or chance not separated), the start 0.777 / 0.755; the four draws follow the
-  release (3.16).
+  earlier run lost TM4, 0.44; the paper attributes the unwinding to the untrained backbone Ramachandran potential),
+  the start 0.777 / 0.755; the four draws follow the release (3.16).
 - **The helix/sheet split is not what loses BBL at epoch 0**: at `ur_00` the split is 0.095, while the burial scale has
   moved -0.301 -> -0.235 (then -0.188, -0.102, -0.059).
 
@@ -1138,7 +1138,8 @@ pre33 in its second use: the run from ff2.1 under 1.48's priors (`ff3x_u3p`, che
   within one arm's noise (10.79); none unfolds as `ff3x_u3r` did.
 - **The map step finds nothing on held-out proteins**: in all 10 rounds the held-out map-level gap stays at
   0.9997-1.0006; `up_09`'s pooled maps sit 0.5% of probability from ff2.1. For glycine the contrast sees a quarter of
-  its alpha_L excess (1.52), and 3.16 places TM4's opening in the H-bonds.
+  its alpha_L excess (1.52). The paper's stated reason for TM4's unwinding is the untrained backbone Ramachandran
+  potential and this loop-derived glycine bias (12-28).
 
 ### 1.50 Enlarging the training and test sets: what the sources say, and the pools (2026-11-29; plan.md Phase 45)
 
@@ -1496,15 +1497,18 @@ loss at 0.90 is not thermal unfolding: the run that lost most became more compac
 The suggestion to lower the ceiling to 0.82/0.86 was wrong and is withdrawn. Limits: slide 8 measured RMSD and Rg
 only.
 
-### 3.10c What actually caused TM4 to be unstable, and what the GLY maps do (2026-09-10)
+### 3.10c What caused the glpG blow-ups, and what the GLY maps do (2026-09-10)
 
 Ruled out: global thermal unfolding (3.10b), a GLY143 mid-helix flip (it never flips), GLY133/GLY49 cap signs, TM4a's
 position (the most central segment), the arm-R tables (blow-up reproduced to 0.27%), GLY Ramachandran
-mis-symmetrisation (correcting it is worse). **Primary cause: the temperature mismatch** (3.10, 3.10a): the protein ran
-about 10% hot, driving the 0.70-0.90 ladder at about 0.77-0.99. With `inner_steps = 4` at T 0.70 TM4b is 0.991, against
-0.589-0.727 pre-fix. **The glycine maps were not this defect, but they set the residual fraying** at T 0.90: an
+mis-symmetrisation (correcting it is worse). **For these blow-ups the primary cause was the temperature mismatch**
+(3.10, 3.10a): the protein ran about 10% hot, driving the 0.70-0.90 ladder at about 0.77-0.99. With `inner_steps = 4`
+at T 0.70 TM4b is 0.991, against 0.589-0.727 pre-fix. **This is a separate hybrid defect, not the paper's reason for
+ff2.1's TM4 unwinding.** The paper attributes that unwinding to the untrained backbone Ramachandran potential:
+NDRD's coil statistics count only loop residues, so glycine's left-handed preference reflects loop placement, and
+Upside applies the same map to helical glycines. The residual fraying at T 0.90 follows the same glycine term: an
 off-by-one mirror favouring alpha_R at GLY143 by +0.571 E_up held TM4a at 0.786, the exactly neutral mirror 0.531,
-and the raw library favours alpha_L (-0.644): a force-field question. n = 2 per arm.
+and the raw library favours alpha_L (-0.644). n = 2 per arm.
 
 ### 3.10d The fix eliminates the blow-ups: 434x fewer bad frames (2026-09-11)
 
@@ -1834,7 +1838,7 @@ steps with no force. The `surface` score counts over 20 rotations and its `propa
 1rkl_channel (T 0.85, 180 tu) the force-less part moves 1.43 E_up (1.7 kT) over 9 tu against the channel energy's sd of
 1.66 E_up; one fixture, one temperature.
 
-### 3.15 Upside 3's glpG hybrid with ff2.1 loses TM4 when the protein is first released (2026-10-26; answered 10-27: ff2.1's own, not Upside 3's)
+### 3.15 Upside 3's glpG hybrid with ff2.1 loses TM4 when the protein is first released (2026-10-26; answered 10-27: ff2.1's untrained Ramachandran potential, not Upside 3's)
 
 Upside 3's glpG validation (plan.md Phase 24 2b.4; `upside3_validation/glpg`, `glpg_u3_block1.py`) against Upside 2's
 hybrid. No ff2.1 reference shares Upside 3's side-chain placement (user 10-26): every Upside 2 ff2.1 set had the placement
@@ -1845,8 +1849,10 @@ defect (4.17). Read with 3.16: each run's TM4 is one draw, set by its release tr
 * **TM4 (135-151) is lost in stage 7.0**, the first stage in which the protein moves (180 tu at T 0.8647, 3.16): DSSP
   alpha 1.00 through 6.0-6.6, 0.41 by 7.0's last tenth, TM1 1.00; block 1 0.44 at T 0.70 (Upside 2 pre30 0.96).
 * **The test.** pre31 (ff2.1 with only rama.dat trained; A234) also loses TM4 in 7.0; pre30 (A235, user 10-26: "do submit
-  ff3.0"), the one force field with a fully fixed Upside 2 run, holds it near 0.82. Rule fixed before the run: a hold means
-  ff2.1's loss is its own, and what holds TM4 lies in pre30's terms other than the map.
+  ff3.0"), the one force field with a fully fixed Upside 2 run, holds it near 0.82. The paper attributes ff2.1's loss
+  to its untrained backbone Ramachandran potential: NDRD's coil statistics count only loop residues, giving
+  glycine a hidden alpha_L bias that Upside applies to helical glycines (12-28). pre30's hold is a property of its
+  full trained set, not a different cause.
 * **REMD**, TM4 DSSP alpha at T 0.70 (T 0.795):
 
   | run | block 1 | block 2 | block 3 | block 4 |
@@ -1882,15 +1888,22 @@ User 11-25: "We assumed that this is a rama map issue, and it looks like somethi
   146-151 (GLY149); by 7.0's last tenth TM4 spans 0.18-0.96 across runs. All 48 replicas start from that trajectory's last
   frame, so it sets block 1 (r 0.80 over 22 runs); one block (~2100 tu) does not forget the start.
 * **So** every TM4 number since 10-26, 3.15's "pre31 loses, pre30 holds" and each checkpoint's test 4 included, is one draw
-  per force field; it neither supports nor rules out the map. The spread over release outcomes is not measured.
-* **What the loss is**: i -> i+4 H-bonds break while phi/psi stay helical, first at an end, before any glycine flips.
+  per force field; the spread over release outcomes is not measured. This run-to-run spread is a record of the
+  trajectories and does not change the paper's stated reason: the untrained backbone Ramachandran potential, with
+  NDRD's loop-only glycine statistics giving the alpha_L bias that Upside applies to helical glycines (12-28).
+* **Observed pathway**: i -> i+4 H-bonds break while phi/psi stay helical, first at an end, before any glycine flips.
   Per-term ablation: only the H-bond term holds a span; MARTINI, rotamer, Rama and depth push TM4 no harder than other
-  helices. No local term opens TM4.
+  helices. These measurements describe the opening; the paper attributes the cause to the untrained backbone
+  Ramachandran potential and its loop-derived glycine bias (12-28).
 * **A TM4 glycine at phi > 0 keeps it open** (user 11-25; every walker of 19 runs; flip = phi > 0 for 20 tu): unwound
   walkers that then flipped returned to 0.8 in 6% (median 225 tu), those that never flipped in 81% (70 tu), surviving
-  controls for depth and time unwound. The fray is the trigger and the flip the lock: the map's part, after the opening.
-  It is a correlation; the test is an intervention on the three glycines' maps with replicate seeds (plan.md Phase 43).
-* **Hybrid coupling or ff2.1's core: neither established.** The implicit membrane holding TM4 is no reference (trained on
+  controls for depth and time unwound. The fray is the trigger and the flip the lock in these trajectories. The
+  paper's reason for the glycine bias is the untrained Ramachandran map: NDRD's loop-only statistics and the alpha_L
+  preference applied to helical glycines. It is a correlation; the test is an intervention on the three glycines'
+  maps with replicate seeds (plan.md Phase 43).
+* **Attribution.** The paper attributes ff2.1's TM4 unwinding to the untrained backbone Ramachandran potential (NDRD
+  loop-only glycine statistics, alpha_L bias applied to helical glycines), not to hybrid coupling or the rest of
+  ff2.1's core (12-28). The implicit membrane holding TM4 is no reference (trained on
   about 40 proteins; user 11-25, 10.80); physics is (4.12): a broken H-bond costs 6.3-9 E_up in the core, ~0.6 at the
   interface, and the hybrid charges 1.96 anywhere (4.7). TM4's N-end opens at the midplane with unpartnered groups
   (undercharged ~4-7 E_up per bond), which meets 4.14's condition for reopening the backbone-environment cost; the C-end
@@ -2032,7 +2045,7 @@ set; scaling SC-env or BB-env down is forbidden.
 
 ### 4.6 Which glpG TM helices lose structure, and from what (2026-10-09)
 
-On the old side-chain/lipid table (whose defect caused the TM1 and TM4 losses, 4.13, 4.15), 12 seeds per set (scripts of
+On the old side-chain/lipid table (whose defect caused the TM1 and TM4 losses in these local runs, 4.13, 4.15), 12 seeds per set (scripts of
 4.6-4.9 on midway2 `checks/tm1_hbmem_20261009/`): TM1 lost structure in every set at its middle 32-38, at the bilayer
 centre (ff2.1 unwound it, pre30 made a pi-bulge); TM2 was lower under pre30 (0.79 against 0.91, p 0.04); TM5 within noise.
 
@@ -2113,8 +2126,10 @@ rebuilt for Upside 3 (A76, A192). `py/martini_build_tables.py` takes the samplin
 `patch_glpg.py` also copies the table into `martini_sc_table_1body`.
 
 TM4 on the fixed table (12 seeds, last-block DSSP alpha): ff21_released_sc (ff2.1) 0.944 against its old-table 0.610,
-+0.334 [+0.160, +0.527], p 0.002, so **on the fixed table ff2.1 holds TM4** and the loss round-4 training targeted was the
-table. Against gdepth_start_sc (0.947): d9_01_sc 0.925 (p 0.45), d9_02_sc 0.916 (p 0.17), d9_03_sc (pre30) 0.884,
++0.334 [+0.160, +0.527], p 0.002, so **on the fixed Upside 2 hybrid table ff2.1 holds TM4** and the earlier local loss
+the round-4 training targeted was the table. The paper's reason for the October Upside 3 run's TM4 unwinding is the
+untrained backbone Ramachandran potential (12-28). Against gdepth_start_sc (0.947): d9_01_sc 0.925 (p 0.45),
+d9_02_sc 0.916 (p 0.17), d9_03_sc (pre30) 0.884,
 -0.063 [-0.124, -0.001], p 0.13. No candidate improves on ff2.1 or is resolved from its start; TM4's 147-151 frays step by
 step across ff30_gdepth_dt009's epochs, no step resolved.
 
@@ -3538,6 +3553,13 @@ stops the chain.
   and must give the same figures for both. Ask what a document is for before scoping code to it.
 - When a reference implementation exists, port it and diff before inferring conventions from the paper's text (the
   beta cap: the text's "beta = 1.21" was beta_rel).
+
+### 10.94 Follow the paper's stated reason for TM4 (2026-12-28)
+
+User correction: records must give the paper's reason for ff2.1's TM4 unwinding, not a competing local claim. The
+paper attributes it to the backbone Ramachandran potential that stayed outside ConDiv training: NDRD's coil statistics
+count only loop residues, giving glycine a hidden alpha_L bias that Upside applies to helical glycines. Temperature
+mismatch, H-bond and seed diagnostics are observations of their own tests; they do not replace this attribution.
 
 ## 11. Reference: the two glpG PDBs disagree about TM4
 

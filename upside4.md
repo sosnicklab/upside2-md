@@ -1,154 +1,174 @@
-# Upside 4: Multi-Scale Equivariant Energy-Based Architecture
+# Upside 4: Swappable Reference-FF Spline Base + Zero-Init Many-Body Correction
 
-**Status (2026-12-26): PROTOTYPE IMPLEMENTED & UNIT-VERIFIED (`upside4` branch at `/Users/yinhan/Documents/upside4-md`).** Local baseline and AF2/AF3+Evo pilots running; ~500-protein head-to-head benchmark against `ff3.0` being prepared.
-
-This document records a root-level redesign of Upside built around the unification of energy-based models (EBMs) and diffusion models. It is deliberately separate from Upside 3 (`upside3.md`, `ff3.0`, and `martini-dev`'s spline-table-only rule): `upside3` stays a clean spline-table release, whereas Upside 4 rethinks the energy functional form, training algorithm, and sampling dynamics from first principles.
-
----
-
-## 1. Diagnosis: the three root limitations of Upside 2 and 3
-
-Every major open problem in `upside3.md` (large-protein de novo folding, HDX local vs global cooperativity, IDR over-compaction, glycine secondary-structure context, and weeks-long ConDiv training) traces back to three architectural choices from the 2016-2018 design:
-
-1. **Energy root (mostly 1-body and 2-body splines plus a scalar burial count).**
-   * Upside approximates many-body packing and solvation through 2-body pair splines, 1-bead discrete rotamers marginalized by loopy belief propagation (BP), and a 1D neighbor count (`sigmoid_coupling_environment`).
-   * Because it lacks genuine 3-body and many-body coupling, compact non-native globules recover 87-93% of native side-chain energy without real tertiary packing or cooperative H-bonding (`upside3.md` §8.3.2, §8.3.4).
-   * Disordered chains collapse into long-lived globules (ACTR spends 77% of frames collapsed under `ff2.1` and 68% under `pre31`; `upside3.md` §8.4.4).
-   * Backbone Ramachandran maps read only a single residue's $(\phi, \psi)$, never its neighbors' conformations (`architecture.md` §2).
-   * Fixing these one by one inside the spline framework requires a growing stack of separate patches: D1 (2D burial-pairing table), D2/D2b (density-switched contacts and 400 burial weights), D3 (secondary-structure offsets), F4 (660-coefficient azimuthal pair frames), and glycine neighbor-context coupling.
-
-2. **Training root (short-chain contrastive divergence started at native crystals).**
-   * `training/ConDiv.py` runs 2002-era contrastive divergence (CD-$k$): each gradient step requires a 14-replica REMD visit just to estimate the negative-phase expectation $\mathbb{E}_{x^- \sim p_\theta}[\nabla_\theta E_\theta(x^-)]$.
-   * Native-started 8,000 tu chains explore only the rim of the native well and never visit distant compact misfolds, leaving spurious globule minima unpenalized (`upside3.md` §8.3.3).
-   * Cost scales poorly with chain length (~56,500 SU per CPU epoch on the expanded set, forcing 100-residue frozen-context crops above 150 residues; `upside3.md` §8.3.5 L5).
-   * ConDiv has no direct free-energy targets ($\Delta G_{\text{fold}}$, $\Delta G_{\text{HX}}$, or IDR $R_g$).
-
-3. **Sampling root (temperature scaling on one static rough potential).**
-   * Standard $T$-REMD scales the entire potential uniformly by $1/T$ without smoothing its short-range roughness.
-   * On RNase HI (155 residues, `upside3.md` §8.3.5 L2), the native energy lies 18 $E_{\text{up}}$ below the coil-start globules under `f34_03`, and coil walkers complete 6-9 round trips across the temperature ladder in 2M tu, yet never fold (`TM <= 0.32`): hot rungs melt to unstructured coils and cold rungs drop back into rough non-native globules.
+**Status (2026-12-28): PROTOTYPES v1-v3 EVALUATED; REDESIGN SPEC READY FOR NEXT AGENT.**
+- Working branch / directory: `upside4` worktree at `/Users/yinhan/Documents/upside4-md` (linked to `/Users/yinhan/Documents/upside2-md`; `origin/upside4` is at commit `0d0ca5f`, v2+v3 prototype edits remain unstaged locally).
+- Companion reference: `/Users/yinhan/Documents/upside2-md/upside3.md` (source of `§7.4`, `§7.5`, `§8.2-§8.6`, `§10`) and `/Users/yinhan/Documents/upside2-md/up.md` (exact HDF5 `.up` and `.h5` schemas).
+- Purpose of this document: complete handoff specification for an agent (e.g. Claude 5) to design, implement, verify, and train the redesigned Upside 4 without repeating the failure modes already measured in v1-v3.
 
 ---
 
-## 2. Theoretical foundation: the EBM-diffusion connection
+## 1. Non-Negotiable Rules for Any Implementing Agent
 
-Source notes: `~/Documents/mdfiles/cs/Diffusion_EnergyModels.md` (MIT 6.S184 `[MIT P01-P06]`; Yilun Du `[2026-08-29 BV1es426oEhK]`; 加一分g先生 `[2026-04-21 §1]`, `[2026-04-21b §2]`). Cite the primary papers in Section 7, not the notes file.
+Read `/Users/yinhan/Documents/upside2-md/AGENTS.md` and `/Users/yinhan/Documents/upside2-md/up.md` before editing any code or `.h5`/`.up` file. Enforce every rule below without exception:
 
-Four principles carry directly into Upside 4:
-
-* **Upside is already an EBM.** Its likelihood gradient $\nabla_\theta \log p_\theta(x) = -\nabla_\theta E_\theta(x) + \mathbb{E}_{x' \sim p_\theta}[\nabla_\theta E_\theta(x')]$ lowers energy at data and raises it at model samples (`[2026-04-21 §1]`). Contrastive EBM training only scaled to high-dimensional domains when paired with Langevin sampling and a persistent **replay buffer** of negative samples (Du & Mordatch 2019; Transformer EBM FID 3.82 on ImageNet 256, `[2026-08-29 BV1es426oEhK]` §11.1).
-* **CD compares heights; score matching compares forces (`[2026-04-21 §1]`).** Denoising score matching (DSM; Vincent 2011) and **Equilibrium Matching** (EqM; Wang & Du, arXiv 2510.02300, `[2026-08-29 BV1es426oEhK]` §11.2) train an explicit scalar energy $E_\theta$ simulation-free (no MCMC rollouts in training) by regressing $-\nabla_x E_\theta$ onto a denoising or flow vector field.
-* **Diffusion is a sequence of spatially annealed EBMs (`[2026-08-29 BV1es426oEhK]` §11.2, §11.4; `[2026-04-21b §2]`).** Smoothing a rough distribution across noise scales $\sigma_1 > \dots > \sigma_K = 0$ creates a sequence of energies $E_1 \to \dots \to E_K$ that removes local traps at large scales while keeping fine detail at small scales. Du's IRED (ICML 2024, arXiv 2406.11179) trains such an energy sequence by combining denoising score matching with a contrastive loss at each scale.
-* **Explicit energies compose additively (`[2026-08-29 BV1es426oEhK]` §11.7; `[MIT P04]`).** Summing energies $E_{\text{total}} = \sum_i E_i$ multiplies densities, allowing physical baselines (covalent terms, explicit dry-MARTINI membranes) and optional conditional terms to combine cleanly inside one Hamiltonian.
-
----
-
-## 3. Why Boltz-2 is kept out of the core force field
-
-Empirical tests in `diffusion_dynamics.md` (Phases 1-3) establish why merging Boltz-2's diffusion module into Upside's core physics fails:
-
-* **Non-conservative score and no thermodynamic scale:** Boltz-2's denoiser outputs per-atom vectors rather than $-\nabla_x E$, has no temperature input, and at `step_scale = 1.0` produces 0.055 A C-N bond scatter and salt bridges 0.3 A too short (`diffusion_dynamics.md` §2.4, §4 Phase 0).
-* **Steering and MCMC on frozen Boltz-2 failed:** Feynman-Kac / SMC steering (E1) suffered weight collapse (`log_z` below its provable floor, unfixed at 4,096 particles), matching Du's observation that SMC loses diversity and misses rare states (`[2026-08-29 BV1es426oEhK]` §11.6). Renoise-denoise REMD (T1-T2c) drifted toward protection because Boltz-2's small-noise score is biased.
-* **Wrong ensemble balance:** Boltz-2 samples zero unfolded HEEH states in $10^4$ draws (dG Spearman 0.04, $m$ Spearman -0.18) and suppresses Ub psWT core openings (V70 opens once in $5 \times 10^5$ plain samples, >10x too stable; I13, W45, L67 6-15x under experiment). Distilling Boltz-2's sample frequencies into Upside would import those errors.
-* **Evolutionary priors bias physical folding:** Core Upside must remain sequence-only and MSA-free (`upside3.md` §8.3.4).
-
-**Optional evolutionary conditioning outside the sequence-only physical core (`use_evo=True`):**
-Boltz-2's diffusion module stays out of Upside 4, but its frozen PairFormer + MSA trunk (`boltz2_conf.ckpt`, `skip_run_structure=True`, run once per sequence in ~1 s) outputs coevolutionary single (`s: L x 384`) and pair (`z: L x L x 128`) representations that Upside 4 can exploit in two strictly controlled modes:
-1. **Mode `"bridge"` (zero thermodynamic bias at $\sigma = 0$):** Feeds `z` only into an `EvoBridgePotential` scaled by $4\sigma(1-\sigma)$ (`r_cut_bridge = 30 A`), identically zero at $\sigma = 0$ and $\sigma = 1$. Intermediate $\sigma$-HREX rungs use coevolutionary long-range contacts to cross folding barriers quickly, while the $\sigma = 0$ physical rung samples the exact unbiased Boltzmann distribution of $E_{\text{phys}} + E_{\text{EBM}}$ (verified via MBAR on a wrong-way bridge).
-2. **Mode `"dual"` (Classifier-Free Guidance evolutionary prior + physical force field):** Injects `(s, z)` into node, edge, and triangle features with learned null tokens ($\varnothing$) and 50% CFG dropout during training. One trained model supports sequence-only physical MD (`evo_mode="none"`), unbiased evolutionary-guided folding (`"bridge"`), and explicit isolation of the evolutionary energy $\Delta E_{\text{evo}}(x) = E(x \mid c_{\text{evo}}) - E(x \mid \varnothing)$ (`"dual"`).
-3. **Multi-basin seeding:** Independently, 10-20 diverse Boltz-2 draws can seed Upside REMD / umbrella sampling / MBAR, which needs no proposal density $q(x)$.
+1. **NO GUARDS:** Never skip non-finite pairs/gradients, clamp/cap forces or energies, catch blow-ups and continue, or weaken a test threshold so a run finishes. If something produces NaN or diverges, localize and fix the physical/mathematical cause.
+2. **Spline tables equal their published form:** Every reference-FF spline table must match its analytic/free-energy functional form (including cutoff switching and reaction-field/shifted-LJ conventions) verified numerically after explicit unit conversion. Never tabulate a bare truncation or ad-hoc smoothing.
+3. **Verify before trusting any code or submitting GPU runs:**
+   - Every new or edited energy term and parameter derivative must pass 4th-order central finite differences (`tests/node_fd.py` in C++ or `pytest` in Python) to relative error `< 1e-8`, plus SE(3) invariance/equivariance and chirality checks.
+   - Any C++ engine change must pass `tests/regress.py compare` showing only intended arrays changed.
+   - Every dynamics run must be checked on physical observables (`KE/1.5NkT` near `1.0`, `CNmax`, `Rg`, `TM`, `Q`, swap acceptance, round trips, MBAR), never on exit code 0 alone.
+4. **Coherence and Clean Slate:** Write clean unified implementations; do not pile patches on patches, leave commented-out dead blocks, or add legacy fallback toggles. Never modify any `.venv/`.
+5. **Version Control:** Leave all edits unstaged and uncommitted until the user reviews them. Never run `git add`, `commit`, `push`, `reset`, or `stash` unless explicitly requested.
+6. **Cluster Rules (`~/.claude/midway3.md`, `remote_jobs.md`):**
+   - Never run a CPU job on a GPU node (`beagle3`, `gpu`, `gpu2`). Every GPU job must request `--gres=gpu:N` and actually run on the GPU; immediately run `scontrol show job <id> | grep gres/gpu` after every submission and cancel at once if empty.
+   - On midway3, ALWAYS pass `--partition=beagle3 --qos=beagle3` (or `beagle3-long`) on the `sbatch` CLI because midway3's profile sets `SBATCH_PARTITION=caslake`, which overrides `#SBATCH`.
+   - CPU jobs go to midway2 `broadwl` (via `~/.ssh/cm-mdw2.sock`), never midway3 `caslake` unless requested. Never touch `hdx-hi` / `hdx-urea` on `beagle3-long-prio`.
+   - Keep Upside 4 cluster data/runs under `/beagle3/trsosnic/yinhan/upside4-md/` (single-file `.pt`/`.h5` bundles to save inodes; `/project` stays prioritized for active `ff3.0` campaigns).
+   - Record all remote jobs ONLY in `/Users/yinhan/Documents/upside2-md/remote_jobs.md`.
 
 ---
 
-## 4. The three-pillar Upside 4 architecture
+## 2. Measured Baseline: What Upside 4 Prototypes v1-v3 Proved (Do Not Repeat)
 
-### Pillar 1 (Energy root): Multi-Scale Equivariant Scalar EBM $E_\theta(x, \sigma)$
+The first PyTorch prototype (`upside4/` on the `upside4` branch) implemented a standalone 3-atom `(N, CA, C)` SE(3)-invariant neural EBM (`568k` params, AF2 local triangle updates, local IPA, AF3 AdaLN-Zero, Boltz-2 PairFormer CFG conditioning + `4*sigma*(1-sigma)` search bridge) trained with Stage 1 force matching + torsional DSM and Stage 2 replay CD on `601` domains (`456 upside456` + `100` mdCATH + `45` PED IDPs).
 
-Keep Upside's 3-atom backbone representation (`N, CA, C` per residue, plus optional integrated carbonyl `O` per `upside3.md` §7.5), and replace the trained spline + BP rotamer stack with a single local, SE(3)-invariant scalar energy conditioned on a smoothing scale $\sigma \ge 0$:
+### Measured Scorecard vs `ff3.0`
 
-$$E_{\text{total}}(x, \sigma) = E_{\text{phys}}(x) + E_{\text{EBM},\theta}(x, \sigma)$$
+| Metric | `ff3.0` (`upside --gpu`) | Upside 4 v1 (`u4_556`) | Upside 4 v2 (`u4_v2_601`) | Upside 4 v3 (`u4_v3_601`) |
+| --- | --- | --- | --- | --- |
+| `panel44` mean TM | **`0.704`** (`20,000 tu`) | `0.800` (`10 ps`, high friction) | `0.610` (`none`) / `0.625` (`dual`, `30 ps`) | `0.420` (`none`) / `0.416` (`dual`, `30 ps`) |
+| `panel44` trimmed RMSD (A) | **`1.89 / 2.02`** | `1.41 / 1.41` (`10 ps`) | `2.46 / 2.41` (`30 ps`) | `3.89 / 3.94` (`30 ps`) |
+| Val force RMSE (kcal/(mol*A)) | n/a | `11.16` (phys `12.37`) | `10.9455` (phys `12.31`) | `10.9741` (phys `12.31`) |
+| `RNaseHI` T-REMD `acc` | `0.25-0.76` | `0.02` | `0.024` | **`0.422`** (`none`) / `0.395` (`dual`) |
+| `RNaseHI` $\sigma$-HREX `acc` / `rt` | n/a | `0.02` / `0` | `0.024` / `0` | `0.019` / `0` |
+| `IDR_A1_LCD` globule frac | `0.32-0.61` (`ff2.1/pre31`) | `0.44` (`none`), `1.00` (`dual`) | **`0.00`** (all 3 modes) | **`0.00`** (`Rg = 33.5 A`) |
+| `IDR_ACTR` globule frac | `0.68-0.77` (`ff2.1/pre31`) | `0.00` (`6 ps`) | `0.61-0.77` (trapped) | **`0.00`** (`Rg = 18.2 A`, `exp 25.0`) |
+| A100 step time (`B=16`, `L=40/76/155`) | microseconds/day | `4.92 / 4.80 / 9.99 ms/rep` | `0.67 / 1.76 / 7.08 ms/rep` | `0.67 / 1.77 / 7.05 ms/rep` |
 
-* **$E_{\text{phys}}(x)$ (fixed physical baseline):** covalent backbone springs (bonds, angles, $\omega$), backbone sterics, and **explicit dry-MARTINI membrane interactions** (unchanged physical spline tables, never fitted to membrane-protein data).
-* **$E_{\text{EBM},\theta}(x, \sigma, T)$ (transferable many-body neural EBM with AF2/AF3 geometric primitives):**
-  * Compact 3-layer local SE(3)-invariant residue-frame message-passing EBM (`r_cut = 12.0 A`, $C^2$ quintic cutoff envelope, SiLU activations for smooth double-backward, strictly size-extensive).
-  * Reads each residue's rigid right-handed `(N, CA, C)` frame, virtual `H/O/CB` sites, multi-site RBF distances (`CA-CA`, `CB-CB`, `H-O`, `N-O`), relative frame orientations $R_i^\top R_j$, sequence separation, temperature $T$, and smoothing level $\sigma$.
-  * **AF2 Local Triangle Multiplicative Updates:** Cutoff-masked ($w_{ik} w_{jk}$) outgoing and incoming third-body contractions on edge embeddings $e_{ij}$, giving explicit 3-body cooperativity for burial, H-bond shielding, and core packing.
-  * **AF2 Local Geometric Point Attention (cutoff-masked IPA):** Learned 3D query/key/value points in each residue's local frame, with attention weights and pulled-back 3D value vectors gated by the $C^2$ spatial cutoff.
-  * **AF3 / DiT AdaLN-Zero Conditioning:** Adaptive RMSNorm scale/shift and zero-initialized residual gates predicted from $(\sigma, T)$ so every layer starts as an identity perturbation over $E_{\text{phys}}$.
-  * Outputs one scalar energy; forces $-\nabla_x E_{\text{total}}(x, \sigma, T)$ are exact autograd gradients, guaranteeing conservation, detailed balance, and exact temperature scaling.
-  * Unconditional core (`evo_mode="none"`) is strictly sequence-only (no MSA); optional evolutionary conditioning (`"bridge"` or `"dual"`) is added cleanly via CFG null tokens and the $4\sigma(1-\sigma)$ bridge above.
-* **What this unifies:** Because every `(N, CA, C)` triple already defines a complete 3D residue frame, 2-3 message-passing layers naturally capture buried-vs-exposed H-bonds (D1), third-body contact density (D2/D2b), secondary-structure cooperativity (D3), side-chain azimuths and packing without discrete BP rotamers (F4), and neighbor $(\phi, \psi)$ context (glycine, `architecture.md`) in one differentiable functional form.
+### Four Root Causes Diagnosed (Why Retuning v3 Is a Dead End)
 
-### Pillar 2 (Training root): Three-Stage Diffusion-to-Thermodynamics Pipeline
+1. **Incompatible multi-$\sigma$ objectives:** Cartesian all-atom Force Matching at $\sigma = 0$ and wrapped-dihedral Torsional DSM at $\sigma \ge 0.05$ target two different probability distributions. Even after replacing `16*pi` Fourier features in `CondEmbedding` with a smooth polynomial basis in v3, `2RN2` still had a `+377 kcal/mol` energy cliff across $\sigma \in [0, 0.07]$ (`-269 -> +108 kcal/mol`). Tightening `s_min = 0.08 rad` (v2) held natives only by freezing $\sigma$-HREX; loosening `s_min = 0.20 rad` + `cd_margin = 0.35` (v3) leaked into $\sigma = 0$ and melted natives in `30 ps`.
+2. **Stage 2 replay MD (`50 fs`) never visited real misfolds:** `25 steps * 2 fs = 0.05 ps` moves atoms `< 0.2 A`, so Stage 2 contrasted native crystals only against fresh random coils, never against `2-6 A` near-native compact misfolds.
+3. **High-variance CG force noise on too few force-labeled proteins:** Only `90` of `541` training domains had forces (`410` `upside456` domains were static crystals), with irreducible 3-atom force noise `~10.95 kcal/(mol*A)` (`R^2 ~ 0.21`). Learning basic H-bonds, helices, and core packing from scratch failed on `30 ps` timescales.
+4. **Atomistic covalent springs (`k_bond = 700`) + dense `O(L^2)` neural layers cap timescale:** `dt <= 3 fs` at `7 ms/rep` (`L=155`) yields only `~37 ns/day` on an A100, far too slow for folding equilibria or real ConDiv sampling.
 
-Combine simulation-free multi-scale training with global negative design and experimental free-energy calibration:
+### Verified Engineering Lessons to Keep
 
-1. **Stage 1: Simulation-free pretraining across all $\sigma$ (no MD rollouts, no crops up to 500+ residues).**
-   * **At $\sigma = 0$ (physical limit):** Coarse-grained force matching on all-atom MD forces: mdCATH (5,398 domains at 320-450 K) plus all-atom IDP trajectories (so disordered ensembles and water-protein balance enter from the start).
-   * **At $\sigma > 0$ (annealed funnel scales):** Multi-scale denoising score matching (`[MIT P03]`, `[2026-04-21 §1]`) or Equilibrium Matching (`[2026-08-29 BV1es426oEhK]` §11.2) on bonded perturbations of PDB + AlphaFold + MD structures across 50-500+ residue chains.
-2. **Stage 2: Annealed contrastive negative design (IRED + replay buffer; `[2026-08-29 BV1es426oEhK]` §11.1, §11.4).**
-   * Sample global negatives from unfolded coils via the model's own $\sigma$-annealed sampler (Pillar 3) and maintain a persistent replay buffer of visited misfolds.
-   * Apply contrastive updates (lower native/equilibrium energy, raise non-native compact globule energy) to carve out false minima that score matching and local force matching miss.
-3. **Stage 3: Thermodynamic free-energy calibration at $\sigma = 0$ (DiffTRe / MBAR).**
-   * Calibrate $E_\theta(x, 0)$ via MBAR reweighting on equilibrium ensembles against experimental observables:
-     * **Tsuboyama et al. 2023** unfolding $\Delta G_{\text{fold}}$ (global stability and two-state cooperativity);
-     * **Ferrari et al. 2026** mHDX-MS opening distributions (subglobal and local openings; 13 NMR domains and Peng's 3 proteins kept strictly held out);
-     * **IDR SAXS panel** $R_g$ and sequence variants (`upside3.md` §8.4.4).
-
-### Pillar 3 (Sampling root): $\sigma$-Ladder Hamiltonian Replica Exchange (HREX)
-
-Because $E_{\text{total}}(x, \sigma_k)$ is an explicit scalar Hamiltonian at every smoothing level $\sigma_1 > \sigma_2 > \dots > \sigma_K = 0$, Upside 4 can run **Hamiltonian Replica Exchange across $\sigma$** (instead of relying on temperature scaling alone or biased diffusion heuristics):
-
-* **High-$\sigma$ rungs:** Smooth, coil-like polymer potential with coarse long-range guidance; chains escape compact traps and cross folding barriers quickly.
-* **Bottom rung ($\sigma = 0$):** Exact physical force field $E_{\text{total}}(x, 0)$, sampling the exact Boltzmann distribution $\propto \exp(-E_{\text{total}}(x, 0) / k_B T)$ with exact Metropolis swap acceptance between adjacent rungs.
-* **Key mathematical advantage over score-based diffusion samplers:** Exact detailed balance at $\sigma = 0$ requires only that each rung runs valid Langevin/MCMC on its own scalar $E_{\text{total}}(x, \sigma_k)$ and that adjacent rungs overlap in phase space. Intermediate rungs do **not** need exact Fokker-Planck consistency (the Plainer et al. 2025 failure mode in `diffusion_dynamics.md` §2.4), nor any path importance weights (avoiding E1's weight collapse).
-* **Mandatory geometric constraint (bonded manifold):** Do **not** define $\sigma$ via unconstrained 3D Cartesian Gaussian noise on `N, CA, C`. Broken covalent bonds at high $\sigma$ carry huge spring energy under $\sigma = 0$ and destroy HREX swap acceptance. Instead, keep covalent bond lengths and angles intact at every rung and define smoothing on the bonded polymer manifold:
-  * **Torsional diffusion** on backbone dihedrals $(\phi, \psi) \in \mathbb{T}^{2N}$ (`[2026-04-03 §2]`), paired with softened nonbonded neural interactions as $\sigma$ increases; or
-  * **Co-annealed nonbonded smoothing** that smoothly morphs $E_{\text{EBM},\theta}(x, \sigma)$ to zero (reducing to a bonded self-avoiding chain, Upside's SARW) at $\sigma_{\max}$.
+- **Keep:** Smooth low-order thermodynamic `CondEmbedding` (never `16*pi` Fourier features in `T` or `sigma`; fixed `RNaseHI` T-REMD from `0.024` to `0.422`), exact aqueous Debye-Huckel electrostatics in `PhysicalBaseline` (`I = 150 mM`, `eps_r = 78.3`, `lambda_D = 7.85 A`, `C^2` quintic switch `[32, 40]` A; fixed `ACTR` collapse), PED IDP ensembles in training (`fixed A1-LCD collapse`), `RMSNorm` on frozen Boltz-2 PairFormer `(s, z)` + balanced CFG (`flipped evo dual from -0.06 to +0.015 TM`), and CUDA-Graph `torch.compile(mode="reduce-overhead", dynamic=False)` with `torch._inductor.config.triton.mix_order_reduction = False` + `module load gcc/12.2.0` + `CXX=$(which g++)`.
+- **Reusable cluster assets already built under `/beagle3/trsosnic/yinhan/upside4-md/data/`:**
+  - `train_u456_mdcath100_idp45.pt` (601 domains, 167.4 MB, 1 inode)
+  - `msa_cache.json.gz` (740 targets, median depth 256, 5.4 MB)
+  - `evo_boltz2.pt` (740/740 Boltz-2 PairFormer embeddings `s: Lx384, z: LxLx128`, 3.90 GB)
+  - Read-only CUDA PyTorch venv: `/beagle3/trsosnic/yinhan/boltz_hdx/.venv` (`module load gcc/12.2.0 python/3.11.9`)
 
 ---
 
-## 5. Trade-offs, open questions, and risks
+## 3. Redesigned Upside 4 Architecture
 
-1. **Per-step throughput vs Upside 3.** A 2-3 layer local equivariant/frame EBM on GPU will likely be ~10-30x slower per MD step than Upside 3's C++ spline tables (while still ~100x faster than all-atom explicit-solvent MD and ~1000x faster than Boltz-2 diffusion). This trade-off pays off only if many-body physics + $\sigma$-HREX reduces the number of steps needed to fold large proteins and removes the globule trap.
-2. **Engine stack and dry-MARTINI integration.** Upside 4 needs a GPU-native differentiable backend (PyTorch/Triton/JAX or custom CUDA/LibTorch kernels) coupled to Upside's integrator and explicit dry-MARTINI membrane tables. How to couple dry-MARTINI lipid-protein interactions cleanly at $\sigma = 0$ (and whether lipids stay at $\sigma = 0$ while protein $\sigma$ anneals) needs design before coding.
-3. **Force-matching reference bias.** mdCATH uses CHARMM22*/TIP3P (320-450 K), which is stickier than DES-Amber/TIP4P-D (`upside3.md` §7.4). Stage 1 force matching on mdCATH must be paired with IDP MD in a balanced water model (e.g., DES-Amber/TIP4P-D or a99SB-disp) and Stage 3 experimental calibration so Upside 4 does not inherit CHARMM22* over-compaction.
-4. **Bonded-manifold $\sigma$ parameterization.** Torsional DSM on $(\phi, \psi)$ has a nontrivial Jacobian relative to Cartesian Langevin MD unless forces are applied directly in Cartesian coordinates via chain rule through `dihedral(x)` or internal-coordinate updates. Compare torsional-space vs Cartesian-bonded smoothing analytically before training.
-5. **Exact temperature dependence and heat capacity.** Like Upside 3, a single-temperature $\sigma = 0$ neural energy lacks explicit hydrophobic heat capacity unless temperature $T$ is an explicit physical input trained across multi-temperature MD (mdCATH's 320-450 K range directly provides this signal).
+Unify the user's reference-FF coarse-graining concept ([upside3.md §7.4](file:///Users/yinhan/Documents/upside2-md/upside3.md#L646-L1085)), the remaining structural upgrades in `upside3.md` (`§7.5`, `§8.2-§8.6`), and Upside 4's modern training/sampling stack into one additive Hamiltonian:
+
+$$E_{\text{total}}(x;\,\text{FF},\,\text{pH},\,\text{lig}) = E_{\text{CG}}^{\text{ref}}(x;\,\text{FF},\,\text{pH},\,\text{lig}) + \Delta E_\theta(x)$$
+
+### Pillar 1: Swappable Physical Reference-FF Spline Base $E_{\text{CG}}^{\text{ref}}$ (Zero Trained Parameters)
+
+Every term in $E_{\text{CG}}^{\text{ref}}$ is physically derived from a published reference force field and stored as exact spline tables in `.h5` (strictly separate from the trained correction so $E_{\text{CG}}^{\text{ref}}$ stays auditable against its derivation):
+
+1. **Unified 4-atom `(N, CA, C, O)` backbone ([upside3.md §7.5](file:///Users/yinhan/Documents/upside2-md/upside3.md#L1185-L1254)):**
+   - Integrate carbonyl `O` directly as a dynamic particle (physical `C=O` bond, angles, and planarity springs matching Upside's soft CG stiffness `<= 48 E_up/A^2` so CG timesteps `dt = 0.009-0.015 tu` remain valid).
+   - Eliminates per-step `O` placement/pullback and deletes the hybrid's frozen-O slot hack; amide `H` remains placed unless benchmarked otherwise.
+   - Backbone H-bond geometry, NDRD Ramachandran baseline, and backbone sterics sit in the physical CG base.
+2. **Coarse-grained side-chain pair tables from any published FF ([upside3.md §7.4](file:///Users/yinhan/Documents/upside2-md/upside3.md#L646-L1085)):**
+   - **Shared conformer & bead definition** (extending `py/martini_build_tables.py`'s `_sidechain_conformers` / `_run_sc_task`): one CG bead per rotamer state (placed at each state's heavy-atom centroid, fixed before derivation) carrying a **bounded local frame (`F4b`)**, where angular spline coefficients are strictly bounded in `[-1, 1]` to prevent false steric wells outside sampled poses.
+   - **Two-limit burial mixing (removes water/core double counting):**
+     $$V_{\text{SC}}^{\text{ref}}(x, N_A, N_B) = U_{\text{dry}}(x) + \lambda(N_A, N_B)\big(W_{\text{water}}(x) - U_{\text{dry}}(x) - \Delta B\big)$$
+     - $U_{\text{dry}}$: pair free energy without solvent (integrating each state's internal conformers).
+     - $W_{\text{water}}$: dilute explicit-water pair PMF (no implicit-solvent substitute; `upside3.md §7.4` showed GB reproduces TIP3P overbinding).
+     - $\lambda(N_A, N_B) \in [0, 1]$: physical water-accessible contact fraction tabulated as a spline of the rotamer-prior coverage $N$ (computed before BP so there is no cycle; in membrane hybrids, $N$ counts lipid tails too).
+     - Burial term $B$: water-to-core (cyclohexane) transfer free energy computed from the same reference FF.
+   - **Two initial parent FFs to build and compare:**
+     - **`CG-DM` (dry MARTINI side chains) first:** solvent is already implicit in dry MARTINI's shifted-LJ + reaction-field parameters (`1.2 nm` cutoff), so all `210` type pairs are fast numerical Boltzmann integrals with zero umbrella sampling. Also unifies protein-protein and protein-lipid interactions under one parent in the hybrid.
+     - **`CG-AA` (`DES-Amber / TIP4P-D`, checked against `ff19SB / OPC`):** chosen after 4 literature reviews in `upside3.md §7.4`. Before full production, run the `BU2` pilot check on guanidinium-acetate (`0.37 M^-1`), butylammonium-acetate (`0.31 M^-1`), water-to-cyclohexane analogue transfer (`Radzicka & Wolfenden`), and NMA dimer in CCl4 vs water. Any additional FF (`CHARMM36m`, `a99SB-disp`, etc.) plugs into the exact same builder interface.
+3. **Zero-retraining physical extensions enabled automatically by $E_{\text{CG}}^{\text{ref}}$:**
+   - **pH changes (constant-pH titration):** Build physical CG spline tables for both protonated and deprotonated states (`ASP/ASH`, `GLU/GLH`, `HIS/HID/HIE/HIP`, `LYS/LYN`, `CYS/CYM`) from the same reference FF and add the exact titration chemical potential $\Delta G_{\text{prot}}(\text{pH}) = \pm (\text{pH} - \text{pK}_a^{\text{ref}}) k_B T \ln 10$ to each state's 1-body energy inside Upside's discrete state / BP solver. Because the burial mixing $\lambda(N_A, N_B)$ shifts buried titratable residues smoothly toward $U_{\text{dry}}$, pKa shifts upon burial emerge physically without retraining $\Delta E_\theta$.
+   - **Ligand binding:** Build physical protein-to-ligand spline tables $V_{\text{CG}}^{\text{prot-lig}}$ from any small-molecule FF (`OpenFF`, `GAFF2`, `CGenFF`, or `MARTINI 3`) using the exact same conformer Boltzmann-sum + two-limit burial mixing pipeline as `martini.h5` (untrained, physical), allowing a ligand to transition cleanly from bulk water into a buried pocket without retraining the protein correction layer.
+   - **Dry-MARTINI membrane hybrid sync:** Rebuild `/sc_table` (`martini.h5`) from the exact same shared conformer definition and `F4b` frame, adding azimuthal dependence $\phi$ where the diagnostic shows error.
+
+### Pillar 2: Zero-Initialized Correction Layer $\Delta E_\theta(x)$ (FF Diagnostic + Many-Body Physics)
+
+Every trainable parameter in $\Delta E_\theta(x)$ initializes to **exact zero** and is trained under an **L2 prior toward zero** (and stored separately from $E_{\text{CG}}^{\text{ref}}$ in the `.h5` file):
+
+- **Quantitative FF Alignment Diagnostic:** Training $\Delta E_\theta$ under identical data and L2 regularization on top of `DES-Amber`, `ff19SB/OPC`, `CHARMM36m`, or `CG-DM` turns the learned correction magnitude $\|\Delta E_\theta\|$ (global, per residue pair, per burial bin, and per secondary-structure class) into an objective score of how well each reference FF agrees with experimental folding, HDX, and IDR data. At equal held-out accuracy, the FF requiring the smallest $\|\Delta E_\theta\|$ is the stronger physical prior.
+- **Stage A (Build & Prove First: Pure Spline Correction inside `upside --gpu`):**
+  1. **Linear pair-table correction $\Delta V_{\text{pair}}$** on the exact same grid as $V_{\text{CG}}^{\text{ref}}$ (runtime table = $V_{\text{CG}}^{\text{ref}} + \Delta V_{\text{pair}}$; keeps radial coefficients trainable with angular tables fixed at the CG fit so zero-init gradients are nonzero).
+  2. **Targeted many-body spline upgrades from `upside3.md §8.3.5`:**
+     - **D1:** 2D spline `E(side-chain coverage, H-bond pairing)` replacing backbone desolvation's 1D sigmoid (buried H-bonds stronger than exposed; addresses both large-protein globules and hybrid TM1 opening).
+     - **D2 + D2b:** Density-switched side-chain contacts (pair energy modulated by a spline of both residues' prior coverage $N$, AWSEM / AF2-triangle analogue) + 400 untied burial weights.
+     - **D3 (per-type only):** Per-type alpha/beta H-bond offsets (strictly NO secondary-structure-dependent cooperativity that rewards helical misfolds; `upside3.md §8.6`).
+     - **D4:** Per-type hydrophobic heat-capacity coefficient $\Delta C_p(T)$ for size-dependent $T_m$ and REMD ladders.
+     - Optional follow-ups from `upside3.md §8.5`: glycine neighbor-context map (`architecture.md`), conservative membrane lateral pressure $\int P(z)A(z)\,dz$, and `A+` units (`T_ref_K.dat` + `/input/units`).
+  - **Why Stage A first:** Runs directly inside the validated batched `upside --gpu` C++/CUDA engine at microsecond folding timescales (100-1000x faster in biological time than PyTorch MD), and every error is interpretable directly from the spline tables.
+- **Stage B (Optional: Lightweight `O(L*k)` Equivariant Neural Many-Body Residual $\Delta E_{\text{NN},\theta}(x, T)$):**
+  - Only pursue if Stage A's fixed spline forms leave measurable many-body residuals on held-out HDX, large-protein de novo folding, or IDRs.
+  - Architecture constraints learned from v1-v3:
+    - Strictly **`O(L * k)` k-NN neighbor graph** (`k <= 24`, `r_cut = 12 A`, NO dense `O(L^2)` triangle updates).
+    - Smooth low-order thermodynamic `CondEmbedding` in `T` (NO `16*pi` Fourier features).
+    - Zero-initialized output projection + L2 prior toward zero, leaving $E_{\text{CG}}^{\text{ref}}$ untouched so pH titration, ligands, and membranes keep working with zero retraining.
+    - Never use mismatched torsional DSM alongside Cartesian energies.
+
+### Pillar 3: Training Objectives & Sampling (Fixing ConDiv and Upside 4 v1-v3)
+
+Train one unified physical Hamiltonian $E_{\text{total}}(x, T)$ with **no $\sigma$-cliff**:
+
+1. **Compact-misfold negative design (`L4`, [upside3.md §8.3.5](file:///Users/yinhan/Documents/upside2-md/upside3.md#L1747-L1777)):**
+   - Maintain a persistent replay buffer of **real coil-collapsed globules** (`T = 0.80`, thousands of `tu` on `upside --gpu`, NEVER 50 fs) alongside native-started replicas so compact non-native traps are explicitly pushed above the native basin.
+2. **Large-protein coverage (`L5`) + Class balance (`N2`):**
+   - Include `151-500`-residue proteins via 100-residue frozen-context crops (`/input/fix_rigid/atom_indices`, `upside3.md §8.3.5 L5`).
+   - Inverse-class-frequency weighting (`N2`, `§8.6`) to eliminate the 4:1 sheet-poor bias that gave `ff3.0` a helix lean on small beta proteins (protein G/L, NuG2, WW domain, gpW).
+3. **Experimental thermodynamic targets via MBAR / DiffTRe reweighting (in user priority order from `§1.2`: HDX -> Large Proteins -> IDRs):**
+   - **H5 (HDX, [§8.2](file:///Users/yinhan/Documents/upside2-md/upside3.md#L1361-L1486)):** Fit Ferrari et al. 2026 mHDX-MS opening distributions (5,778 domains, holding out Peng's 3 proteins and Ferrari's 13 HDX-NMR domains by family), using a **frozen** "open" estimator definition (`ff2.1` burial weights) and a fixed temperature mapping (`§6.3`) so training cannot cheat by redefining "open" or rescaling `T`.
+   - **N3 (Global stability, [§8.6](file:///Users/yinhan/Documents/upside2-md/upside3.md#L2178-L2192)):** Fit Tsuboyama et al. 2023 unfolding $\Delta G_{\text{fold}}$ (~480 natural/designed domains + mutants) via $\partial \Delta G / \partial \theta = \langle \partial E / \partial \theta \rangle_{\text{native}} - \langle \partial E / \partial \theta \rangle_{\text{non-native}}$, providing a real experimental zero and physical mutant signal for side-chain corrections.
+   - **I1 (IDRs, [§8.4](file:///Users/yinhan/Documents/upside2-md/upside3.md#L2070-L2091)):** Fit SAXS $R_g$ via $\partial \langle R_g \rangle / \partial \theta = -(\langle R_g \partial V / \partial \theta \rangle - \langle R_g \rangle \langle \partial V / \partial \theta \rangle) / T$ on diverse IDPs (including charge-patterning pairs), strictly holding out the 14-sequence `B0` panel (`ACTR`, `A1-LCD`, `p27 Cv14/Cv78`, etc.).
+   - **Accumulation rule (`§2.2`):** Introduce one change at a time against the previous accepted control (never fit everything simultaneously in one opaque run); judge every change on held-out native panels as well as its own target.
+4. **Enhanced sampling (no mismatched $\sigma$-cliff):**
+   - Production sampling uses batched **`T-REMD` on `upside --gpu`** and, where needed for barrier crossing, **direct physical Hamiltonian tempering** $E_{\text{CG}}^{\text{ref}} + (1 - \lambda)\Delta E_\theta$ (or solute/nonbonded scaling) which is smooth in $\lambda$ by construction.
+   - Optional evolutionary acceleration stays strictly outside the sequence-only core: either a zero-bias `4*lambda*(1-lambda)` Boltz-2 PairFormer search bridge on intermediate rungs (already unit-verified unbiased at $\lambda=0$ in `upside4/tests/test_integrator.py`) or multi-basin seeding from 10-20 diverse Boltz-2 draws.
 
 ---
 
-## 6. Minimal proof-of-concept gate (before any full rewrite)
+## 4. Ordered Execution Plan & Pass/Fail Gates for the Next Agent
 
-Do not rewrite the C++ engine before passing a small, cheap PyTorch prototype test on the exact systems where Upside 3 currently struggles:
+Execute milestones strictly in order. Do NOT skip a verification gate to start training.
 
-* **Test panel (6 systems):**
-  * Large-protein search test: **RNase HI (2RN2, 155 res)** (unresolved in `upside3.md` §8.3.5 L2).
-  * HDX / folding balance: **EHEE_rd2_0005**, **HEEH_rd4_0097**, **Ub psWT** (held out from training).
-  * IDR collapse test: **ACTR** and **A1-LCD WT-NLS** (`upside3.md` §8.4.4).
-* **Prototype scope:**
-  * Minimal 3-atom `(N, CA, C)` frame-based EBM (~200k-500k parameters, 2-3 message-passing layers, 12 A cutoff) + fixed covalent backbone springs and sterics.
-  * Trained with Stage 1 only (force matching on ~500 mdCATH domains + bonded-manifold DSM/EqM), plus a small Stage 2 replay-buffer pass if globules appear.
-* **Three pass/fail checks:**
-  1. **Speed:** Measured ms/step and ns-equivalent throughput on 1 A100 against `upside --gpu` (confirming batched REMD is practical).
-  2. **Barrier crossing:** Does $\sigma$-HREX fold or visit the native basin of RNase HI from coil (or dramatically outperform $T$-REMD at equal wall time) with healthy swap acceptance across $\sigma$?
-  3. **Many-body balance:** Does the prototype reduce ACTR's globule collapse while keeping EHEE, HEEH, and Ub psWT folded at native $Q$ and sampling HEEH's unfolded state?
+- **M0: Audit & Freeze Baselines (Local / Read-Only):**
+  1. Confirm `upside3_gpu` (`/beagle3/trsosnic/yinhan/upside3_gpu`) and `ff3.0` (`parameters/ff_3.0`) reference baselines (`panel44`: `TM = 0.704`, `RMSD = 1.89 A`; `mdCATH89`: `TM = 0.760`, `RMSD = 2.71 A`; Peng 16 native/de novo; 3 HDX proteins; 14-sequence `B0` IDR panel; `glpG` hybrid).
+  2. Do not modify `ff3.0` or active `hdx-hi` / `hdx-urea` cluster trees.
+- **M1: Unified Reference-FF Spline Builder (`CG-DM` first, then `DES-Amber` / `ff19SB` pilot):**
+  1. Build a single clean Python module (reusing `py/martini_build_tables.py`'s conformer code) that defines states, centroid beads, and `F4b` frames once for both `sidechain.h5` and hybrid `martini.h5`.
+  2. Implement `CG-DM` (all 210 type pairs via numerical Boltzmann integration over dry MARTINI shifted-LJ + reaction-field) and run the `BU2` exposed checks (`guanidinium-acetate`, `butylammonium-acetate`) and `BU3` shape diagnostic (`F0` vs `F4b`).
+  3. Implement the `DES-Amber / TIP4P-D` (and `ff19SB / OPC` comparison) pilot (`BU2` exposed + buried checks, two-limit burial mixing $U_{\text{dry}}$ / $W_{\text{water}}$ / $\lambda(N_A, N_B)$ / transfer burial $B$).
+  4. **Gate M1:** Exact spline equivalence to analytic/PMF values; `F4b` bounded angular tables show zero false steric wells on held-out poses (`f4_diag.py` style check); `node_fd.py` `< 1e-8` on all new C++/CUDA frame & spline nodes; `regress.py compare` bitwise clean on legacy paths.
+- **M2: Zero-Correction Evaluation (`BU5`) & FF Comparison:**
+  1. Evaluate `CG-DM` and `CG-AA` (`DES-Amber`, `ff19SB/OPC`) at **zero correction** ($\Delta E_\theta = 0$) on `panel44` and `mdCATH89` (`KE/1.5kT`, `CNmax`, `TM`, `RMSD`).
+  2. Verify the integrated carbonyl `O` check (`upside3.md §7.5`: bonded springs through `node_fd.py`, exact match when `O` sits at placed position, healthy dynamics at `dt = 0.009-0.015 tu`).
+- **M3: Zero-Init Spline Correction Layer (Stage A: $\Delta V_{\text{pair}}$ + `D1-D4`) + `L4` Misfold Replay:**
+  1. Implement separate storage of $V_{\text{CG}}^{\text{ref}}$ and $\Delta V_{\text{pair}}$ in `.h5` (summed linearly at load), L2 prior toward zero, and `D1` (2D burial-pairing) / `D2` (density-switched contacts) / `D2b` / `D4` with exact parameter derivatives (`node_fd.py` bad = 0).
+  2. Train $\Delta E_\theta$ on `upside --gpu` with `L4` coil-collapsed misfold replay + `N2` class balancing (respecting `§7.3`'s control gate).
+  3. Compare learned $\|\Delta E_\theta\|$ across reference FFs (`CG-DM` vs `DES-Amber` vs `ff19SB/OPC`) and verify `panel44` `TM >= 0.704` and `mdCATH89` `TM >= 0.760` (strictly matching or beating `ff3.0` on held-out native stability, plus improved beta-protein balance on Peng).
+- **M4: Experimental Thermodynamic Targets (`H5`, `N3`, `I1`) & pH / Ligand Validation:**
+  1. Add `H5` (mHDX-MS), `N3` (Tsuboyama $\Delta G_{\text{fold}}$), and `I1` (IDR SAXS $R_g$) one at a time via MBAR/DiffTRe reweighting, checking `panel44`/`mdCATH89` after each step (`§2.2` acceptance rule).
+  2. Validate **zero-retraining physical extensions**:
+     - **pH shift test:** protonated vs deprotonated tables on pH-sensitive peptides / buried-charge benchmarks (e.g., staphylococcal nuclease internal ionizable mutants, His pKa shifts).
+     - **Ligand binding test:** coarse-grained `OpenFF`/`GAFF2` small-molecule spline tables on a held-out protein-ligand complex (native pose stability + binding-pocket vs bulk solvation).
+- **M5: Stage B Decision (Optional `O(L*k)` Neural Residual):**
+  - Only if M4 still leaves significant many-body error on held-out HDX, RNase HI de novo folding, or IDR variants, prototype a compact zero-init `O(L*k)` k-NN equivariant residual on top of M4's physical base and require it to strictly beat M4 on held-out metrics at practical GPU speed.
 
 ---
 
-## 7. References
+## 5. Key File Map for Cold Start
 
-* **Internal records:**
-  * `upside3.md` (§7.4 bottom-up side chains, §7.5 carbonyl O, §8.2 HDX, §8.3 large proteins & L2 RNase HI, §8.4 IDRs & B0 ACTR)
-  * `diffusion_dynamics.md` (Phases 1-3: Boltz-2 HDX, E1 Feynman-Kac collapse, T1-T2d renoise-denoise bias, BioEmu2 side test)
-  * `architecture.md` (glycine neighbor-context limitation)
-  * `~/Documents/mdfiles/cs/Diffusion_EnergyModels.md` (MIT 6.S184, Yilun Du, 加一分g先生)
-* **Primary papers:**
-  * Hinton 2002 (Contrastive Divergence); Vincent 2011 (Denoising Score Matching)
-  * Du & Mordatch, NeurIPS 2019, arXiv:1903.08689 (Implicit Generation and Modeling with EBMs; replay buffer)
-  * Arts et al., JCTC 2023, arXiv:2302.00600 (Two for One: score-based CG force fields)
-  * Du, Mao, Tenenbaum, ICML 2024, arXiv:2406.11179 (IRED: annealed sequence of energies, DSM + contrastive loss)
-  * Plainer et al., 2025, arXiv:2506.17139 (Consistent Sampling and Simulation; Fokker-Planck consistency)
-  * Wang & Du, 2025, arXiv:2510.02300 (Equilibrium Matching: time-free implicit/explicit EBM)
-  * Oarga & Du, NeurIPS 2025, arXiv:2510.20607 (Compositional Energy Minimization)
-  * Zhang et al., ICLR 2026, arXiv:2505.23614 (Inference-time DFS/BFS search in diffusion)
-  * Thaler & Zavadlav, Nat Commun 2021 (DiffTRe); Tsuboyama et al., Nature 2023; Ferrari et al., Nature 2026 (mHDX-MS)
+- This spec: `/Users/yinhan/Documents/upside4-md/upside4.md` (mirrored at `/Users/yinhan/Documents/upside2-md/upside4.md`)
+- Prior detailed engineering analyses & literature reviews: `/Users/yinhan/Documents/upside2-md/upside3.md` (`§7.4`, `§7.5`, `§8.2-§8.6`, `§10`)
+- HDF5 / force-field schema reference: `/Users/yinhan/Documents/upside2-md/up.md`
+- Hybrid conformer & spline-table builder to generalize: `/Users/yinhan/Documents/upside2-md/py/martini_build_tables.py`
+- Upside 4 prototype codebase & v1-v3 logs/results: `/Users/yinhan/Documents/upside4-md/upside4/` and `/Users/yinhan/Documents/upside4-md/runs/{u4_556_af23_evo,u4_v2_601_fixed,u4_v3_601}/`
+- Active cluster job ledger (single source of truth): `/Users/yinhan/Documents/upside2-md/remote_jobs.md`
