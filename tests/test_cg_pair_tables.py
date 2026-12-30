@@ -1,0 +1,321 @@
+#!/usr/bin/env python
+"""The invariants of a built CG-DM pair table, as the engine will read it.
+
+    source .venv/bin/activate && python -m pytest tests/test_cg_pair_tables.py
+
+`test_cg_pair_dm.py` checks the derivation the tables are fitted to. These check the tables themselves:
+that the stored coefficients mean in E_up what the fit meant in kT, that an azimuth cannot make a force
+diverge where it is undefined, that a pair of identical beads carries one energy rather than two, and that
+the fit cannot send a radial table to infinity along a direction the energy does not see. Each is a defect
+the first build shipped, measured in `upside4/findings.md` 4.16.
+"""
+
+import sys
+from pathlib import Path
+
+import h5py
+import numpy as np
+import pytest
+import torch
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "py"))
+
+import cg_pair_dm as cg  # noqa: E402
+from cg_pair_build import fitted_coefficients, short_radial, stored_coefficients  # noqa: E402
+from cg_pair_forms import (  # noqa: E402
+    ANGULAR_TABLES,
+    AZIMUTH_COEFFICIENTS,
+    COSINE_COEFFICIENTS,
+    _initial_parameters,
+    angular_design,
+    cardinal_cubic_basis,
+    fit_form,
+    form_energy,
+    free_parameter_count,
+    mean_square_error_kt,
+    pose_features,
+    radial_coefficient_slices,
+    stored_coefficient_count,
+    stored_table_energy,
+)
+from sidechain_cg import ANGSTROM_TO_NM  # noqa: E402
+
+SEED = 20261230
+FORMS = ("F0b", "F4b")
+
+
+def synthetic_table(form, radial, rng):
+    """A coefficient vector of the shape the h5 holds, angular tables inside [-1, 1] as the bound keeps
+    them and radial tables at the scale a real one reaches."""
+    stored = np.zeros(stored_coefficient_count(form, radial))
+    angular = rng.uniform(-1.0, 1.0, len(stored))
+    radial_at = radial_coefficient_slices(form, radial)
+    stored[:] = angular
+    for part in radial_at:
+        stored[part] = rng.uniform(-40.0, 40.0, part.stop - part.start)
+    return stored
+
+
+def pole_coordinates(polar_a, azimuth, count=1, distance_ang=3.5):
+    """The six pose coordinates built straight from Cartesian geometry, so a test can sit a pose exactly on
+    bead a's pole and turn the azimuth there."""
+    polar_a = np.broadcast_to(np.asarray(polar_a, dtype=float), (count,))
+    azimuth = np.broadcast_to(np.asarray(azimuth, dtype=float), (count,))
+    direction_a = np.array([0.0, 0.0, 1.0])
+    normal_a = np.array([1.0, 0.0, 0.0])
+    sine = np.sqrt(np.clip(1.0 - polar_a ** 2, 0.0, None))
+    line = np.stack([sine * np.cos(azimuth), sine * np.sin(azimuth), polar_a], 1)
+    direction_b = np.broadcast_to(np.array([0.0, 1.0, 0.0]), (count, 3))
+    normal_b = np.broadcast_to(np.array([0.0, 0.0, 1.0]), (count, 3))
+    return {
+        "distance_nm": np.full(count, distance_ang * ANGSTROM_TO_NM),
+        "cos_polar_a": line @ direction_a,
+        "cos_polar_b": -(line * direction_b).sum(1),
+        "cos_twist": direction_b @ direction_a,
+        "azimuth_a": cg._azimuth(line, direction_a[None, :], normal_a[None, :]),
+        "azimuth_b": cg._azimuth(-line, direction_b, normal_b),
+    }
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_stored_coefficients_convert_only_the_radial_tables(form):
+    """The h5 read directly, with no scaling of the angular tables, must give the fitted energy in E_up.
+
+    A conversion applied to the whole vector passes a round trip that divides the whole vector back, which
+    is how the first build's gate missed it, and still gives the engine `lambda V_iso + lambda^3 V_prd A1 A2`
+    on F0b and `lambda^6` on F4b's products.
+    """
+    rng = np.random.default_rng(SEED)
+    radial = short_radial()
+    in_kt = synthetic_table(form, radial, rng)
+    eup_per_kt = 0.942
+    stored = stored_coefficients(form, in_kt, radial, eup_per_kt)
+    coordinates = pole_coordinates(rng.uniform(-0.9, 0.9, 64), rng.uniform(-np.pi, np.pi, 64), count=64)
+
+    energy_kt = stored_table_energy(form, in_kt, radial, coordinates)
+    energy_eup = stored_table_energy(form, stored, radial, coordinates)
+    assert np.abs(energy_eup - eup_per_kt * energy_kt).max() < 1e-9 * max(1.0, np.abs(energy_kt).max())
+
+    angular_slots = np.ones(len(stored), dtype=bool)
+    for part in radial_coefficient_slices(form, radial):
+        angular_slots[part] = False
+    assert np.array_equal(stored[angular_slots], in_kt[angular_slots])
+    assert np.abs(stored[~angular_slots] - eup_per_kt * in_kt[~angular_slots]).max() < 1e-12
+
+
+def test_the_azimuth_factor_is_constant_at_the_poles_and_damped_as_sin_squared():
+    """The azimuth factor is `cos^2(theta) P_bar + sin^2(theta) P(phi)`, so at `cos_polar = +-1` it is the
+    constant `P_bar` and its variation elsewhere is exactly `sin^2(theta)` of the table's own range. That
+    factor is what makes the Cartesian force finite: the azimuth's gradient grows as `1/sin(theta)` and the
+    damping falls as `sin^2(theta)`, leaving `O(sin(theta))`.
+    """
+    rng = np.random.default_rng(SEED)
+    coefficients = torch.tensor(rng.uniform(-1.0, 1.0, AZIMUTH_COEFFICIENTS))
+    azimuth = np.linspace(-np.pi, np.pi, 721)[:-1]
+    undamped = ANGULAR_TABLES["azimuth_a"][0].design(azimuth) @ coefficients
+    full_range = float(undamped.max() - undamped.min())
+    assert full_range > 0.1
+
+    for polar in (1.0, -1.0):
+        factor = angular_design("azimuth_a", {"azimuth_a": azimuth,
+                                              "cos_polar_a": np.full(len(azimuth), polar)}) @ coefficients
+        assert float(factor.max() - factor.min()) < 1e-12, polar
+
+    slope = []
+    for polar in (0.9, 0.99, 0.999, 0.9999):
+        factor = angular_design("azimuth_a", {"azimuth_a": azimuth,
+                                              "cos_polar_a": np.full(len(azimuth), polar)}) @ coefficients
+        spread = float(factor.max() - factor.min())
+        assert abs(spread - (1.0 - polar ** 2) * full_range) < 1e-9 * full_range, polar
+        arc = 3.5 * np.sqrt(1.0 - polar ** 2)                      # the lever the azimuth turns on
+        slope.append(float(np.abs(np.diff(factor)).max()) / (arc * (azimuth[1] - azimuth[0])))
+    assert slope == sorted(slope, reverse=True), slope             # the force falls toward the pole
+
+
+def test_f4b_contains_f0b_including_at_the_poles():
+    """F4b adds a twist and two azimuths to F0b, so every F0b table has to be an F4b table: set the added
+    factors to one and the energies must agree everywhere, the poles included.
+
+    Damping the whole azimuth factor by `sin^2(theta)` broke exactly this. It sent all eight products to
+    zero at `cos_polar = +-1`, leaving `V_iso(r)` to carry a tip-facing and a backbone-facing approach
+    alike, and cost every one of the 31 state pairs built both ways (`upside4/findings.md` 4.17).
+    """
+    rng = np.random.default_rng(SEED)
+    radial = short_radial()
+    count = radial.coefficient_count
+    flat = synthetic_table("F0b", radial, rng)
+
+    wide = np.zeros(stored_coefficient_count("F4b", radial))
+    wide[:count] = flat[:count]                                        # V_iso
+    wide[count: 2 * count] = flat[count: 2 * count]                    # the first product's V_prd
+    at = 2 * count
+    wide[at: at + 2 * COSINE_COEFFICIENTS] = flat[2 * count:]          # A1 and A2
+    at += 2 * COSINE_COEFFICIENTS
+    wide[at: at + COSINE_COEFFICIENTS] = 1.0                           # twist
+    at += COSINE_COEFFICIENTS
+    wide[at: at + 2 * AZIMUTH_COEFFICIENTS] = 1.0                      # both azimuths
+    assert at + 2 * AZIMUTH_COEFFICIENTS == count + (count + 2 * COSINE_COEFFICIENTS
+                                                    + COSINE_COEFFICIENTS + 2 * AZIMUTH_COEFFICIENTS)
+
+    coordinates = pole_coordinates(rng.uniform(-1.0, 1.0, 400), rng.uniform(-np.pi, np.pi, 400), count=400)
+    coordinates["distance_nm"] = rng.uniform(1.0, 7.0, 400) * ANGSTROM_TO_NM
+    narrow = stored_table_energy("F0b", flat, radial, coordinates)
+    broad = stored_table_energy("F4b", wide, radial, coordinates)
+    assert np.abs(broad - narrow).max() < 1e-9 * max(1.0, np.abs(narrow).max())
+
+    for pole in (1.0, -1.0):
+        at_pole = pole_coordinates(pole, np.linspace(-np.pi, np.pi, 37), count=37)
+        assert np.abs(stored_table_energy("F4b", wide, radial, at_pole)
+                      - stored_table_energy("F0b", flat, radial, at_pole)).max() < 1e-9
+    opposite = [float(stored_table_energy("F4b", wide, radial,
+                                          pole_coordinates(pole, 0.0, count=1))[0]) for pole in (1.0, -1.0)]
+    assert abs(opposite[0] - opposite[1]) > 1e-3, opposite             # the two poles are not one state
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_homotypic_tables_are_exchange_symmetric(form):
+    """Two identical beads carry no labels, so `E(i,j)` must equal `E(j,i)`. `check_compatible` in
+    `src/interaction_graph.h` reads a homotypic pair's one table as both orders and refuses a set whose two
+    angular blocks differ, and the first build left 53 of 60 F0b and all 24 F4b homotypic tables differing.
+    """
+    rng = np.random.default_rng(SEED)
+    radial = short_radial()
+    coordinates = pole_coordinates(rng.uniform(-0.95, 0.95, 256), rng.uniform(-np.pi, np.pi, 256),
+                                   count=256)
+    params = fit_form(form, pose_features(coordinates, radial),
+                      torch.tensor(rng.normal(size=256)), torch.zeros(256), torch.arange(256), radial,
+                      np.random.default_rng(SEED), mean_square_error_kt, max_iter=2,
+                      exchange_symmetric=True)
+    for product in params[1:]:
+        assert product[2] is product[1]
+        if form == "F4b":
+            assert product[5] is product[4]
+
+    stored = fitted_coefficients(form, params, radial)
+    width = COSINE_COEFFICIENTS
+    for part in radial_coefficient_slices(form, radial)[1:]:
+        polar_a = stored[part.stop: part.stop + width]
+        polar_b = stored[part.stop + width: part.stop + 2 * width]
+        assert np.abs(polar_a - polar_b).max() < 1e-12
+
+    swapped = dict(coordinates)
+    swapped["cos_polar_a"], swapped["cos_polar_b"] = coordinates["cos_polar_b"], coordinates["cos_polar_a"]
+    swapped["azimuth_a"], swapped["azimuth_b"] = coordinates["azimuth_b"], coordinates["azimuth_a"]
+    direct = stored_table_energy(form, stored, radial, coordinates)
+    exchanged = stored_table_energy(form, stored, radial, swapped)
+    assert np.abs(direct - exchanged).max() < 1e-9 * max(1.0, np.abs(direct).max())
+    assert free_parameter_count(form, radial, True) < free_parameter_count(form, radial, False)
+
+
+def test_the_gauge_removes_the_flat_direction_that_let_a_radial_table_diverge():
+    """`V_iso + V_prd A1 A2` is exactly degenerate when the angular factor is constant: adding `t A1 A2` to
+    the isotropic table and subtracting `t` from the product's leaves every energy alone, for any `t`. The
+    first build walked that direction to `V_iso = +248,601 E_up` against `V_ang = -144,581` on ASN4-HIS3,
+    which float32 cannot hold as a difference.
+
+    Fitting each product against its own angular mean removes the direction at its root: a constant factor
+    makes the product term identically zero, so its radial table has no gradient to grow along, rather than
+    an unbounded one that cancels. The check is on the mechanism, because the walk itself takes a real
+    contact-sampled fit of several hundred iterations to reproduce; the magnitudes the rebuild reaches are
+    in `upside4/findings.md` 4.16.
+    """
+    rng = np.random.default_rng(SEED)
+    radial = short_radial()
+    count = 256
+    coordinates = pole_coordinates(rng.uniform(-0.95, 0.95, count), rng.uniform(-np.pi, np.pi, count),
+                                   count=count)
+    coordinates["distance_nm"] = rng.uniform(1.0, 7.0, count) * ANGSTROM_TO_NM
+    features = pose_features(coordinates, radial)
+    index = torch.arange(count)
+
+    params = _initial_parameters("F0b", radial, np.random.default_rng(SEED))
+    for product in params[1:]:
+        for table in product[1:]:
+            with torch.no_grad():
+                table.fill_(np.arctanh(0.99))
+    product_radial = params[1][0]
+    energy = form_energy("F0b", params, features, index)
+    energy.sum().backward()
+    assert float(product_radial.grad.abs().max()) < 1e-12, float(product_radial.grad.abs().max())
+
+    with torch.no_grad():
+        moved = form_energy("F0b", [[params[0][0]], [product_radial * 1.0e5] + params[1][1:]],
+                            features, index)
+    assert float((moved - energy.detach()).abs().max()) < 1e-9
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_stored_vector_gives_back_exactly_the_fitted_energy(form):
+    """The gauge lives in the fit's parameterisation and the engine reads the plain form, so the offset has
+    to be folded into the isotropic table. This is the equality that makes the gate a check on the file.
+    """
+    rng = np.random.default_rng(SEED)
+    radial = short_radial()
+    count = 512
+    coordinates = pole_coordinates(rng.uniform(-0.98, 0.98, count), rng.uniform(-np.pi, np.pi, count),
+                                   count=count)
+    coordinates["distance_nm"] = rng.uniform(1.0, 7.0, count) * ANGSTROM_TO_NM
+    params = _initial_parameters(form, radial, np.random.default_rng(SEED))
+    with torch.no_grad():
+        fitted = form_energy(form, params, pose_features(coordinates, radial),
+                             torch.arange(count)).numpy()
+    engine = stored_table_energy(form, fitted_coefficients(form, params, radial), radial, coordinates)
+    assert np.abs(engine - fitted).max() < 1e-9 * max(1.0, np.abs(fitted).max())
+
+
+def test_every_correction_has_the_shape_of_its_table(tmp_path):
+    """`dE_theta` is added to the reference table coefficient by coefficient, so a correction of a different
+    width is not a correction of anything. The long table's radial span is 17.5 A against the short one's
+    7 A, which is 84 coefficients against 54, and the first writer sized every correction from the short
+    radial table. The check runs through `merge_tables` as well, since that is what builds the shipped file.
+    """
+    from cg_pair_build import LONG_FORM, long_radial, merge_tables, write_tables
+
+    radial, long_table = short_radial(), long_radial()
+    residues = ["ARG", "SER"]
+    states = {"ARG": [{"state": 0}, {"state": 1}], "SER": [{"state": 0}]}
+    merged = {name: {"cg_bead_nm": np.zeros(3)} for name in residues}
+    rng = np.random.default_rng(SEED)
+    shards = []
+    for index, form in enumerate(FORMS):
+        pairs = [("ARG", "SER")] if form == "F0b" else [("ARG", "ARG"), ("SER", "SER")]
+        long_tables = {pair: synthetic_table(LONG_FORM, long_table, rng) for pair in pairs}
+        short_tables = {}
+        for a, b in pairs:
+            for state_a in states[a]:
+                for state_b in states[b]:
+                    if a == b and state_b["state"] < state_a["state"]:
+                        continue
+                    short_tables[(a, state_a["state"], b, state_b["state"])] = synthetic_table(
+                        form, radial, rng)
+        shard = tmp_path / ("shard_%d.h5" % index)
+        write_tables(shard, long_tables, short_tables, {pair: form for pair in pairs}, residues, states,
+                     merged)
+        shards.append(shard)
+
+    merged_path = tmp_path / "merged.h5"
+    merge_tables(shards, merged_path)
+    for path in shards + [merged_path]:
+        with h5py.File(path) as f:
+            groups = ["long"] + ["short/%s" % name for name in f["short"]]
+            for group in groups:
+                assert f["%s/table" % group].shape == f["%s/correction" % group].shape, (path.name, group)
+                assert not f["%s/correction" % group][:].any()
+    with h5py.File(merged_path) as f:
+        assert f["long/table"].shape[1] == stored_coefficient_count(LONG_FORM, long_radial())
+
+
+def test_the_azimuth_gauge_mean_is_exact_at_every_polar_angle():
+    """`product_mean` multiplies one mean per table, which is only a gauge if each factor's mean is the same
+    whatever the other coordinates do. The damped azimuth factor averages to the table's own mean at every
+    polar angle, so the product factorises exactly."""
+    rng = np.random.default_rng(SEED)
+    coefficients = torch.tensor(rng.uniform(-1.0, 1.0, AZIMUTH_COEFFICIENTS))
+    table = ANGULAR_TABLES["azimuth_a"][0]
+    azimuth = np.linspace(-np.pi, np.pi, 2001)[:-1]
+    for polar in (-1.0, -0.5, 0.0, 0.37, 1.0):
+        design = angular_design("azimuth_a", {"azimuth_a": azimuth,
+                                              "cos_polar_a": np.full(len(azimuth), polar)})
+        mean = float((design @ coefficients).mean())
+        assert abs(mean - float(table.mean_weight @ coefficients)) < 1e-6, polar

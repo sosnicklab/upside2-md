@@ -569,7 +569,7 @@ native by the rule's letter, every Upside 3 arm below released ff2.1. Notes kept
   12 h wall, broadwl. Design, readout (TM4 135-151 DSSP alpha over the release's last quarter, unwound below 0.645;
   Fisher and Mann-Whitney, ff21 against g30 and ff21 against ff30) and scripts in
   `checks/tm4_glytest_20261216/` (`README.md`, `build_ff.py`, `submit.sh`, `read_release.py`, `submitted.log`), fixed
-  before any result. Closed 19:31 12-17 by the user with 31 of 48 complete (ff21 s1-16, g30 s1-9, s11-16; the rest cancelled); the paper drops the TM4 claim. Interim read of the 31 in `interim_20261217/` there; the partial dirs stay.
+  before any result. Closed 19:31 12-17 by the user with 31 of 48 complete (ff21 s1-16, g30 s1-9, s11-16; the rest cancelled); the paper drops the TM4 result claim and keeps its untrained-Ramachandran-potential motivation (12-28). Interim read of the 31 in `interim_20261217/` there; the partial dirs stay.
 - **Retired, deleted 11-30** (user: "we know that ff3.3 did not work, so we can free some space from its files. Also we
   can completely remove old ff3.0/ff3.1 training", then ff3.2 too): pre30 to pre33 and the pre3x retrains (`ff3x_u3`,
   `ff3x_u3r`, `ff3x_u3p`; findings 1.47-1.49, 1.53); what is kept is under "Finished runs" and "Disk". `ff3x_u3c`'s gate
@@ -587,7 +587,7 @@ native by the rule's letter, every Upside 3 arm below released ff2.1. Notes kept
 (kept 11-30). Peng 32 of 32 scored against Upside 2 (`peng/score/compare_u3_u2.txt`): native +0.012 [-0.001, +0.028],
 de novo -0.030 [-0.049, -0.014] p 0.0042 (lower in 14 of 16); seed replicates (`peng_seeds/score/seed_spread.py`): top7
 -0.087 +- 0.031, beyond its seed spread, alpha3d -0.086 +- 0.064, within it. glpG hybrid TM4 DSSP alpha at T 0.70:
-ff2.1 0.44, 0.26, 0.14, 0.05 over blocks 1-4 (lost, ff2.1's own); pre30 0.85, 0.82, 0.85 (held); the merged pre31 0.42;
+ff2.1 0.44, 0.26, 0.14, 0.05 over blocks 1-4 (lost, ff2.1's untrained backbone Ramachandran potential); pre30 0.85, 0.82, 0.85 (held); the merged pre31 0.42;
 the fixed-target pre31 0.74 in one block. Lesson: running the `remd` stage (`python3 run.py`) without `REMD/block_count`
 starts over as block 1 and copies the seed over every replica file; raising `n_blocks` after block 1 started does not
 queue block 2 (submit it with `--dependency=afterok` and `run.py`'s own sbatch line).

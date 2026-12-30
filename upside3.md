@@ -271,7 +271,8 @@ A training change is a new energy form, a parameter set released from freezing, 
 * Peng, native starts: the paired TM-score difference against the released-ff2.1 arms has an interval that includes
   zero. Measured 10-27: +0.012 [-0.001, +0.028].
 * Peng, de novo: the difference lies within the spread of the seed replicates (running), or is diagnosed.
-* glpG: KE/1.5kT, C-N bonds and TM helicity as Upside 2's, except TM4, whose loss is ff2.1's own (findings 3.15).
+* glpG: KE/1.5kT, C-N bonds and TM helicity as Upside 2's, except TM4, whose loss the paper attributes to ff2.1's
+  untrained backbone Ramachandran potential and its loop-only glycine alpha_L bias (findings 3.15; 12-28).
 
 **What runs in parallel.**
 * S2 needs no decision but the units option.
@@ -369,7 +370,9 @@ Results so far (findings 3.14 "The core against Upside 2", 3.15; 10-27):
 * **Open:** on BBA's random start `backbone_pairs` differs by 6.3 E_up and `rotamer` by 4.0, not diagnosed.
 * **glpG.** It matches Upside 2 except TM4, which ff2.1 loses on Upside 3 already in preparation stage 7.0 (DSSP alpha
   0.44 at T 0.70 against 0.93-0.96).
-  * pre30 holds TM4 on Upside 3 (0.88 at the end of stage 7.0), so the loss is ff2.1's own.
+  * pre30 holds TM4 on Upside 3 (0.88 at the end of stage 7.0). The paper attributes ff2.1's loss to its untrained
+    backbone Ramachandran potential, whose loop-only glycine statistics give an alpha_L bias applied to helical
+    glycines (findings 3.15; 12-28).
   * pre31 holds it less well: 0.74 at T 0.70 in its one REMD block, falling within it (pre30 0.85 over
     three blocks; findings 3.15).
   * Which force field the hybrid's HDX uses is the user's call.

@@ -12,8 +12,6 @@ local CPU count.
 import argparse
 import math
 import os
-import importlib.util
-import itertools
 import multiprocessing as mp
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Set, Tuple
@@ -28,11 +26,17 @@ from martini_itp_reader import (
     parse_itp_file,
     sc_target_label,
 )
+from dry_martini import COULOMB_K_KJ_NM, DISTANCE_GUARD_NM, NONBONDED_CUTOFF_NM, pair_energy_kj_mol
+from sidechain_cg import (
+    ANGSTROM_TO_NM,
+    CANONICAL_CB_POSITION_ANG,
+    CANONICAL_CB_VECTOR_UNIT,
+    CANONICAL_RESIDUES,
+    sidechain_conformers,
+)
 from upside_units import DRY_MARTINI_TEMPERATURE_K, energy_conversion_kj_per_eup, temperature_up
 
-COULOMB_K_DRY_KJ_NM = 138.935458 / 15.0
 LENGTH_CONVERSION_A_PER_NM = 10.0
-ANGSTROM_TO_NM = 0.1
 PARTICLES_GRID_N = 1000
 # The grid starts above zero because the dry-MARTINI pair potential diverges at r = 0 and the table must
 # BE that potential, not a variant of it. 0.3 A is far inside anything reachable: the repulsive core there
@@ -41,9 +45,7 @@ PARTICLES_GRID_N = 1000
 # potential CONSTANT and therefore force-free below 0.47-0.60 A): pairs reached 0.0355 A and felt nothing,
 # ~1440 times per 9 h run, while the true LJ force there is 5.8e29 E_up/A. See findings 92.
 PARTICLES_R_MIN_A = 0.3
-PARTICLES_R_MAX_A = 12.0
-DRY_MARTINI_NONBONDED_CUTOFF_NM = PARTICLES_R_MAX_A * ANGSTROM_TO_NM
-NUMERICAL_DISTANCE_GUARD_NM = 1.0e-6
+PARTICLES_R_MAX_A = NONBONDED_CUTOFF_NM * LENGTH_CONVERSION_A_PER_NM
 # The SC-particle table is an azimuthal average, so it must sample the azimuth densely enough to
 # converge. 24 target directions and one side-chain bead frame left about two directions per cos node
 # and one-node ridges of up to 1e9 E_up that gave single-evaluation force spikes of 33,000 E_up/A in
@@ -61,91 +63,6 @@ SC_TABLE_BEAD_FRAME_COUNT = 24
 # build; 13 nodes left 0.19 E_up and overshoots of 28 E_up.
 SC_TABLE_R_STEP_NM = 0.01
 SC_TABLE_THETA_COUNT = 37
-
-CANONICAL_RESIDUES = (
-    "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY",
-    "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO",
-    "SER", "THR", "TRP", "TYR", "VAL",
-)
-
-# N, CA, C, CB of the reference residue, on which the side-chain conformers are built. The runtime places CB in
-# the affine_alignment frame, whose origin is the centroid of N/CA/C (py/martini_prepare_system_lib.py
-# CB_PLACEMENT), so the conformers and the table's CB anchor are taken relative to that centroid. The CB vector
-# is CB - CA, a difference, so the origin cancels there.
-_REFERENCE_N_CA_C_CB_ANG = np.array([
-    [-1.19280531, -0.83127186, 0.0],
-    [ 0.0,         0.0,        0.0],
-    [ 1.25222632, -0.87268266, 0.0],
-    [ 0.0,         0.94375626, 1.2068012],
-])
-CANONICAL_CB_POSITION_ANG = tuple(_REFERENCE_N_CA_C_CB_ANG[3] - _REFERENCE_N_CA_C_CB_ANG[:3].mean(axis=0))
-_cb_direction = _REFERENCE_N_CA_C_CB_ANG[3] - _REFERENCE_N_CA_C_CB_ANG[1]
-CANONICAL_CB_VECTOR_UNIT = tuple(_cb_direction / np.linalg.norm(_cb_direction))
-
-# Ideal side-chain heavy atoms, the geometry of master's src/generate_from_rotamer.cpp, with which Upside's rotamer
-# library was placed. Each atom d is placed from the atoms a, b, c by its bond length |cd| (A), bond angle bcd and
-# dihedral abcd (degrees), the dihedral being chi_k plus the offset, or the offset alone where k is 0.
-SIDECHAIN_HEAVY_ATOMS = {
-    "ARG": (("CG", "N", "CA", "CB", 1.52, 113.9, 1, 0.0), ("CD", "CA", "CB", "CG", 1.52, 111.7, 2, 0.0),
-            ("NE", "CB", "CG", "CD", 1.46, 111.7, 3, 0.0), ("CZ", "CG", "CD", "NE", 1.33, 124.7, 4, 0.0),
-            ("NH1", "CD", "NE", "CZ", 1.33, 120.7, 0, 0.0), ("NH2", "CD", "NE", "CZ", 1.33, 119.6, 0, -180.0)),
-    "ASN": (("CG", "N", "CA", "CB", 1.52, 112.7, 1, 0.0), ("OD1", "CA", "CB", "CG", 1.23, 120.9, 2, 0.0),
-            ("ND2", "CA", "CB", "CG", 1.33, 116.5, 2, 180.0)),
-    "ASP": (("CG", "N", "CA", "CB", 1.52, 113.0, 1, 0.0), ("OD1", "CA", "CB", "CG", 1.25, 119.2, 2, 0.0),
-            ("OD2", "CA", "CB", "CG", 1.25, 118.2, 2, -179.9)),
-    "CYS": (("SG", "N", "CA", "CB", 1.81, 113.8, 1, 0.0),),
-    "GLN": (("CG", "N", "CA", "CB", 1.52, 113.9, 1, 0.0), ("CD", "CA", "CB", "CG", 1.52, 112.8, 2, 0.0),
-            ("OE1", "CB", "CG", "CD", 1.23, 120.9, 3, 0.0), ("NE2", "CB", "CG", "CD", 1.33, 116.5, 3, -180.0)),
-    "GLU": (("CG", "N", "CA", "CB", 1.52, 113.9, 1, 0.0), ("CD", "CA", "CB", "CG", 1.52, 113.2, 2, 0.0),
-            ("OE1", "CB", "CG", "CD", 1.25, 119.0, 3, 0.0), ("OE2", "CB", "CG", "CD", 1.25, 118.1, 3, -180.0)),
-    "HIS": (("CG", "N", "CA", "CB", 1.50, 113.6, 1, 0.0), ("ND1", "CA", "CB", "CG", 1.38, 122.7, 2, 0.0),
-            ("CD2", "CA", "CB", "CG", 1.36, 131.0, 2, 179.9), ("CE1", "CB", "CG", "ND1", 1.32, 109.2, 0, 179.9),
-            ("NE2", "CB", "CG", "CD2", 1.37, 107.2, 0, -179.9)),
-    "ILE": (("CG1", "N", "CA", "CB", 1.53, 110.4, 1, 0.0), ("CG2", "N", "CA", "CB", 1.53, 110.7, 1, -123.2),
-            ("CD1", "CA", "CB", "CG1", 1.52, 114.0, 2, 0.0)),
-    "LEU": (("CG", "N", "CA", "CB", 1.53, 116.4, 1, 0.0), ("CD1", "CA", "CB", "CG", 1.53, 110.4, 2, 0.0),
-            ("CD2", "CA", "CB", "CG", 1.53, 110.6, 2, 122.9)),
-    "LYS": (("CG", "N", "CA", "CB", 1.52, 114.0, 1, 0.0), ("CD", "CA", "CB", "CG", 1.52, 111.5, 2, 0.0),
-            ("CE", "CB", "CG", "CD", 1.52, 111.6, 3, 0.0), ("NZ", "CG", "CD", "CE", 1.49, 111.8, 4, 0.0)),
-    "MET": (("CG", "N", "CA", "CB", 1.52, 113.9, 1, 0.0), ("SD", "CA", "CB", "CG", 1.81, 112.7, 2, 0.0),
-            ("CE", "CB", "CG", "SD", 1.79, 100.7, 3, 0.0)),
-    "PHE": (("CG", "N", "CA", "CB", 1.50, 113.8, 1, 0.0), ("CD1", "CA", "CB", "CG", 1.39, 120.7, 2, 0.0),
-            ("CD2", "CA", "CB", "CG", 1.39, 120.5, 2, -180.0), ("CE1", "CB", "CG", "CD1", 1.39, 120.8, 0, -180.0),
-            ("CE2", "CB", "CG", "CD2", 1.39, 120.8, 0, 180.0), ("CZ", "CG", "CD1", "CE1", 1.39, 119.9, 0, 0.0)),
-    "PRO": (("CG", "N", "CA", "CB", 1.50, 104.2, 1, 0.0), ("CD", "CA", "CB", "CG", 1.51, 104.9, 2, 0.0)),
-    "SER": (("OG", "N", "CA", "CB", 1.42, 110.8, 1, 0.0),),
-    "THR": (("OG1", "N", "CA", "CB", 1.43, 109.2, 1, 0.0), ("CG2", "N", "CA", "CB", 1.53, 111.1, 1, -120.4)),
-    "TRP": (("CG", "N", "CA", "CB", 1.50, 113.9, 1, 0.0), ("CD1", "CA", "CB", "CG", 1.37, 127.1, 2, 0.0),
-            ("CD2", "CA", "CB", "CG", 1.43, 126.6, 2, -179.7), ("NE1", "CB", "CG", "CD1", 1.38, 110.1, 0, -179.8),
-            ("CE2", "CB", "CG", "CD2", 1.41, 107.2, 0, 179.8), ("CE3", "CB", "CG", "CD2", 1.40, 133.9, 0, -0.2),
-            ("CZ2", "CG", "CD2", "CE2", 1.40, 122.4, 0, 180.0), ("CZ3", "CG", "CD2", "CE3", 1.39, 118.7, 0, -180.0),
-            ("CH2", "CD2", "CE2", "CZ2", 1.37, 117.5, 0, 0.0)),
-    "TYR": (("CG", "N", "CA", "CB", 1.51, 113.7, 1, 0.0), ("CD1", "CA", "CB", "CG", 1.39, 120.9, 2, 0.0),
-            ("CD2", "CA", "CB", "CG", 1.39, 120.8, 2, -179.9), ("CE1", "CB", "CG", "CD1", 1.39, 121.1, 0, -179.9),
-            ("CE2", "CB", "CG", "CD2", 1.39, 121.1, 0, 179.9), ("CZ", "CG", "CD1", "CE1", 1.38, 119.5, 0, 0.0),
-            ("OH", "CD1", "CE1", "CZ", 1.38, 119.8, 0, 180.0)),
-    "VAL": (("CG1", "N", "CA", "CB", 1.53, 110.7, 1, 0.0), ("CG2", "N", "CA", "CB", 1.53, 110.4, 1, 122.9)),
-}
-# chi3 and chi4, which the library's states leave open, sampled at their staggered wells: -60, 60 and 180 degrees
-# about an sp3-sp3 bond, -85, 85 and 180 about ARG's CD-NE bond into the planar guanidinium (Lovell et al. 2000),
-# and every 30 degrees for the carboxyl and amide chi3 of GLU and GLN, which have no wells.
-_STAGGERED_DEG = (-60.0, 60.0, 180.0)
-_EVERY_30_DEG = tuple(float(x) for x in range(-180, 180, 30))
-SIDECHAIN_CHI34_DEG = {
-    "ARG": (_STAGGERED_DEG, (-85.0, 85.0, 180.0)),
-    "GLN": (_EVERY_30_DEG,),
-    "GLU": (_EVERY_30_DEG,),
-    "LYS": (_STAGGERED_DEG, _STAGGERED_DEG),
-    "MET": (_STAGGERED_DEG,),
-}
-# Adjacent sp3-sp3 dihedrals (k, k+1) of opposite gauche signs are a syn-pentane: at these wells the atoms four
-# bonds apart come within a median 2.0-2.7 A of each other, inside their contact distance, so such a conformer is
-# left out.
-SIDECHAIN_SYN_PENTANE_CHI_PAIRS = {"ARG": ((2, 3),), "LYS": ((2, 3), (3, 4)), "MET": ((2, 3),)}
-# A half turn of chi2 leaves these side chains unchanged but swaps the names of their two ring or carboxyl branches,
-# and martinize maps by name (PHE SC1 is CB CG CD1). The PDB names the branch with |chi2| <= 90 degrees CD1 (OD1), so
-# chi2 is taken there.
-SIDECHAIN_HALF_TURN_CHI2 = ("ASP", "PHE", "TYR")
 
 SCHEMA_PARTICLES = "martini_particles_combined"
 SCHEMA_SC = "martini_sc_combined"
@@ -258,97 +175,6 @@ def _grid_bin_weights(
     return weights
 
 
-def _place_atom(a: np.ndarray, b: np.ndarray, c: np.ndarray, bond: float, angle: float, dihedral: float) -> np.ndarray:
-    """The atom d with |cd| = bond, bond angle bcd = angle and dihedral abcd = dihedral (radians)."""
-    bc = (c - b) / np.linalg.norm(c - b)
-    normal = np.cross(b - a, bc)
-    normal /= np.linalg.norm(normal)
-    return c + bond * (-math.cos(angle) * bc
-                       + math.sin(angle) * (math.cos(dihedral) * np.cross(normal, bc) + math.sin(dihedral) * normal))
-
-
-def _gauche_sign(angle: float) -> int:
-    """+1 for gauche+ [0, 120) degrees, -1 for gauche- [-120, 0), 0 for trans, as upside_config's chi1 states."""
-    angle = math.remainder(angle, 2.0 * math.pi)
-    if 0.0 <= angle < 2.0 * math.pi / 3.0:
-        return 1
-    if -2.0 * math.pi / 3.0 <= angle < 0.0:
-        return -1
-    return 0
-
-
-def _sidechain_conformers(
-    sidechain_lib_path: Path,
-    martinize_path: Path,
-    residues: List[str],
-) -> Dict[str, Dict[str, Any]]:
-    """The conformers of each rotamer state and their MARTINI side-chain beads.
-
-    A state's conformers are the ideal-geometry side chains (SIDECHAIN_HEAVY_ATOMS) at its library (chi1, chi2) rows
-    (`restype_and_chi_and_state` of sidechain.h5, chi2 named as the PDB names it, SIDECHAIN_HALF_TURN_CHI2), each
-    with every chi3, chi4 of SIDECHAIN_CHI34_DEG that makes no syn-pentane, equally weighted. They are built on the
-    reference N, CA, CB with the origin at the N/CA/C centroid, so the CB is the canonical anchor, and each bead is
-    the mass-weighted centre of its atoms in martinize's martini22 mapping, with martinize's masses. Returns per
-    residue `bead_positions_nm` (n_conformer, n_bead, 3), `state` (n_conformer,) ascending over every library state,
-    and `weight` (n_conformer,).
-    """
-    spec = importlib.util.spec_from_file_location("martini_sidechain_mapping_runtime", martinize_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load martinize module from {martinize_path}")
-    martinize = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(martinize)
-    mapping = martinize.CoarseGrained.mapping
-    mass = martinize.CoarseGrained.mass
-    with h5py.File(sidechain_lib_path, "r") as h5:
-        restype_order = [x.decode("ascii") for x in h5["restype_order"][:]]
-        start_stop_bead = h5["rotamer_start_stop_bead"][:]
-        chi_rows = h5["restype_and_chi_and_state"][:]
-    reference = dict(zip(("N", "CA", "C", "CB"), _REFERENCE_N_CA_C_CB_ANG - _REFERENCE_N_CA_C_CB_ANG[:3].mean(axis=0)))
-
-    conformers: Dict[str, Dict[str, Any]] = {}
-    for residue in residues:
-        ires = restype_order.index(residue)
-        start, stop, n_bead = (int(x) for x in start_stop_bead[ires])
-        n_state = (stop - start) // n_bead
-        rows = chi_rows[chi_rows[:, 0] == ires]
-        built = {"CB"} | {atom[0] for atom in SIDECHAIN_HEAVY_ATOMS[residue]}
-        bead_atoms = [[name for name in group if name in built] for group in mapping[residue][1:]]
-        if sorted(sum(bead_atoms, [])) != sorted(built):
-            raise RuntimeError(f"martinize's {residue} mapping {bead_atoms} does not take each built atom once")
-        bead_masses = [[mass.get(name[0], 0) for name in names] for names in bead_atoms]
-
-        beads, state = [], []
-        for s in range(n_state):
-            state_rows = rows[rows[:, 3] == s]
-            if len(state_rows) == 0:
-                raise RuntimeError(f"{sidechain_lib_path} has no chi row for {residue} state {s}")
-            for chi1, chi2 in state_rows[:, 1:3]:
-                if residue in SIDECHAIN_HALF_TURN_CHI2:
-                    chi2 = math.remainder(chi2, math.pi)
-                for chi34 in itertools.product(*SIDECHAIN_CHI34_DEG.get(residue, ())):
-                    chi = (float(chi1), float(chi2)) + tuple(math.radians(x) for x in chi34)
-                    if any(_gauche_sign(chi[i - 1]) * _gauche_sign(chi[j - 1]) < 0
-                           for i, j in SIDECHAIN_SYN_PENTANE_CHI_PAIRS.get(residue, ())):
-                        continue
-                    atoms = dict(reference)
-                    for name, a, b, c, bond, angle, k, offset in SIDECHAIN_HEAVY_ATOMS[residue]:
-                        dihedral = (chi[k - 1] if k else 0.0) + math.radians(offset)
-                        atoms[name] = _place_atom(atoms[a], atoms[b], atoms[c], bond, math.radians(angle), dihedral)
-                    beads.append([np.average([atoms[name] for name in names], axis=0, weights=masses)
-                                  for names, masses in zip(bead_atoms, bead_masses)])
-                    state.append(s)
-        state = np.asarray(state)
-        count = np.bincount(state, minlength=n_state)
-        if count.min() == 0:
-            raise RuntimeError(f"{residue} state {int(np.argmin(count))} has no conformer")
-        conformers[residue] = {
-            "bead_positions_nm": np.asarray(beads) * ANGSTROM_TO_NM,
-            "state": state,
-            "weight": 1.0 / count[state],
-        }
-    return conformers
-
-
 def _build_particles_group(
     h5: h5py.File,
     atomtypes: List[str],
@@ -383,7 +209,7 @@ def _build_particles_group(
     # Build combined LJ+Coulomb grids for each (eps, sig, qq) triple
     triples: List[Tuple[float, float, float]] = []
     grids: List[np.ndarray] = []
-    coulomb_k_eup = COULOMB_K_DRY_KJ_NM * length_conv / energy_conv
+    coulomb_k_eup = COULOMB_K_KJ_NM * length_conv / energy_conv
 
     # MARTINI 2 nonbonded contract: BOTH terms must reach the cutoff smoothly.
     #
@@ -483,7 +309,7 @@ def _run_sc_task(
     cb_vector_unit: List[float],
     sidechain_bead_frame_angles: List[float],
     kbt_kj_mol: float,
-    dist_min_nm: float = NUMERICAL_DISTANCE_GUARD_NM,
+    dist_min_nm: float = DISTANCE_GUARD_NM,
 ) -> Dict[str, Any]:
     """The table of every rotamer state of `residue` against one target: at each (r, theta) node the free energy at
     `kbt_kj_mol` of the target over the state's conformers, the rotations of their beads about the CB vector, and
@@ -539,7 +365,7 @@ def _run_sc_task(
     for ir, r_nm in enumerate(r_values):
         target_pos_nm = cb_anchor_arr[None, :] + r_nm * directions
         energy = sum(
-            _pair_energy_kj_mol(
+            pair_energy_kj_mol(
                 np.linalg.norm(framed_positions[:, :, ib, None, :] - target_pos_nm[None, None], axis=-1),
                 *bead_params[ib], dist_min_nm=dist_min_nm,
             )
@@ -573,7 +399,7 @@ def _build_sc_table_group(
 ) -> None:
     """Write /sc_table for every (residue, environment target), a target being a bead type with its
     topology charge (`active_targets` holds (type, charge) pairs), from each residue's rotamer-state
-    conformers (`_sidechain_conformers`)."""
+    conformers (`sidechain_cg.sidechain_conformers`)."""
     direction_vectors = _fibonacci_sphere(SC_TABLE_DIRECTION_COUNT)
     theta_grid = _linspace(0.0, math.pi, SC_TABLE_THETA_COUNT)
     cb_anchor_nm = [x * ANGSTROM_TO_NM for x in CANONICAL_CB_POSITION_ANG]
@@ -592,7 +418,7 @@ def _build_sc_table_group(
         float(np.linalg.norm(c["bead_positions_nm"] - np.asarray(cb_anchor_nm), axis=-1).max())
         for c in conformers.values()
     )
-    n_r = int(math.ceil((DRY_MARTINI_NONBONDED_CUTOFF_NM + bead_reach_nm) / SC_TABLE_R_STEP_NM)) + 2
+    n_r = int(math.ceil((NONBONDED_CUTOFF_NM + bead_reach_nm) / SC_TABLE_R_STEP_NM)) + 2
     r_values = [SC_TABLE_R_STEP_NM * i for i in range(n_r)]
 
     by_residue: Dict[str, Dict[str, Dict[str, Any]]] = {}
@@ -623,7 +449,7 @@ def _build_sc_table_group(
                     "cb_vector_unit": cb_vector_unit,
                     "sidechain_bead_frame_angles": sidechain_bead_frame_angles,
                     "kbt_kj_mol": kbt_kj_mol,
-                    "dist_min_nm": NUMERICAL_DISTANCE_GUARD_NM,
+                    "dist_min_nm": DISTANCE_GUARD_NM,
                 }
             )
 
@@ -655,7 +481,7 @@ def _build_sc_table_group(
     g = h5.create_group("sc_table")
     g.attrs["schema"] = SCHEMA_SC
     g.attrs["forcefield_name"] = "martini22"
-    g.attrs["sample_dist_min_nm"] = np.float32(NUMERICAL_DISTANCE_GUARD_NM)
+    g.attrs["sample_dist_min_nm"] = np.float32(DISTANCE_GUARD_NM)
     g.attrs["sidechain_bead_frame_count"] = np.int32(len(sidechain_bead_frame_angles))
     g.attrs["target_direction_count"] = np.int32(SC_TABLE_DIRECTION_COUNT)
     g.attrs["bead_reach_nm"] = np.float32(bead_reach_nm)
@@ -690,41 +516,6 @@ def _write_h5_atomically(output_path: Path, writer: Callable[[h5py.File], None])
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
-
-
-def _pair_energy_kj_mol(
-    dist_nm: np.ndarray,
-    sigma_nm: float,
-    epsilon_kj_mol: float,
-    charge_product: float,
-    dist_min_nm: float = NUMERICAL_DISTANCE_GUARD_NM,
-    cutoff_nm: float = DRY_MARTINI_NONBONDED_CUTOFF_NM,
-) -> np.ndarray:
-    """Dry-MARTINI pair energy (kJ/mol) at an array of distances (nm).
-
-    The same MARTINI 2 nonbonded contract as the particle-particle grids: LJ potential-shift and
-    reaction-field Coulomb, so energy and force both reach the cutoff smoothly. Truncating bare leaves a
-    step of k*q1q2/r_c at r_c -- ~3.5 kT for a charged pair at 1.2 nm -- which breaks energy
-    conservation every time a pair crosses (findings 75, 79-80).
-
-    `dist_min_nm` is a numerical singularity guard, not a model parameter. Production table builds
-    pass `NUMERICAL_DISTANCE_GUARD_NM`.
-    """
-    dist_nm = np.asarray(dist_nm, dtype=np.float64)
-    eff_dist = np.maximum(dist_nm, dist_min_nm)
-    sr = sigma_nm / eff_dist
-    sr2 = sr * sr
-    sr6 = sr2 * sr2 * sr2
-    src6 = (sigma_nm / float(cutoff_nm)) ** 6
-    energy = 4.0 * epsilon_kj_mol * (sr6 * sr6 - sr6) - 4.0 * epsilon_kj_mol * (src6 * src6 - src6)
-    if charge_product:
-        kq = COULOMB_K_DRY_KJ_NM * charge_product
-        r_c = float(cutoff_nm)
-        k_rf = 1.0 / (2.0 * r_c ** 3)
-        c_rf = 3.0 / (2.0 * r_c)
-        coulomb = kq * (1.0 / eff_dist + k_rf * eff_dist * eff_dist - c_rf)
-        energy = energy + np.where(dist_nm > 1e-10, coulomb, 0.0)
-    return np.where(dist_nm > float(cutoff_nm), 0.0, energy)
 
 
 def _rotation_about_axis_np(axis: np.ndarray, angle: float) -> np.ndarray:
@@ -790,8 +581,8 @@ def build_martini_h5(
     kbt_kj_mol = temperature_up(ff_dir, DRY_MARTINI_TEMPERATURE_K) * energy_conv
     atomtypes, pair_params = parse_dry_forcefield(dry_ff_path)
     residue_map = load_martini_forcefield(martinize_path, "martini22")
-    conformers = _sidechain_conformers(
-        ff_dir / "sidechain.h5", martinize_path, [r for r in CANONICAL_RESIDUES if residue_map[r]]
+    conformers = sidechain_conformers(
+        ff_dir / "sidechain.h5", [r for r in CANONICAL_RESIDUES if residue_map[r]], martinize_path
     )
     environment_targets = _environment_targets(dry_ff_path)
 
