@@ -49,8 +49,10 @@ from cg_pair_dm import (
 from cg_pair_forms import (
     FORM_BOUNDS_ANGULAR,
     FORM_PRODUCTS,
+    KNOT_SPACING_ANG,
     RadialSpline,
     boltzmann_rms_error_kt,
+    cardinal_cubic_basis,
     fit_form,
     fit_form_cross_validated,
     form_energy,
@@ -103,7 +105,7 @@ def fitted_coefficients(form: str, params: List[List[torch.Tensor]],
         flat.append(radial.coefficients(product[0]))
         for table, free in zip(list(tables.values())[1:], product[1:]):
             flat.append(table.coefficients(bound(free)))
-    return torch.cat(flat).detach().numpy()
+    return torch.cat(flat).detach().cpu().numpy()
 
 
 def stored_coefficients(form: str, coefficients_kt: np.ndarray, radial: RadialSpline,
@@ -272,11 +274,22 @@ def main() -> None:
                         help="the short-range form for every pair this run builds; which pairs need which "
                              "is decided by cg_pair_gate.py and recorded in upside4/plan.md")
     parser.add_argument("--pairs", default=None, help="residue-type pairs to build, default every one")
+    parser.add_argument("--state-a", type=int, default=None,
+                        help="build only the state pairs whose first bead is this rotamer state of "
+                             "residue A, so one pair's fits can be spread over as many tasks as it has "
+                             "states. The long-range table is fitted in every such task and comes out the "
+                             "same in each, since its sample is keyed to the residue pair.")
     parser.add_argument("--poses", type=int, default=30000)
     parser.add_argument("--long-poses", type=int, default=4000,
                         help="poses per state pair, pooled for the long-range fit")
     parser.add_argument("--max-iter", type=int, default=600)
     parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--device", default="cpu",
+                        help="the torch device the fit runs on; the sample and its free energy stay in numpy, "
+                             "so this moves the LBFGS fit and nothing else")
+    parser.add_argument("--threads", type=int, default=0,
+                        help="torch CPU threads, 0 to leave torch's own default. One per fit is right when "
+                             "pairs are sharded across cores, which is how the cluster job runs.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--merge", type=Path, nargs="*", default=None,
                         help="assemble these shards into --out instead of building")
@@ -284,9 +297,13 @@ def main() -> None:
 
     if args.merge:
         merge_tables(args.merge, args.out)
+        audit_tables(args.out)
         return
     if args.form is None:
         raise ValueError("a build needs --form; only --merge may leave it out")
+    if args.threads:
+        torch.set_num_threads(args.threads)
+    torch.set_default_device(args.device)
 
     root = args.upside_home.expanduser().resolve()
     ff_dir = root / "parameters" / args.force_field
@@ -297,27 +314,45 @@ def main() -> None:
     states = state_models(ff_dir, root / "py/martinize.py")
     interacting = [r for r in CANONICAL_RESIDUES if states[r][0]["bead_positions_nm"].shape[1]]
     merged = {residue: residue_model(states[residue]) for residue in interacting}
+    canonical = list(itertools.combinations_with_replacement(sorted(interacting), 2))
     wanted = ([tuple(text.split("-")) for text in args.pairs.split(",")] if args.pairs else
-              list(itertools.combinations_with_replacement(sorted(interacting), 2)))
+              list(canonical))
+    unknown = [pair for pair in wanted if pair not in set(canonical)]
+    if unknown:
+        raise ValueError("not type pairs of the force field, in the order residue_order gives: %s"
+                         % ", ".join("-".join(pair) for pair in unknown))
     chosen = {pair: args.form for pair in wanted}
+
+    # Each fit's sample is drawn from a stream keyed to what the fit is for, never to where the pair sits in
+    # this run's list. Keying it to the position made a pair's table depend on which shard built it, so the
+    # same pair built alone and built inside the force field came out different, and no sharding could be
+    # changed without changing the result. Keyed this way, a build is reproducible at any granularity: the
+    # long table of a pair is the same table whichever of its state pairs a task was asked for, which is what
+    # lets `merge_tables` take the long table from any of them.
+    stream = {pair: index for index, pair in enumerate(canonical)}
 
     print("%-9s %-4s %7s %6s | long: held-out  RMS kT     net | total: held-out  RMS kT  past 7A | state"
           % ("pair", "form", "poses", "ESS"), flush=True)
     long_tables, short_tables = {}, {}
-    for index, (residue_a, residue_b) in enumerate(wanted):
-        rng = np.random.default_rng([args.seed, index])
+    for residue_a, residue_b in wanted:
+        index = stream[(residue_a, residue_b)]
         form = chosen[(residue_a, residue_b)]
         long_result = build_long_table(states[residue_a], states[residue_b], merged[residue_a],
-                                       merged[residue_b], pair_params, kbt_kj_mol, rng,
+                                       merged[residue_b], pair_params, kbt_kj_mol,
+                                       np.random.default_rng([args.seed, index]),
                                        args.long_poses, args.max_iter, residue_a == residue_b)
         long_tables[(residue_a, residue_b)] = stored_coefficients(
             LONG_FORM, long_result["coefficients"], long_result["radial"], eup_per_kt)
         for state_a in states[residue_a]:
+            if args.state_a is not None and state_a["state"] != args.state_a:
+                continue
             for state_b in states[residue_b]:
                 if residue_a == residue_b and state_b["state"] < state_a["state"]:
                     continue
                 short = build_short_table(state_a, state_b, merged[residue_a], merged[residue_b],
-                                          long_result, form, pair_params, kbt_kj_mol, rng,
+                                          long_result, form, pair_params, kbt_kj_mol,
+                                          np.random.default_rng(
+                                              [args.seed, index, state_a["state"], state_b["state"]]),
                                           args.poses, args.max_iter,
                                           residue_a == residue_b and state_a is state_b)
                 short_tables[(residue_a, state_a["state"], residue_b, state_b["state"])] = (
@@ -371,6 +406,57 @@ def write_tables(path: Path, long_tables, short_tables, chosen, interacting, sta
             sub.create_dataset("table", data=np.array(
                 [short_tables[key] for key in keys], dtype="f4").reshape(-1, _short_width(form)))
             sub.create_dataset("correction", data=np.zeros((len(keys), _short_width(form)), dtype="f4"))
+
+
+def audit_tables(path: Path) -> None:
+    """The two things the PMF gate cannot see, read off a built or merged file.
+
+    `cg_pair_gate.py` casts the tables to float64 and compares energies over the poses a pair actually
+    visits, so it says nothing about the size of the stored numbers themselves. A coefficient large enough
+    for float32's step to reach the force, which is a derivative of those numbers rather than a value, is
+    what this reports, with the table that holds it and the radius its knot sits at, since a cubic
+    B-spline coefficient reaches only two knots either side and a huge one deep in the repulsive wall
+    means something different from one at contact.
+
+    The isotropic value at the innermost knot comes with it, but it is counted only for the short tables.
+    A negative one there is not a defect in the long table and the count would be noise: the long table is
+    not the potential at that radius, both because the short table is added to it wherever both act and
+    because the two read different beads, the merged residue bead against the state bead, so one radius is
+    not even one geometry. What the two sum to over real poses is the gate's business, not this.
+
+    Neither number is a verdict. The cause of a large coefficient is the nearly flat direction the product
+    gauge does not reach, and the fix for it is in the fit, never in the stored number.
+    """
+    width = {"long": long_radial().coefficient_count, "short": short_radial().coefficient_count}
+    with h5py.File(path) as built:
+        beads = [name.decode() for name in built["bead_order"][:]]
+        residues = [name.decode() for name in built["residue_order"][:]]
+        for group in ("long", "short/f0b", "short/f4b"):
+            if group not in built:
+                continue
+            kind = "long" if group == "long" else "short"
+            count = width[kind]
+            table = np.asarray(built["%s/table" % group][:], dtype="f8")
+            index = built["%s/%s" % (group, "residue_pair" if kind == "long" else "bead_pair")][:]
+            names = residues if kind == "long" else beads
+            label = ["%s-%s" % (names[i], names[j]) for i, j in index]
+            biggest = np.max(np.abs(table), axis=1)
+            inner = table[:, :count] @ cardinal_cubic_basis(
+                np.array([1.0]), count).cpu().numpy()[0]
+            worst = int(np.argmax(biggest))
+            knot = int(np.argmax(np.abs(table[worst]))) % count
+            print("%-9s %4d tables | max|coef| median %8.3g p99 %8.3g max %8.3g on %s at knot %d, "
+                  "r = %.2f A | V_iso at %.1f A: min %8.3f on %s%s"
+                  % (group, len(table), np.median(biggest), np.percentile(biggest, 99),
+                     biggest[worst], label[worst], knot, knot * KNOT_SPACING_ANG,
+                     KNOT_SPACING_ANG, np.min(inner), label[int(np.argmin(inner))],
+                     "" if kind == "long" else ", %d not positive"
+                     % len(np.flatnonzero(inner <= 0.0))), flush=True)
+            if kind != "long":
+                attractive = np.flatnonzero(inner <= 0.0)
+                if len(attractive):
+                    print("    attractive at the innermost knot: %s"
+                          % ", ".join(label[row] for row in attractive[:8]), flush=True)
 
 
 def merge_tables(shards: Sequence[Path], path: Path) -> None:

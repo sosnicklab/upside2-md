@@ -193,3 +193,93 @@ the long table can end). `tests/test_cg_pair_dm.py` passes throughout.
 - Suite 21/21. Smoke build audited end to end: `/long` 84 wide on both datasets, exchange symmetry 3.6e-15,
   zero azimuth spread at both poles, radial coefficients 41.8 E_up. Full rebuild relaunched 01:54 into
   `runs/cg_dm_v2`.
+
+## 2026-12-31, the built force field gated, and what it sends back
+
+- **The rebuild finished 2026-12-30 23:44**: 18 shards, 1,740 F0b + 1,830 F4b = 3,570 bead pairs, merged to
+  `runs/cg_dm_v2/all_v2.h5` (171 residue pairs). `audit_tables`, added for the reviewer's float32 check,
+  reports long max|coef| 8.34 E_up and short/f4b 113, with `V_iso` positive at 0.7 A on every short table.
+  The one outlier, short/f0b 2.49e5 on HIS5-ILE0 at 2.80 A, was investigated and is harmless: `V_iso`
+  171,762 against `V_prd` -87,629 spans 84,133 to 259,391 E_up over all orientations, so there is no sign
+  change and no cancellation, and float32's 0.015 E_up step sits against 1e5 E_up/A gradients.
+- **Full PMF gate, 3,570 bead pairs**: `W_max` median 0.381 kT (shipped build 0.625, all-F0b 0.770), p90
+  1.127, p99 1.980, max 4.468; deepest false well -2.714 against the all-F0b build's -16.232; **20 of 171
+  pairs over the 1.5 kT cut** against 72, and **one false well** against 11.
+- **Paired-product form** (`findings.md` 4.18), applied and tested on its own. Verified the pattern first:
+  every diagonal state pair of all four homotypic aromatics fitted worse than every off-diagonal pair of
+  the same residue pair. Rebuilt two of them: `PHE2-PHE2` 0.488 to 0.202 held-out and `W_max` 4.468 kT at
+  contact to 1.586 at the 7 A seam, `HIS4-HIS4` 0.202 to 0.093 and -2.786 to +0.895. Off-diagonal controls
+  moved within noise. The test that asserted `product[2] is product[1]` was asserting the mechanism and
+  would have refused the better one; rewritten to assert `E(i,j) = E(j,i)` to 1e-12.
+- **The one false well is the objective's measure, not a stuck fit** (`findings.md` 4.19). Refitting
+  `ARG-ARG` moved the well from `ARG1-ARG3` to `ARG1-ARG4` at the same 5.075 A. Isolated the two changes:
+  the same sample at `max_iter` 600 and 1000 wells at the same place, 1.158 against 1.708 kT, so the draw
+  decides which pair and the cap only the depth. In that shell 23% of poses sit over 2 kT low and carry 81%
+  of its Boltzmann weight, and the refit of `ARG1-ARG3` left 21% of poses low with 3.4% of the weight: it
+  lifted the table rather than fitting them. Per-shell divergence is 7.42 at the well against 0.85 on a
+  clean pair. Normalising the objective per shell is ruled out on proof, not preference: a shell-local
+  relative entropy is shift-invariant inside the shell, so it frees one radial offset per shell, and a
+  probe drove the 1.225 A shell to -146 kT. **Held-out residual, RMS and past-7 A error are all normal on
+  `ARG1-ARG4`**; only the gate sees the well.
+- **Repair prepared for review, not submitted**: 17 type pairs, 336 F4b fits, 93 tasks, `--array=0-3` at
+  BLOCK=24 on broadwl, 81.6 core-hours and about 1.4 h wall (the longest task is one 6-fit group).
+  `sbatch --test-only` is accepted. Shipped tree verified: builder md5-identical to local, 33 files, no
+  bytecode, `out/` empty. `cg_pair_shard.sbatch`, `sync.sh` and `fetch.sh` now take the task list, output
+  directory and merge base, so the repair runs the path the pilot measured rather than one of its own.
+- Suite 22/22, including the new `test_a_repair_shard_moves_a_pair_between_forms`.
+
+## 2026-12-31 (second): the repair ran, merged and installed; M1 is done but for the engine
+
+The repair array `50497426_[0-3]` on midway2 broadwl, 4 nodes of 24 single-threaded workers over 93 tasks,
+all four rows `COMPLETED 0:0`, longest 1:39:03 against 1.4 h predicted, peak 10.7 G of 56 G, 93 of 93
+shards. Merged onto `base.h5` into `runs/cg_dm_v3/all_v3.h5` and installed over
+`parameters/cg_dm/sidechain_pair.h5`; the file it replaced, the 12-29 pre-audit build with the four defects
+of `findings.md` 4.16, is the `.bak` beside it.
+
+- **The merge is exact, not approximately right.** `short/f0b` 1,740 to 1,542 and `short/f4b` 1,830 to
+  2,028, a shift of **198**, which is what the 9 promoted pairs' state counts predict independently. The
+  verifier reports 198 form changes, 336 coefficients moved (every bead pair of the 17 type pairs) and
+  **0 bead pairs outside the repair set moved**, and the gate agrees: 3,234 of its rows are bitwise
+  identical to the v2 run, the gate's per-pair seed being fixed.
+- **The post-merge coefficient check the PMF gate cannot do** (the review's point about float32 force
+  jitter): `short/f4b` max `|coeff|` came down 113 to 110, `short/f0b` is unchanged at 2.49e5 on HIS5-ILE0,
+  which is not a repaired pair, and no short table is non-positive at 0.7 A in either group. Every
+  `correction` dataset is exactly zero and every table finite.
+- **Gate, whole force field**: `W_max` median 0.383 to 0.363, p99 1.986 to 1.976, max **4.468 to 3.600**,
+  deepest well **-2.714 to -1.648**, type pairs over the 1.5 kT cut **20 to 10**.
+- **The nine F0b promotions all landed**, from 1.50 to 1.86 kT down to 0.83 kT at worst (HIS-LYS), with
+  ARG-ASN, GLU-THR and GLU-SER now reading 0.20 to 0.24.
+- **The paired-product form did what it was derived to do and no more** (`findings.md` 4.18): HIS, PHE and
+  TYR diagonals close onto one band and their outliers go; CYS, LYS, MET and TRP, already level, move by
+  under 0.08 kT.
+- **Two residuals are now understood rather than merely left.** `TRP-TRP` reads 2.19 to 2.28 kT on all 36
+  state pairs equally and barely moved, so the aromatic inner wall is the form failing to represent that
+  contact, not a fit artifact, and `PHE-TRP` 3.600 is the same between two aromatics. The `ARG-ARG` well
+  moved a third time (`ARG1-ARG3` -2.714 to -0.055, new wells at `ARG1-ARG4` -0.796 and `ARG3-ARG3`
+  -1.648): draw, iteration cap and form each move it, which is what a property of the objective's measure
+  looks like. Both go to M1's correction term.
+- Ledger row `cgdm-repair` deleted from `upside2-md/remote_jobs.md`, its measured packing cost kept in 1b.
+
+M1.6, the engine side, is the only open item in M1.
+
+M1.6 opened on the contract rather than on code, and two things came out of reading it. The two-branch
+`is_compatible` rule was run over all 3,570 installed tables: each class is accepted by exactly one branch
+and bitwise, 1,986 heterotypic F4b direct and 42 homotypic F4b crossed, so neither branch is optional.
+And the form has no `r < 0.7 A` envelope where the engine's own spline has one, giving a tangential force
+of 69,212 E_up/A at 0.1 A on HIS5-ILE0 (`findings.md` 4.20); the fix damps each product's angular
+deviation toward its mean rather than damping the product, which is the only version that keeps the
+gauge's coefficient-space fold-back exact.
+
+**Step 1 of M1.6 applied and tested** (`py/cg_pair_forms.py`: `core_envelope`, cached
+`ANGULAR_MEAN_WEIGHT`, the envelope in `pose_features`, `form_energy` and `stored_table_energy`; two new
+tests). CG-DM suite 26/26, from 22. Checked against the prior baseline both ways: ten re-gated bead pairs
+including HIS5-ILE0 and ARG3-ARG3 are identical in all ten columns, so the installed force field is
+untouched at and beyond the first knot; and the tangential-force bound on HIS5-ILE0, which grew as
+9,886 -> 19,771 -> 69,200 -> 692,000 E_up/A from 0.70 to 0.01 A, now turns over at
+9,886 -> 10,161 -> 4,424 -> 910.
+
+One claim had to be corrected in the doing. The region is **not** invisible to the fit: the reference-side
+weight is 1e-307, but the symmetrised objective's reverse term multiplies the model's weight by the
+reference energy, up to 1e16 kT, so three poses in 60,000 carry 0.67% of ARG1-GLN0's objective. A rebuilt
+table would differ slightly. Still not rebuilding, on the measured margin instead: the shift is at most
+0.92% on any pair tried and always improves with the stored coefficients. No `src/` code written yet.

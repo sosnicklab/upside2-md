@@ -27,6 +27,7 @@ from cg_pair_forms import (  # noqa: E402
     ANGULAR_TABLES,
     AZIMUTH_COEFFICIENTS,
     COSINE_COEFFICIENTS,
+    KNOT_SPACING_ANG,
     _initial_parameters,
     angular_design,
     cardinal_cubic_basis,
@@ -175,9 +176,15 @@ def test_f4b_contains_f0b_including_at_the_poles():
 
 @pytest.mark.parametrize("form", FORMS)
 def test_homotypic_tables_are_exchange_symmetric(form):
-    """Two identical beads carry no labels, so `E(i,j)` must equal `E(j,i)`. `check_compatible` in
-    `src/interaction_graph.h` reads a homotypic pair's one table as both orders and refuses a set whose two
-    angular blocks differ, and the first build left 53 of 60 F0b and all 24 F4b homotypic tables differing.
+    """Two identical beads carry no labels, so `E(i,j)` must equal `E(j,i)`. The first build left 53 of 60
+    F0b and all 24 F4b homotypic tables differing.
+
+    How the form reaches that depends on its product count, and the energy is what is asserted either way,
+    not the mechanism. A one-product form has to give each product one tensor for both polar tables. An
+    even-product form pairs its products instead, product `2m+1` carrying product `2m`'s tables in the
+    opposite slots, which is symmetric as a sum without forcing either half to be, and so can hold a
+    T-shaped dimer and its mirror. An earlier version of this test asserted the one-product mechanism for
+    both forms and so would have refused the better one.
     """
     rng = np.random.default_rng(SEED)
     radial = short_radial()
@@ -187,24 +194,31 @@ def test_homotypic_tables_are_exchange_symmetric(form):
                       torch.tensor(rng.normal(size=256)), torch.zeros(256), torch.arange(256), radial,
                       np.random.default_rng(SEED), mean_square_error_kt, max_iter=2,
                       exchange_symmetric=True)
-    for product in params[1:]:
-        assert product[2] is product[1]
-        if form == "F4b":
-            assert product[5] is product[4]
-
-    stored = fitted_coefficients(form, params, radial)
-    width = COSINE_COEFFICIENTS
-    for part in radial_coefficient_slices(form, radial)[1:]:
-        polar_a = stored[part.stop: part.stop + width]
-        polar_b = stored[part.stop + width: part.stop + 2 * width]
-        assert np.abs(polar_a - polar_b).max() < 1e-12
+    products = params[1:]
+    if len(products) % 2:
+        for product in products:
+            assert product[2] is product[1]
+        stored = fitted_coefficients(form, params, radial)
+        width = COSINE_COEFFICIENTS
+        for part in radial_coefficient_slices(form, radial)[1:]:
+            polar_a = stored[part.stop: part.stop + width]
+            polar_b = stored[part.stop + width: part.stop + 2 * width]
+            assert np.abs(polar_a - polar_b).max() < 1e-12
+    else:
+        for m in range(0, len(products), 2):
+            first, second = products[m], products[m + 1]
+            assert second[0] is first[0] and second[3] is first[3]      # radial and twist, shared
+            assert second[1] is first[2] and second[2] is first[1]      # polar, swapped
+            assert second[4] is first[5] and second[5] is first[4]      # azimuth, swapped
+            assert first[1] is not first[2]                            # and not tied inside the product
+        stored = fitted_coefficients(form, params, radial)
 
     swapped = dict(coordinates)
     swapped["cos_polar_a"], swapped["cos_polar_b"] = coordinates["cos_polar_b"], coordinates["cos_polar_a"]
     swapped["azimuth_a"], swapped["azimuth_b"] = coordinates["azimuth_b"], coordinates["azimuth_a"]
     direct = stored_table_energy(form, stored, radial, coordinates)
     exchanged = stored_table_energy(form, stored, radial, swapped)
-    assert np.abs(direct - exchanged).max() < 1e-9 * max(1.0, np.abs(direct).max())
+    assert np.abs(direct - exchanged).max() < 1e-12 * max(1.0, np.abs(direct).max())
     assert free_parameter_count(form, radial, True) < free_parameter_count(form, radial, False)
 
 
@@ -243,6 +257,68 @@ def test_the_gauge_removes_the_flat_direction_that_let_a_radial_table_diverge():
         moved = form_energy("F0b", [[params[0][0]], [product_radial * 1.0e5] + params[1][1:]],
                             features, index)
     assert float((moved - energy.detach()).abs().max()) < 1e-9
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_stored_vector_matches_the_fit_inside_the_first_knot(form):
+    """The envelope of `core_envelope` is part of the form, so the fit and the stored vector have to agree
+    where it bites, not only outside it.
+
+    The gauge is folded back in coefficient space, so an envelope on the whole product would leave that
+    fold-back unpaid below the knot and this equality would fail by up to 2,654 E_up on a real table
+    (`upside4/findings.md` 4.20). Damping the deviation from the product's own mean keeps it exact.
+    """
+    rng = np.random.default_rng(SEED)
+    radial = short_radial()
+    count = 512
+    coordinates = pole_coordinates(rng.uniform(-0.98, 0.98, count), rng.uniform(-np.pi, np.pi, count),
+                                   count=count)
+    coordinates["distance_nm"] = np.full(count, 0.35 * ANGSTROM_TO_NM)
+    params = _initial_parameters(form, radial, np.random.default_rng(SEED))
+    with torch.no_grad():
+        fitted = form_energy(form, params, pose_features(coordinates, radial),
+                             torch.arange(count)).numpy()
+    engine = stored_table_energy(form, fitted_coefficients(form, params, radial), radial, coordinates)
+    assert np.abs(engine - fitted).max() < 1e-9 * max(1.0, np.abs(fitted).max())
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_tangential_force_vanishes_as_the_beads_meet(form):
+    """Inside the first knot the radial spline is clamped flat, so without the envelope a product's
+    orientation dependence survives at a vanishing separation and its tangential force, which carries a
+    `1/r` from the unit vector's derivative, diverges (`upside4.md` findings 4.20, and 3.17 before it).
+
+    The energy's spread over orientations at fixed `r` bounds that force by `spread / r`. The envelope
+    makes the spread fall as `r^2`, so the bound falls linearly to zero instead of growing.
+    """
+    rng = np.random.default_rng(SEED)
+    radial = short_radial()
+    count = 256
+    stored = synthetic_table(form, radial, rng)
+    polar = rng.uniform(-0.98, 0.98, count)
+    azimuth = rng.uniform(-np.pi, np.pi, count)
+
+    def spread(distance_ang):
+        coordinates = pole_coordinates(polar, azimuth, count=count, distance_ang=distance_ang)
+        energy = stored_table_energy(form, stored, radial, coordinates)
+        assert np.isfinite(energy).all()
+        return energy.max() - energy.min()
+
+    at_knot = spread(KNOT_SPACING_ANG)
+    assert at_knot > 1.0, "the synthetic table has to depend on orientation for this to mean anything"
+    radii = (0.35, 0.175, 0.0875)
+    bound, undamped = [], []
+    for distance_ang in radii:
+        value = spread(distance_ang)
+        # The clamped spline alone holds the spread at its value at the knot, so `at_knot / r` is the
+        # bound without an envelope: it grows without limit. Any envelope that is `O(x^2)` replaces it
+        # with one falling linearly, and `x^2 (3 - 2x) <= 3 x^2` on [0, 1].
+        assert value < 3.0 * at_knot * (distance_ang / KNOT_SPACING_ANG) ** 2 * 1.01
+        bound.append(value / distance_ang)
+        undamped.append(at_knot / distance_ang)
+    assert bound[0] > bound[1] > bound[2]
+    assert undamped[0] < undamped[1] < undamped[2]
+    assert bound[-1] < 0.1 * undamped[-1]
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -304,6 +380,68 @@ def test_every_correction_has_the_shape_of_its_table(tmp_path):
                 assert not f["%s/correction" % group][:].any()
     with h5py.File(merged_path) as f:
         assert f["long/table"].shape[1] == stored_coefficient_count(LONG_FORM, long_radial())
+
+
+def test_a_repair_shard_moves_a_pair_between_forms(tmp_path):
+    """The PMF gate promotes a pair after the force field is built, and the repair is merged onto the built
+    file rather than rebuilt beside it. The promoted pair must leave `short/f0b` and arrive in `short/f4b`
+    carrying the repair's coefficients: a bead pair with a table under both forms is counted twice by the
+    engine, and one left behind in `f0b` is the table the gate rejected. Every pair the repair does not
+    name keeps the base's table, which is what makes repairing 17 type pairs of 171 sound.
+    """
+    from cg_pair_build import LONG_FORM, long_radial, merge_tables, write_tables
+
+    radial, long_table = short_radial(), long_radial()
+    residues = ["ARG", "SER"]
+    states = {"ARG": [{"state": 0}, {"state": 1}], "SER": [{"state": 0}]}
+    centres = {name: {"cg_bead_nm": np.zeros(3)} for name in residues}
+    rng = np.random.default_rng(SEED)
+    every = [("ARG", "ARG"), ("ARG", "SER"), ("SER", "SER")]
+
+    def shard(path, built, form):
+        short_tables = {}
+        for a, b in built:
+            for state_a in states[a]:
+                for state_b in states[b]:
+                    if a == b and state_b["state"] < state_a["state"]:
+                        continue
+                    short_tables[(a, state_a["state"], b, state_b["state"])] = synthetic_table(
+                        form, radial, rng)
+        write_tables(path, {pair: synthetic_table(LONG_FORM, long_table, rng) for pair in built},
+                     short_tables, {pair: form for pair in built}, residues, states, centres)
+
+    base, repair, out = tmp_path / "base.h5", tmp_path / "repair.h5", tmp_path / "repaired.h5"
+    shard(base, every, "F0b")
+    shard(repair, [("ARG", "SER")], "F4b")
+    merge_tables([base, repair], out)
+
+    with h5py.File(out) as f, h5py.File(base) as before, h5py.File(repair) as after:
+        beads = [name.decode() for name in f["bead_order"][:]]
+        residue_of = [name.rstrip("0123456789") for name in beads]
+        rows = lambda handle, group: {tuple(pair): row for row, pair
+                                      in enumerate(handle["short/%s/bead_pair" % group][:])}
+
+        promoted = rows(after, "f4b")
+        assert set(promoted) == {(i, j) for i in range(len(beads)) for j in range(i, len(beads))
+                                 if {residue_of[i], residue_of[j]} == {"ARG", "SER"}}
+        kept, arrived = rows(f, "f0b"), rows(f, "f4b")
+        assert set(arrived) == set(promoted)
+        assert not set(kept) & set(promoted)
+        assert set(kept) | set(promoted) == set(rows(before, "f0b"))
+
+        for pair, row in promoted.items():
+            assert np.array_equal(f["short/f4b/table"][arrived[pair]], after["short/f4b/table"][row])
+        for pair, row in kept.items():
+            assert np.array_equal(f["short/f0b/table"][row],
+                                  before["short/f0b/table"][rows(before, "f0b")[pair]])
+
+        names = [name.decode() for name in f["residue_order"][:]]
+        promoted_long = tuple(sorted((names.index("ARG"), names.index("SER"))))
+        long_rows = lambda handle: {tuple(pair): row for row, pair
+                                    in enumerate(handle["long/residue_pair"][:])}
+        for pair, row in long_rows(f).items():
+            source = after if pair == promoted_long else before
+            assert np.array_equal(f["long/table"][row], source["long/table"][long_rows(source)[pair]])
 
 
 def test_the_azimuth_gauge_mean_is_exact_at_every_polar_angle():

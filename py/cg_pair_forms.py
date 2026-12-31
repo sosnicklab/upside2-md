@@ -87,6 +87,29 @@ def cardinal_cubic_basis(x: np.ndarray, count: int) -> torch.Tensor:
     return torch.tensor(value)
 
 
+def core_envelope(distance_ang: np.ndarray) -> np.ndarray:
+    """`x^2 (3 - 2x)` below the first knot and 1 at or beyond it, `x = r / KNOT_SPACING_ANG`.
+
+    The radial spline is clamped flat below its first knot, and the left end condition `c[0] = c[2]` fixes
+    the slope there rather than the value. A product term is a radial amplitude times a function of the
+    unit vector between the beads, so a constant amplitude times a direction-dependent factor has no limit
+    at `r = 0`: the unit vector's Cartesian derivative is `(I - n n^T) / r` and the tangential force grows
+    as `1/r`. Measured on the built tables that reaches 69,212 E_up/A at 0.1 A on HIS5-ILE0
+    (`upside4/findings.md` 4.20).
+
+    This is the envelope `src/bead_interaction.h` already applies to its angular-weighted term, meeting the
+    clamp's value and zero slope at `x = 1`. It belongs to the form rather than to the kernel: a kernel
+    that damped what the file does not would disagree with the table it reads, and the gate would then
+    measure something the simulation does not feel.
+
+    What it multiplies is each product's deviation from its own angular mean, not the product
+    (`form_energy`), because the gauge's offset is folded back in coefficient space and damping the whole
+    product would leave that fold-back unpaid below the knot, up to 2,654 E_up on HIS5-ILE0.
+    """
+    x = np.asarray(distance_ang, dtype=float) / KNOT_SPACING_ANG
+    return np.where(x < 1.0, x * x * (3.0 - 2.0 * x), 1.0)
+
+
 class RadialSpline(NamedTuple):
     """A radial table of the engine's, zero in value and slope at `cutoff_ang` and, when `start_ang` is
     given, identically zero below it.
@@ -221,6 +244,10 @@ ANGULAR_TABLES = {
     "azimuth_a": (AzimuthSpline(), "azimuth_a", "cos_polar_a"),
     "azimuth_b": (AzimuthSpline(), "azimuth_b", "cos_polar_b"),
 }
+# A cosine table's mean weight costs a 4001-row design to build and never changes, and both `product_mean`
+# and `stored_table_energy` want it once per product per call. The engine precomputes the same vectors at
+# load for the same reason.
+ANGULAR_MEAN_WEIGHT = {name: table.mean_weight for name, (table, _, _) in ANGULAR_TABLES.items()}
 
 
 def angular_design(name: str, coordinates: Dict[str, np.ndarray]) -> torch.Tensor:
@@ -277,7 +304,8 @@ def form_splines(form: str, radial: RadialSpline) -> Dict[str, object]:
 
 def pose_features(coordinates: Dict[str, np.ndarray], radial: RadialSpline) -> Dict[str, torch.Tensor]:
     """The design matrices each form's tables read, from the six pose coordinates."""
-    features = {"radial": radial.design(coordinates["distance_nm"] / ANGSTROM_TO_NM)}
+    distance_ang = np.asarray(coordinates["distance_nm"]) / ANGSTROM_TO_NM
+    features = {"radial": radial.design(distance_ang), "core": torch.tensor(core_envelope(distance_ang))}
     for name in ANGULAR_TABLES:
         features[name] = angular_design(name, coordinates)
     return features
@@ -298,19 +326,27 @@ def stored_table_energy(form: str, coefficients: np.ndarray, radial: RadialSplin
     tables = form_splines(form, radial)
     count = radial.coefficient_count
     distance = np.asarray(coordinates["distance_nm"]) / ANGSTROM_TO_NM
-    basis = cardinal_cubic_basis(np.clip(distance / KNOT_SPACING_ANG, 1.0, count - 2), count).numpy()
-    angular = {name: angular_design(name, coordinates).numpy() for name in list(tables)[1:]}
+    basis = cardinal_cubic_basis(np.clip(distance / KNOT_SPACING_ANG, 1.0, count - 2), count).cpu().numpy()
+    angular = {name: angular_design(name, coordinates).cpu().numpy() for name in list(tables)[1:]}
+    envelope = core_envelope(distance)
 
     value = basis @ coefficients[:count]
     offset = count
     for _ in range(FORM_PRODUCTS[form]):
-        term = basis @ coefficients[offset:offset + count]
+        amplitude = basis @ coefficients[offset:offset + count]
         offset += count
+        factor = np.ones(len(distance))
+        mean = 1.0
         for name, design in angular.items():
             width = tables[name].coefficient_count
-            term = term * (design @ coefficients[offset:offset + width])
+            block = coefficients[offset:offset + width]
+            factor = factor * (design @ block)
+            mean = mean * float(ANGULAR_MEAN_WEIGHT[name].cpu().numpy() @ block)
             offset += width
-        value = value + term
+        # The gauge's offset is folded into the isotropic table in coefficient space, so what the envelope
+        # may damp is the product's deviation from its own mean: this collapses to that fold-back plus
+        # `envelope * amplitude * (factor - mean)`, exactly the fitted form (`core_envelope`).
+        value = value + amplitude * (envelope * factor + (1.0 - envelope) * mean)
     if offset != len(coefficients):
         raise ValueError("%s reads %d coefficients, not the %d stored" % (form, offset, len(coefficients)))
     return value
@@ -320,10 +356,12 @@ def free_parameter_count(form: str, radial: RadialSpline, exchange_symmetric: bo
     """The numbers the fit moves, which is fewer than the engine stores: the radial tables' end conditions
     are constraints, not parameters, and an exchange-symmetric pair shares each table with its partner."""
     tables = form_splines(form, radial)
-    shared = ("polar_b", "azimuth_b") if exchange_symmetric else ()
+    paired = exchange_symmetric and not FORM_PRODUCTS[form] % 2
+    shared = ("polar_b", "azimuth_b") if exchange_symmetric and not paired else ()
     per_product = sum(table.free_count for name, table in tables.items()
                       if name != "radial" and name not in shared)
-    return radial.free_count + FORM_PRODUCTS[form] * (radial.free_count + per_product)
+    products = FORM_PRODUCTS[form] // 2 if paired else FORM_PRODUCTS[form]
+    return radial.free_count + products * (radial.free_count + per_product)
 
 
 def stored_coefficient_count(form: str, radial: RadialSpline) -> int:
@@ -375,13 +413,14 @@ def product_mean(form: str, product: List[torch.Tensor]) -> torch.Tensor:
     bound = torch.tanh if FORM_BOUNDS_ANGULAR[form] else (lambda x: x)
     mean = torch.ones((), dtype=product[0].dtype)
     for name, free in zip(angular_names(form), product[1:]):
-        mean = mean * (ANGULAR_TABLES[name][0].mean_weight @ bound(free))
+        mean = mean * (ANGULAR_MEAN_WEIGHT[name] @ bound(free))
     return mean
 
 
 def form_energy(form: str, params: List[List[torch.Tensor]], features, index) -> torch.Tensor:
     """The form's energy (kT) at the given poses: an isotropic radial table plus its products, each product
-    read against its own angular mean so the two are not redundant (`product_mean`)."""
+    read against its own angular mean so the two are not redundant (`product_mean`), and each deviation
+    from that mean damped to zero inside the first knot (`core_envelope`)."""
     bound = torch.tanh if FORM_BOUNDS_ANGULAR[form] else (lambda x: x)
     value = features["radial"][index] @ params[0][0]
     for product in params[1:]:
@@ -392,7 +431,8 @@ def form_energy(form: str, params: List[List[torch.Tensor]], features, index) ->
         if FORM_USES_AZIMUTH[form]:
             angular = angular * (features["azimuth_a"][index] @ bound(product[4])) \
                               * (features["azimuth_b"][index] @ bound(product[5]))
-        value = value + (features["radial"][index] @ product[0]) * (angular - product_mean(form, product))
+        value = value + features["core"][index] * (features["radial"][index] @ product[0]) \
+            * (angular - product_mean(form, product))
     return value
 
 
@@ -406,10 +446,9 @@ def _initial_parameters(form, radial, rng, previous=None, previous_form=None,
     loses moved into the product's radial table, and a bounded parent read by an unbounded child is passed
     through tanh.
 
-    `exchange_symmetric` makes each product's second polar and azimuth tables the same tensor as its first,
-    which is what a pair of identical beads requires: the two beads carry no labels, so `E(i,j)` must equal
-    `E(j,i)`, and `check_compatible` in `src/interaction_graph.h` enforces it by reading a homotypic pair's
-    one stored table as both orders and refusing a set whose two angular blocks differ.
+    `exchange_symmetric` makes the form's energy invariant under swapping the two beads, which a pair of
+    identical beads requires: they carry no labels, so `E(i,j)` must equal `E(j,i)`. How it does that
+    depends on how many products the form has, and `_tie_exchange` says why.
     """
     n_radial = radial.free_count
     bounded = FORM_BOUNDS_ANGULAR[form]
@@ -439,14 +478,52 @@ def _initial_parameters(form, radial, rng, previous=None, previous_form=None,
             product.append(unit(AZIMUTH_COEFFICIENTS) if carried else
                            unit(AZIMUTH_COEFFICIENTS) + noise(AZIMUTH_COEFFICIENTS, 0.3))
         product = product[: 6 if FORM_USES_AZIMUTH[form] else (4 if FORM_USES_TWIST[form] else 3)]
-        if exchange_symmetric:
-            product[2] = product[1]
-            if FORM_USES_AZIMUTH[form]:
-                product[5] = product[4]
         params.append(product)
+    if exchange_symmetric:
+        _tie_exchange(form, params)
     for table in free_tables(params):
         table.requires_grad_()
     return params
+
+
+def _tie_exchange(form: str, params) -> None:
+    """Make the form's energy invariant under exchanging the two beads, in the way its product count allows.
+
+    With an odd number of products the only way is to give each product one tensor for both of its polar
+    tables and one for both of its azimuths, so every product is separately symmetric. With an even number
+    there is a better way: pair them, so product `2m+1` is product `2m` read with the beads exchanged. The
+    pair shares one radial and one twist table, both already symmetric in the two beads, and product `2m+1`
+    holds product `2m`'s polar and azimuth tables in the opposite slots. Since the pose coordinates
+    themselves exchange, `cos_polar_a` with `cos_polar_b` and `azimuth_a` with `azimuth_b`, each half of the
+    pair maps onto the other and their sum is invariant while neither half need be.
+
+    Why that matters: tying inside a product forbids a single product from carrying a T-shaped dimer, one
+    ring face-on and the other edge-on, together with its mirror, which is the arrangement two aromatics
+    actually take. The cost was measured on the 2026-12-30 build, where only the diagonal state pairs are
+    fitted this way: every diagonal pair of PHE-PHE, TYR-TYR, HIS-HIS and TRP-TRP came out worse than every
+    off-diagonal pair of the same residue pair, HIS-HIS at 0.199-0.238 of null against 0.098-0.126 with no
+    overlap at all (`findings.md` 4.18).
+
+    The stored vector is unchanged: all of the form's products are still written out, product `2m+1`
+    carrying product `2m`'s tables in the swapped slots, so the engine reads a plain table of the form's own
+    width and needs no knowledge of the pairing to evaluate it. What the engine does need is a compatibility
+    check that accepts this structure rather than demanding each product's two angular blocks be equal.
+    """
+    products = params[1:]
+    if len(products) % 2:
+        for product in products:
+            product[2] = product[1]
+            if FORM_USES_AZIMUTH[form]:
+                product[5] = product[4]
+        return
+    for m in range(0, len(products), 2):
+        first, second = products[m], products[m + 1]
+        second[0] = first[0]
+        second[1], second[2] = first[2], first[1]
+        if FORM_USES_TWIST[form]:
+            second[3] = first[3]
+        if FORM_USES_AZIMUTH[form]:
+            second[4], second[5] = first[5], first[4]
 
 
 def free_tables(params) -> List[torch.Tensor]:

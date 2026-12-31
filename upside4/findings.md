@@ -28,6 +28,9 @@ the lessons kept. Section 4 onward is the redesign.
 - **Evolutionary $\sigma(1 - \sigma)$ search bridge overlap rule (2026-12-26):** Verified on the 10 kT double well that a 4 kT wrong-way bridge (`br_k = 2.0`) gives `min_acc = 0.337`, 185 round trips, and exact unbiased MBAR $\Delta G$ at $\sigma = 0$ (`err = 0.092 kT`), whereas an 8 kT bridge (`br_k = 4.0`) drops `min_acc` to 0.057 and starves mixing. Keep bridge energies moderate so adjacent-rung swap acceptance stays >= 0.25.
 - **MPS performance:** Replacing 4D/5D `einsum` in `LocalTriangleUpdate` and `LocalGeometricPointAttention` with batched `torch.matmul` lowers cleanly to Metal GEMM and CUDA Tensor Cores; `AdaLNZero` adds essentially zero latency overhead.
 - **Cluster venv compatibility:** Neither `/beagle3/trsosnic/yinhan/boltz_hdx/.venv` (torch 2.14.1+cu126) nor `/project/trsosnic/yinhan/bioemu2_hdx/.venv` (torch 2.13.0+cu126) has `h5py`. Packing datasets into a single `.pt` bundle via `upside4/build_dataset.py` uses 1 inode and reuses those read-only CUDA venvs with zero new package installs.
+- **The one cluster venv that runs the pair-table builder** is the shared deployment's, `/beagle3/trsosnic/yinhan/upside2-md/.venv`: python 3.9.18 with torch 2.6.0+cpu, h5py 3.14.0, numpy 1.23.5, scipy 1.13.1, and `torch.set_default_device` supported (verified 2026-12-30 under `env_shared.sh`). It is used read-only, with `PYTHONPATH` overridden to this branch's `py/`, so no job touches the Upside 2 tree. The Upside 3 tree's venv has h5py but no torch; the two CUDA venvs have torch but no h5py, so no GPU environment can run the builder as it stands.
+- **The gauge bounds the exactly flat direction, not the nearly flat one** (2026-12-30). `product_mean` centres each product on its angular mean over the uniform measure, which kills the direction that is exactly flat; where `A1 A2` is merely *almost* constant on the drawn sample, LBFGS still walks it. CYS-CYS state pair 2,2 came out with `V_iso` and `V_prd` tracking each other at 7.5e4 E_up under one sample and at 70 and 111 E_up under another. The consequence is confined to the repulsive core: both tables carry the same 0.25 kT median error against the reference over 30,000 poses inside 7 A and agree to 10 kT at 5 to 7 A, and the float32 step at 7.5e4 E_up is 0.0045 E_up, far under the fit's own error. Recorded as a precision wrinkle rather than a defect; the magnitude is sample luck, not design. **The PMF gate does not cover it:** `cg_pair_gate.py` casts to float64 and compares energies over the poses a pair visits, so it sees neither the force, where float32's step at 7.5e4 E_up is about 0.05 E_up/A, nor the core inside the shells it reports. `cg_pair_build.py --merge` therefore runs `audit_tables`, which reports max|coefficient| per group with the table that holds it and the isotropic table's value at the innermost knot (0.7 A) with a count of any that are not positive. On CYS-CYS it reads 7.5e4 on CYS2-CYS2 under the old seeding against 864 under the new, with `V_iso` positive at 0.7 A in both.
+- **A CPU job longer than about two hours does not run on the Mac** (user, 2026-12-30). It is sharded and submitted to midway2 `broadwl`. The 8.6 h first build and the 22 h rebuild of the CG-DM pair tables should both have gone to the cluster; the Mac is for smoke tests, single-pair checks and the test suite. Estimate wall time from one timed item before launching anything.
 - **`ff3.0` (`f34_03`) target baselines (for head-to-head comparison):**
   - 44-domain panel: mean TM `0.704`, TM > 0.5 `0.940`, trimmed CA-RMSD median `1.89 A` / mean `2.02 A`.
   - 89-domain mdCATH panel: mean TM `0.760`, TM > 0.5 `0.982`, trimmed CA-RMSD median `2.71 A` / mean `2.83 A`.
@@ -779,3 +782,253 @@ against a heterotypic pair's 64, one shared cosine table fewer.
 - **A helper that takes one dimension and assumes another will be wrong eventually.** `_width(form)` read
   the form from its caller and the radial range from a constant, so it was correct for every short table
   and wrong for the one long one.
+
+### 4.18 Tying a product's two angular tables costs the diagonal state pairs (2026-12-31)
+
+A homotypic bead pair must satisfy `E(i,j) = E(j,i)`, and the first fix for that gave each product one
+tensor for both of its polar tables and one for both of its azimuths. That is more than symmetry asks for.
+It forbids a single product from carrying a T-shaped dimer, one ring face-on and the other edge-on,
+together with its mirror, which is the arrangement two aromatics actually take.
+
+The cost shows because only the diagonal state pairs are fitted that way: `exchange_symmetric` is
+`residue_a == residue_b and state_a is state_b`, so `PHE0-PHE1` is fitted free while `PHE2-PHE2` is tied.
+On the 2026-12-30 build **every diagonal pair of all four homotypic aromatics came out worse than every
+off-diagonal pair of the same residue pair**, with HIS-HIS showing no overlap at all: 15 off-diagonal
+values in 0.098 to 0.126 of null against 6 diagonal in 0.199 to 0.238.
+
+| | tied (`all_v2.h5`) | paired | off-diagonal neighbours |
+| --- | --- | --- | --- |
+| HIS4-HIS4 | 0.202 / 0.850 kT | **0.093 / 0.480** | 0.098 to 0.126 |
+| PHE2-PHE2 | 0.488 / 3.205 kT | **0.202 / 1.572** | 0.107 to 0.185 |
+
+The PMF gate puts it more plainly than the held-out residual does, because the tying error sits in the
+contact region the gate weighs. `PHE2-PHE2` goes from `W_max` +4.468 kT at 4.375 A to +1.586 at 6.825, and
+`HIS4-HIS4` from -2.786 at 4.375 to +0.895 at 6.825. Both worst errors move out of the contact region and
+onto the 7 A split seam, which is the residual 4.14 already records for every pair. HIS-HIS drops under
+the 1.5 kT cut outright, so the paired form removes two of the eleven F4b pairs that were over it.
+
+The repair is to pair the products instead of tying inside them: for a form with an even product count,
+product `2m+1` is product `2m` read with the beads exchanged, sharing its radial and twist tables, which
+are already symmetric in the two beads, and holding its polar and azimuth tables in the opposite slots.
+Because the pose coordinates exchange as well, each half maps onto the other and the sum is invariant
+while neither half need be. Exchange symmetry is then exact to 1e-12 rather than approximate, and
+HIS4-HIS4 ends up better than the best off-diagonal pair of its own residue pair. The off-diagonal control
+HIS4-HIS5 moved 0.098 to 0.110, which is the new sampling and not the form, since an off-diagonal pair is
+not exchange-symmetric and its fit is untouched.
+
+**The full rebuild of all eight homotypic F4b residues confirms the claim and bounds it.** Gated on
+`runs/cg_dm_v3/all_v3.h5`, the diagonal `W_max` values close onto one band wherever a residue had an
+outlier and do not move where it did not: HIS from 0.822 to 2.037 with one at -2.786 becomes 0.853 to
+0.895, PHE from 1.584 to 4.468 becomes 1.590 to 1.923, TYR from 1.177 to 2.829 becomes 1.222 to 1.409,
+while CYS, LYS, MET and TRP, whose diagonals were already level with their off-diagonal pairs, move by
+under 0.08 kT. The `deep` column follows (PHE2-PHE2 +0.890 to +0.257, TYR3-TYR3 +0.964 to +0.376). So the
+tying error was real and only ever lived on the diagonal pairs of residues whose dimers need the
+asymmetric product; it was never a general improvement to the form, and a residue whose diagonals already
+matched its off-diagonals had nothing for it to recover.
+
+The stored vector keeps the form's own width, 660 for F4b, since all eight products are still written with
+`2m+1` carrying `2m`'s tables in the swapped slots. **The engine must not check this by comparing each
+product's two angular blocks.** That test passes only for the tied form and would refuse the paired one;
+what makes the paired table symmetric is the relation between products `2m` and `2m+1`.
+
+M1.6's compatibility check therefore has to accept two relations, one per kind of pair (user, 2026-12-31).
+`is_compatible` is handed `p_ij` and `p_ji` for a heterotypic pair but the same block twice for a homotypic
+one, so per product pair `(2m, 2m+1)` it must accept **either** a direct slot match,
+`swap_ab(p1[k]) == p2[k]`, which is the heterotypic case and the tied homotypic case, **or** a crossed pair
+match, `swap_ab(p1[2m]) == p2[2m+1]` with its converse, which is the paired form here. Either makes the
+product multiset invariant under the exchange, so the sum is symmetric. A heterotypic pair cannot satisfy
+the crossed match, since its eight products are fitted free and `2m` and `2m+1` hold different radial and
+twist tables, so a check written for the pairing alone refuses every heterotypic table. The details are in
+`plan.md` M1.6 3, including that the writer maps slot `k` to slot `k` and that `is_compatible` has to
+return `false` where the present one throws.
+
+**Both branches are load-bearing, and that is measured, not argued.** Running the rule over every one of
+the 3,570 tables in the installed file, with `p_ji` built by the writer's convention for a heterotypic
+pair and the same block passed twice for a homotypic one, each class is accepted by exactly one branch and
+bitwise: **1,986 heterotypic F4b pairs by the direct match only, 42 homotypic F4b pairs by the crossed
+match only**, with the 1,500 heterotypic and 42 homotypic F0b pairs direct, F0b having one product and so
+no pairing to cross. So a check written for the crossed relation alone refuses all 1,986 heterotypic F4b
+tables and one written for the direct relation alone refuses all 42 paired homotypic ones. Neither branch
+is a defensive extra for a case that might arise; each is the only route for its own half of the file.
+
+The paired form has fewer free parameters than the tied one, 321 against 417 for a homotypic F4b pair, so
+this is not a case of more parameters fitting better: four products that may be asymmetric beat eight that
+may not.
+
+**Lesson.** The first test written for exchange symmetry asserted `product[2] is product[1]`, the
+mechanism, and would have refused the better mechanism outright. The property is `E(i,j) = E(j,i)` in the
+energy; assert that, and assert the structure only as a separate statement about the form in hand. This is
+the third time in this work that a test encoding an implementation detail nearly froze a defect in place,
+after the pole-damping tests of 4.17.
+
+### 4.19 The false well is the objective's measure, not a stuck fit (2026-12-31)
+
+The 2026-12-30 build left one false well in 3,570 bead pairs: `ARG1-ARG3`, the table's own PMF minimum
+2.714 kT below the derivation at 5.075 A. The first reading was a fit that had not converged, since its
+held-out residual was 1.094 of null against 0.109 to 0.438 on every other `ARG-ARG` state pair. Refitting
+the pair at `max_iter` 1000 moved the held-out to 0.428 and the well vanished. It reappeared at
+`ARG1-ARG4`, 1.708 kT deep **at the same 5.075 A**, on a state pair whose held-out residual is 0.299 and
+whose RMS is 0.162, both unremarkable.
+
+Three measurements say what is happening.
+
+* **The iteration cap is not the cause.** The same sample fitted at `max_iter` 600 and 1000 gives
+  `ARG1-ARG4` held-out 0.299 against 0.299, RMS 0.163 against 0.162, and a well at the same 5.075 A in
+  both, 1.158 kT deep against 1.708. `ARG1-ARG3` is clean at either cap. What changed between the shipped
+  build and the refit is the pose stream, 134,863 poses against 134,635: the identity-keyed seeding of
+  4.18's rebuild, not the optimiser. The cap moves the depth; the draw moves which pair has it.
+* **The well is carried by poses the fit is allowed to get wrong.** In the 5.075 A shell, 23% of poses sit
+  more than 2 kT below the derivation, and those poses carry 81% of the shell's Boltzmann weight. After the
+  refit of `ARG1-ARG3` the same 21% of poses are still more than 2 kT low; their weight share is 3.4%. The
+  refit did not fit those poses, it lifted the whole table about 1 kT until they stopped dominating, which
+  is why that pair's error turned into a uniform +1.0 to +1.2 kT over-repulsion from 3.3 to 4.7 A.
+* **The objective cannot see the shell.** Per-shell symmetrised relative entropy on the pair that has the
+  well peaks at the well: 7.42 at 5.075 A and 6.92 at 5.425, against 1.41 to 3.24 on either side. On a
+  clean pair of the same residue pair the same quantity decays monotonically out from the wall, 6.75 at
+  3.325 A to 0.21 at 7.175, and reads 0.85 where the other reads 7.42.
+
+The fit minimises **one** symmetrised relative entropy normalised over the whole pose sample at once, and
+that sample spans every radius out to the pair cutoff, 50 shells for `ARG-ARG`. The contact region carries
+almost all of the measure, so a shell at 5 A can sit 2 kT low for almost nothing. The gate instead measures
+one Boltzmann average per 0.35 A shell. A fit can therefore be excellent on the objective and still invent
+an attractive minimum inside the real repulsive wall, and which state pair it happens to is a property of
+the draw.
+
+Two consequences for how this is worked.
+
+* **Refitting relocates the well, it does not remove it.** Reaching zero false wells by reseeding is
+  reaching it by luck, and the project's rules forbid making a check pass that way. The repair of the 17
+  type pairs in `upside4/cluster/repair_tasks.txt` was worth running for what it does fix, the nine F0b
+  promotions and 4.18's eight homotypic pairs, but it was never the fix for this, and it predicted its own
+  outcome below.
+* **The builder's own diagnostics do not detect it.** `ARG1-ARG4` is normal on held-out residual, on RMS
+  and on the past-7 A error, and carries a 1.7 kT false well. Only the PMF gate sees it. Any claim that a
+  table is sound rests on the gate, never on the fit log.
+
+**The obvious fix is wrong, and provably so.** Normalising the objective per radial shell looks like the
+answer, since it is the same divergence on the measure the table is used on. It cannot work: a relative
+entropy between two Boltzmann distributions normalised inside a shell is invariant to adding a constant to
+the model energy throughout that shell, because a softmax is shift-invariant. A per-shell objective
+therefore leaves one free radial offset per shell, 50 of them for `ARG-ARG`, and charges nothing for any of
+them. A probe that fitted `ARG1-ARG4` that way drove the 1.225 A shell to 146 kT below the derivation while
+the 3.3 to 7 A profile stayed within 0.26 kT. The single global normalisation is what ties the radial
+offsets together, so the measure cannot simply be replaced; the probe is in the scratchpad and is not
+faithful to the builder in any case, since it reproduced neither the sample growth (30,000 poses against
+134,635) nor the cross-validated smoothness weight, and its control did not reproduce the well.
+
+So there is no cheap objective change in hand, and the well stays a **known residual of the CG-DM base**
+with its mechanism recorded here, not something to reseed away. Anything beyond that waits for M1's
+correction term, which is fitted against data and is where a 2 kT error in one shell of one state pair is
+supposed to be absorbed.
+
+**The repair confirmed the mechanism a third way.** `ARG-ARG` was rebuilt in it, on the paired-product
+form and on a stream keyed to the repair's own identity. The 12-30 well is gone: `ARG1-ARG3` reads `W_max`
++0.666 and `deep` -0.055, against -2.714 for both. Two wells took its place on state pairs that were clean
+before, `ARG1-ARG4` at -0.796 and 5.425 A, the pair and radius the `max_iter` experiment above already
+produced, and `ARG3-ARG3` at -1.648 and 6.475 A. So the draw moves which state pair has the well, the
+iteration cap moves its depth, and a change of form moves it as well: three handles, none of them the
+cause, exactly as a property of the measure rather than of any one fit. The force field is better by every
+aggregate the gate reports (deepest well -2.714 to -1.648, worst `W_max` 4.468 to 3.600, type pairs over
+the 1.5 kT cut 20 to 10) and still carries two `ARG-ARG` wells instead of one. Counting wells is therefore
+not the acceptance number; their depth against what the correction can absorb is.
+
+One thing the repair does settle. `TRP-TRP` reads 2.19 to 2.28 kT on **all 36** of its state pairs, before
+and after, diagonal and off-diagonal alike, and the paired form moved it by 0.04 kT where it moved `PHE`'s
+diagonal by 2.9. A residual that uniform across a residue's whole rotamer set is the form failing to
+represent that residue's contact wall, not a fit that went wrong, so it will not yield to any reseeding or
+richer sampling and belongs to the correction. `PHE-TRP` at 3.600 kT, the force field's worst row, is the
+same thing between two different aromatics.
+
+### 4.20 Below the first knot the built form is not the engine's spline (2026-12-31)
+
+M1.6 starts by asking what energy the C++ has to evaluate, and the answer is `stored_table_energy`, which
+reads the stored coefficients through the plain basis:
+
+    E(r, O) = B(r).c_iso + sum_k (B(r).c_k_rad) * prod_t (D_t(O).c_k_t)
+
+with `B` the cardinal cubic basis at `clip(r/0.7, 1, count-2)`, which is the engine's own
+`clamped_deBoor`. Two things in the fit are **not** in that expression: `tanh`, which `FORM_BOUNDS_ANGULAR`
+applies to the free angular parameters, and `product_mean`, which the gauge subtracts. Both are folded into
+the stored coefficients at write time, `tanh(free)` into the angular tables and the mean offset into the
+isotropic radial one, so the engine evaluates the plain product form and must not reapply either.
+
+Reading it that way exposes a defect the builder inherited. The left end condition is `c[0] = c[2]`, which
+makes the slope continuous at the first knot, not the value, so the clamped spline is **flat at a nonzero
+value** below 0.7 A. A product term is a radial amplitude times a function of the unit vector between the
+beads, and a constant amplitude times a direction-dependent factor has no limit at `r = 0`: the unit
+vector's Cartesian derivative is `(I - n n^T)/r`, so the tangential force grows as `1/r`. This is 3.17
+again, which the engine already solves for `PosQuadSplineInteraction` by multiplying the angular-weighted
+term by `x^2 (3 - 2x)`, `x = r/0.7`, below the first knot (`src/bead_interaction.h:65`), meeting the
+clamp's value and zero slope at `x = 1`.
+
+Measured on the installed table, with 4,000 orientations per radius:
+
+| pair | form | spread of E over orientations | at 0.70 A | at 0.35 A | at 0.10 A |
+| --- | --- | --- | --- | --- | --- |
+| HIS5-ILE0 | F0b | 6,920 E_up, flat in r | 9,886 | 19,817 | 69,212 E_up/A |
+| PHE2-PHE2 | F4b | 25.2 | 36.0 | 71.3 | 265.7 |
+| ARG1-ARG1 | F4b | 12.6 | 18.1 | 35.0 | 127.5 |
+| SER0-SER0 | F0b | 0.0 | 0.0 | 0.0 | 0.1 |
+
+The energy is flat in `r` there, as the clamp says, while its angular spread does not change, so the
+tangential force is exactly `spread/r` and diverges. `SER0-SER0` is the harmless case: its product term is
+near zero, so the energy there is purely isotropic and carries no tangential force at all.
+
+**The fit does see inside the first knot, through the reverse term, and the first reading of this was
+wrong.** The builder samples the region rarely, 10 to 36 poses in 200,000, and the derivation there is 1.8e7
+to 5.4e19 kT above the sample minimum, so the *reference* side carries a weight share of about 1e-307. That
+is not the objective. `symmetrised_relative_entropy` adds `KL(q||p)`, whose per-pose term is
+`q_i (log q_i - log p_i)`, and `log p_i` inside the knot is 1e9 to 1e16: the model's own small weight is
+multiplied by the reference energy. Measured against the installed tables, three poses in 60,000 carry
+**0.67% of the objective on ARG1-GLN0** and 0.41% on ARG1-ARG1.
+
+Whether it bites is decided by the pair's core height, since that sets `q_i`:
+
+| pair | core (kT) | in-knot share of the objective | objective shift from the envelope |
+| --- | --- | --- | --- |
+| ARG1-GLN0 | 9.6 | 6.7e-3 | 1.4e-3 |
+| ARG1-ARG1 | 36.2 | 4.1e-3 | 2.5e-3 |
+| HIS4-HIS4 | 30.8 | 2.3e-5 | 9.2e-3 |
+| PHE2-PHE2 | 56.8 | 3.5e-19 | 0 |
+| HIS5-ILE0 | 30,424 | 0 | 0 |
+
+So the envelope is not invisible to the fit and **a rebuilt table would differ slightly**. It is still not
+worth a rebuild, for a weaker and measured reason rather than the one first given: the shift is at most
+0.92% of the objective on any pair tried, and on every pair where it differs at all the enveloped form
+scores **better** with the coefficients already stored, so the installed tables sit within that margin of
+the enveloped optimum rather than being detuned by it.
+
+The penalty itself is worth seeing clearly, because it says what the fit does with the region. Three poses
+at radii no simulation reaches carry up to 0.67% of the objective purely because the reverse-KL multiplier
+is the reference energy. With the envelope the only thing the fit can move in response is the core height,
+`V_iso(0.7 A)`, which is the physically meaningful knob; without it the fit can also contort the angular
+products to dodge individual poses, which is fitting numerical noise. The envelope improves the
+conditioning of the fit as well as the forces.
+
+**Where the envelope goes is the whole point.** Putting it only in the C++ kernel would be a clamp that
+makes the engine disagree with the file it reads, which the spline-table rule forbids and which would also
+make the gate measure something the simulation does not feel. It goes in the **form**, so the builder, the
+gate and the kernel evaluate one definition.
+
+**The naive envelope is wrong, because it breaks the gauge.** `fitted_coefficients` folds the
+`product_mean` offset back in coefficient space, `c_iso <- c_iso - sum_k <A_k> c_k_rad`, which is exact
+only because the isotropic and product radial tables go through the same plain spline. Damping the product
+term alone leaves `(1 - env) sum_k <A_k> R_k(r)` unfolded, and measured over the installed file that
+reaches **2,654 E_up at `r -> 0` on HIS5-ILE0** (median 0.685, p99 45.0), which is a real error in the
+potential rather than a rounding one.
+
+**Damp the product's angular deviation toward its own mean instead**, which keeps the fold-back exact:
+
+    E = B(r).c_iso + sum_k (B(r).c_k_rad) [ env(r) A_k + (1 - env(r)) m_k ],   m_k = <A_k>
+
+Substituting the stored `c_iso` collapses this to `B.c_iso_fit + sum_k env (B.c_k_rad) (A_k - m_k)`, the
+fitted form with the envelope on the gauge-centred deviation, so it is exact at every radius with **no
+refit and no change to the file layout**. At and beyond the first knot `env = 1` and it is the plain form.
+Below it every `m_k` term cancels and the energy is **exactly the fitted isotropic table**: flat in `r`,
+independent of orientation, and so carrying no tangential force at all. Measured over all 3,570 tables
+that core plateau is positive everywhere, minimum 10.567 E_up on GLU0-LYS1, so the core stays repulsive.
+
+`m_k` is a product of per-table means, each a fixed weight vector against the stored angular coefficients
+(`mean_weight` for a cosine table, `1/count` for an azimuth one, which is why the azimuth's damping was
+built to make that mean exact at every polar angle, 4.17). It is a constant per bead pair and product, so
+the engine computes it once at load, not per edge.

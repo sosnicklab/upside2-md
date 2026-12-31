@@ -76,38 +76,145 @@ labels on 90 force-labelled proteins, and atomistic springs capping dt at 3 fs. 
       letting a later shard replace a pair; the four Lys-carboxylate wells of 120 to 519 kT and ASN0-MET2's
       13 kT are gone (0.37 to 0.52 kT), with the RMS unmoved and an untouched control unchanged.
       Backup of the pre-repair file: `parameters/cg_dm/sidechain_pair.h5.bak`.
-- [ ] **M1.5c** The force field is rebuilt on the gate that measures what a simulation feels
-      (`findings.md` 4.14). Three defects were found and two are fixed in the builder; the third is
-      recorded above as the split's cost.
-      1. The long-range objective is least squares on the uniform-pose measure. Done.
-      2. The form map is re-decided by the PMF gate at the user's 1.5 kT cut, which needed an F0b table
-         for every pair first. The all-F0b build and its gate are done and put **72 of 171 residue
-         pairs (1,830 of 3,570 bead pairs) over the cut**, every one of the 11 false wells among them.
-         Done, and the map stands; the tables built from it were discarded with M1.5d's four defects.
-- [ ] **M1.5d** The four defects an independent audit found in the built tables, each reproduced before it
-      was fixed and each now covered by `tests/test_cg_pair_tables.py` (`findings.md` 4.16): the unit
-      conversion applied to the angular tables, F4b's undamped azimuth at the poles, homotypic tables
-      fitted asymmetrically, and the radial tables' flat direction. All four are fixed and the whole force
-      field is being rebuilt in one pass from 2026-12-30 01:54. The build that was running when the audit
-      landed was stopped at 310 of 1,830 fits and discarded.
-- [ ] **M1.5e** A second audit found the azimuth damping of M1.5d too blunt and `/long/correction` written
-      at the short table's width (`findings.md` 4.17). Both fixed and tested one at a time, each verified
-      against the defect before the next was touched; the 00:38 rebuild was stopped at 40 of 3,570 fits.
-      3. Two file-layout defects fixed: `merge_tables` wrote the `short` group's attributes onto
-         `short/f0b` and `short/f4b` instead, so a merged file did not have a shard's layout, and
-         `/long/form` held each residue pair's *short* form beside `/long`'s own `form` attribute. The
-         dataset is redundant with the `f0b` and `f4b` subgroups and is gone. Re-merging the existing
-         shards through the fixed writer left every table bit-identical.
-- [ ] **M1.6** The engine side: `src/` reads the two tables and the correction. F4b's eight products with
-      both azimuths and the 17.5 A long-range pair list are both new to the C++, and the long-range pair
-      list's cost has not been measured.
+- [x] **M1.5c-e** The force field is rebuilt on the gate that measures what a simulation feels, with the
+      defects two independent audits found fixed first, each reproduced before it was fixed, applied and
+      tested one at a time, and each now covered by `tests/test_cg_pair_tables.py` (`findings.md` 4.14,
+      4.16, 4.17). They were: the long-range objective; the unit conversion applied to the angular tables;
+      F4b's undamped azimuth at the poles and then its over-blunt first damping; homotypic tables fitted
+      asymmetrically; the radial tables' flat direction; `/long/correction` at the short table's width; and
+      two file-layout defects in `merge_tables` and `/long/form`. The form map is the PMF gate's at the
+      user's 1.5 kT cut, which needed an F0b table for every pair first: that build put **72 of 171
+      residue pairs (1,830 of 3,570 bead pairs)** over the cut, every one of the 11 false wells among them.
+      The rebuild on that map ran 2026-12-30 01:54 to 23:44 into `runs/cg_dm_v2/all_v2.h5`, 171 pairs and
+      3,570 bead pairs, and is gated (`findings.md` 4.19): `W_max` median 0.381 kT against the shipped
+      build's 0.625, p99 1.980, **20 of 171 pairs over the 1.5 kT cut** against the all-F0b build's 72, and
+      **one false well** against 11.
+- [x] **M1.5f** What the gate on that build sent back, repaired in one array of **17 type pairs, 336 F4b
+      fits, 93 tasks** on midway2 broadwl (`50497426_[0-3]`, 4 nodes x 24 workers, all `COMPLETED 0:0`,
+      longest row 1:39:03), merged onto `all_v2.h5` into `runs/cg_dm_v3/all_v3.h5` and installed over
+      `parameters/cg_dm/sidechain_pair.h5` (the backup beside it is now the 12-29 pre-audit build).
+      1. The **9 pairs the gate promoted from F0b to F4b**, all of them too repulsive at contact
+         (`CYS-MET, ARG-ASN, ARG-VAL, ARG-SER, GLU-THR, HIS-LYS, ARG-GLN, HIS-SER, GLU-SER`): every one
+         now reads under 0.83 kT, from 1.50 to 1.86 before.
+      2. The **8 homotypic F4b pairs** on the paired-product form of `findings.md` 4.18
+         (`ARG, CYS, HIS, LYS, MET, PHE, TRP, TYR`): the form does what it was derived to do and no more.
+         Where a residue had a diagonal outlier the outlier is gone and the diagonals close onto one band
+         (HIS 0.82-2.04 with one at -2.79 becomes 0.853-0.895; PHE 1.58-4.47 becomes 1.59-1.92; TYR
+         1.18-2.83 becomes 1.22-1.41); where they were already uniform nothing moves (CYS, LYS, MET, TRP).
+      3. The merge is arithmetically exact: `short/f0b` 1,740 to 1,542 and `short/f4b` 1,830 to 2,028, a
+         shift of **198**, which is what the 9 promoted pairs' state counts predict, and the 3,234 gate
+         rows outside the 17 type pairs are bitwise unchanged.
+      4. The residuals left for M1's correction, **not** chased here: the 7 A split seam; the aromatic
+         inner wall, now shown to be a representation limit of the form rather than a fit artifact, since
+         `TRP-TRP` reads 2.19-2.28 kT on all 36 state pairs equally and `PHE-TRP` 3.60 is the force field's
+         worst row; and the `ARG-ARG` false well, which the repair moved rather than removed (item 2 of the
+         Revised Decision below, `findings.md` 4.19).
+- [ ] **M1.6** The engine side: `src/` reads the short table, the long table and the correction. F4b's
+      eight products with both azimuths and the 17.5 A long-range pair list are both new to the C++, and
+      the long-range pair list's cost has not been measured.
+      1. **The energy the kernel must evaluate is `stored_table_energy`, exactly** (`findings.md` 4.20):
+         `E = B(r).c_iso + sum_k (B(r).c_k_rad) prod_t (D_t.c_k_t)`, with `B` the cardinal cubic basis at
+         `clip(r/0.7, 1, count-2)`, which is the engine's `clamped_deBoor` already. **Neither `tanh` nor
+         the `product_mean` subtraction appears**: both are fit-side and are folded into the stored
+         coefficients, `tanh(free)` into the angular tables and the mean offset into the isotropic radial
+         one. Reapplying either in the kernel would make the engine disagree with the file. The angular
+         designs are `CosineSpline` for `polar_a`, `polar_b` and `twist` (15 coefficients, cosine mapped
+         to `(cos+1)(count-3)/2 + (count-1)/2`, the existing `angular_coord`) and `AzimuthSpline` for
+         `azimuth_a` and `azimuth_b` (12 coefficients, **periodic** on `[-pi, pi)`, which the engine does
+         not yet have), each azimuth damped by `(1 - cos^2 theta) D + cos^2 theta / count` against its own
+         bead's polar cosine (`findings.md` 4.17).
+      2. **Nothing in the new nodes or readers hardcodes a count.** The residue-type and bead-type counts
+         and the table dimensions are read from the file, off `residue_order`, `bead_order` and each
+         table's own shape, never written as 18, 84, 54, 660 or 84 in the C++ or CUDA. Constant-pH
+         titration adds `ASH`, `GLH`, `HIP`, `LYN` and `CYM` as types of their own and a ligand adds its
+         own bead types, both of which `upside4.md` 3 puts on this same builder with no retraining; a
+         hardcoded count turns each of them into an engine rewrite. The same rule is what lets a future
+         parent force field be swapped in without touching `src/` (`upside4.md` Pillar 1 2).
+         * The distinction that makes this implementable: a **count** (how many residue types, bead types,
+           pairs) is a property of the system and is read; a **width** (54, 660, 84) is a property of the
+           functional form, is a `constexpr` of the form's struct as `PosQuadSplineInteraction` already
+           does, and is **checked** against the dataset's second dimension with both numbers named in the
+           error. A ligand bead type changes the first and never the second.
+      3. **The exchange relation has to hold for heterotypic and homotypic pairs by different routes**
+         (user, 2026-12-31). `interaction_param` is read as a dense `(n_type1, n_type2, n_param)` array
+         covering **both orders** (`src/interaction_graph.h:355`), while the force-field file stores one
+         table per *unordered* bead pair. So the relation appears twice and both halves must agree.
+         * **The writer** fills `p_ji` as `p_ij` with the two beads exchanged: within each product, swap
+           `polar_a` with `polar_b` and `azimuth_a` with `azimuth_b`, leaving radial and twist alone and
+           **leaving the product order alone**. Slot `k` maps to slot `k`.
+         * **The check**, `is_compatible(p1, p2)` (`src/bead_interaction.h:184`, reached from
+           `check_compatible` at `:398` because `symmetric = true`), is given `p_ij` and `p_ji` for a
+           heterotypic pair but **the same block twice** for a homotypic one. It must accept, for each
+           product pair `(2m, 2m+1)`, either
+           - **direct slot match**, `swap_ab(p1[k]) == p2[k]`, which is the heterotypic case, where all
+             eight products are fitted free and `2m` and `2m+1` carry different radial and twist tables,
+             and is also the tied homotypic case; or
+           - **crossed pair match**, `swap_ab(p1[2m]) == p2[2m+1]` and `swap_ab(p1[2m+1]) == p2[2m]`,
+             which is the paired homotypic form of `findings.md` 4.18, where `2m+1` *is* `2m` exchanged.
+
+           Either branch makes the product multiset invariant under the exchange, so the summed energy is
+           symmetric; a block that is neither is refused. Run over the installed file, each class is
+           accepted by exactly one branch and bitwise: 1,986 heterotypic F4b pairs direct, 42 homotypic
+           F4b pairs crossed, 1,500 + 42 F0b pairs direct (`findings.md` 4.18). Testing only the direct
+           match refuses all 42 of the second, and testing only the crossed match refuses all 1,986 of
+           the first.
+         * **`is_compatible` must return `false`, not throw.** The present one throws
+           `"bad angular match"` from inside its angular loop, which cannot be caught and retried, so a
+           disjunction written on top of that shape silently becomes its first branch alone.
+      4. **The `r < 0.7 A` envelope goes into the form, not the kernel, and damps the deviation rather
+         than the product** (`findings.md` 4.20). The left end condition fixes the slope, not the value, so
+         the clamped spline is flat at a nonzero value below the first knot and a product's tangential
+         force grows as `1/r`, reaching 69,212 E_up/A at 0.1 A on HIS5-ILE0.
+         * The naive form of the fix, multiplying each product term by `x^2 (3 - 2x)` as
+           `src/bead_interaction.h:65` does, **breaks the gauge**: `fitted_coefficients` folds the
+           `product_mean` offset back in coefficient space, so damping the product alone leaves
+           `(1 - env) sum_k <A_k> R_k(r)` unfolded, measured at up to 2,654 E_up on HIS5-ILE0.
+         * Use `E = B.c_iso + sum_k (B.c_k_rad) [env A_k + (1 - env) m_k]` with `m_k = <A_k>`, which
+           collapses to the fitted form with the envelope on the gauge-centred deviation and is therefore
+           exact at every radius. Below the first knot the energy is exactly the fitted isotropic table,
+           flat and orientation-free, and that core plateau is positive on all 3,570 tables (minimum
+           10.567 E_up).
+         * `m_k` is a fixed weight vector against the stored angular coefficients, constant per bead pair
+           and product, so it is computed once at load and never per edge.
+         * It goes into `stored_table_energy` and `form_energy` in `py/cg_pair_forms.py` as well as the
+           kernel, so the gate measures what the simulation feels; a kernel-only version would be a clamp
+           making the engine disagree with its own file.
+         * **No rebuild, on a measured margin rather than on invisibility.** The region is visible to the
+           fit through the reverse KL, whose multiplier is the reference energy (up to 1e16 kT), so three
+           poses in 60,000 can carry 0.67% of a pair's objective. The envelope shifts the objective by at
+           most 0.92% on any pair tried and always in the improving direction with the coefficients
+           already stored, so the installed tables sit within that margin of the enveloped optimum
+           (`findings.md` 4.20). Revisit only if M2 shows the core height mattering.
+      5. **The long-range term is a second node, not a second table in the first.** One F0b table per
+         *residue* pair on the prior-merged residue bead, 17.5 A, outside belief propagation, against the
+         short table's per-rotamer-state pair at 7 A inside it. Its radial count is 27 against the short
+         table's 12. The 17.5 A pair list is the one real unknown in M1.6 and its cost has to be measured
+         before the design is fixed.
+      6. **How it is verified**, in this order: a table-versus-engine equality test that evaluates the
+         installed `.h5` through `stored_table_energy` and through the new node at the same poses and
+         requires agreement to float32 rounding, which is the spline-table rule stated as a test;
+         `tests/node_fd.py` on each new node; then `tests/regress.py compare`, which must show no array
+         moving, since nothing in ff2.1 or ff3.0 reads these nodes.
 
 ### M2: zero-correction evaluation (BU5) and the carbonyl O
 - [ ] CG-DM at `dE_theta = 0` on `panel44` and `mdCATH89`; integrated carbonyl O checked per `upside3.md` 7.5.
 
 ### M3-M5
 Per `upside4.md` 4: zero-init spline correction (Stage A, `D1-D4`) with `L4` misfold replay and `N2` class
-balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B decision.
+balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B decision. Three constraints
+from `upside4.md`'s 2026-12-31 revision bind this work before it starts.
+- **The builder stays force-field agnostic.** It takes any source of `U_dry`, `W_water` and transfer burial
+  `B` and emits the one `.h5` spline layout, so CG-AA (`DES-Amber / TIP4P-D`, checked against
+  `ff19SB / OPC`) and later a polarizable QM-MLIP parent plug in with no engine change and are scored by
+  `||dE_theta||`. CG-DM goes to M1.6 and then CG-AA; nothing waits on PENNe.
+- **Long-range physics stays explicit and every correction stays conservative.** The 17.5 A table,
+  Debye-Huckel electrostatics and burial mixing stay analytical. A Stage B neural residual, if M4 justifies
+  one at all, is strictly local (`O(L*k)`, `k <= 24`) and is a scalar energy differentiated to forces.
+  **No direct derivative or Hessian head goes into the MD engine**; HIP-style tools are offline
+  preprocessing only, and only if M4 ever needs flexible-ligand conformer entropies.
+- **Flow matching stays outside the Hamiltonian.** A pretrained flow sampler may seed multi-basin starts or
+  generate `L4` compact decoys for `upside --gpu` to reweight exactly. `E_total(x)` is never replaced by a
+  velocity field and no flow or score loss is mixed into the Cartesian energy training.
 
 ## Decisions (user, 2026-12-28)
 - **CG-DM carries the pipeline** despite failing BU2 by 16-28x on its one charged-bead pair. It exercises the
@@ -122,6 +229,40 @@ balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B d
   from more (4.11).
 
 ## Revised Decisions
+- **A build longer than about two hours runs on midway2, not the Mac** (user, 2026-12-30). The job is
+  `upside4/cluster/cg_pair_shard.sbatch`, **36 jobs of 24 single-threaded workers** over the 843 lines of
+  `tasks.txt`, one line per (residue pair, state of A). The largest line is 6 fits, so the wall time is one
+  line rather than the whole force field. It is packed into node-sized jobs rather than submitted as an
+  843-task array because broadwl's QOS allows `MaxSubmitPU=500` and `MaxJobsPU=100`
+  (`MaxTRESPU=cpu=2800,node=100`, measured 2026-12-30): `sbatch --array=0-842` is refused with
+  `QOSMaxSubmitJobPerUserLimit`, and a one-core-per-task array would run only 100 cores at once whatever
+  the submit limit allowed. Packed, it runs about 860 cores at once, gives each worker 2.3 GB, and writes
+  843 files rather than 1,686. `sync.sh` ships `py/`,
+  `sidechain.h5` and the dry MARTINI itp to `/beagle3/trsosnic/yinhan/upside4-md/build`; `fetch.sh` merges
+  the shards there and brings back one file. Startup is 0.5 s a worker and the long-range fit, 84 s against
+  a pair's 6 fits, is repeated in each of a pair's lines, so the split costs about 2% and needs no second
+  stage or cross-task dependency.
+  **CG-DM is not rebuilt on the cluster.** The 2026-12-30 local build stands: its finished shards were
+  audited whole (shapes matched, every value finite, no table over 500 E_up, no negative core), and
+  redoing it would spend 500 to 800 SU to replace a build that was already nearly done. The cluster job is
+  for the next force field and for repairs, not for this one.
+  **beagle3 was measured busy, not free** (19 free GPUs of 176 on 2026-12-30, with 9 of the account's own
+  glpG calibration jobs pending), and no cluster venv has both CUDA torch and h5py, so the fit goes to
+  `broadwl`. The builder gained `--device` and `--threads`, and a CYS-CYS build with `--device cpu
+  --threads 1` is bitwise identical across all 9 datasets to the build before that change. The
+  `--device cuda` path is written but untested and claims no speedup: the fit is float64 LBFGS on small
+  dense tensors, where a GPU is launch-bound, so the question is open until a one-task benchmark answers it.
+- **A fit's sample is keyed to what the fit is for, not to its position in the run's list** (2026-12-30).
+  `np.random.default_rng([seed, index])` with `index` the position in `--pairs` made a pair's table depend
+  on which shard built it: the same pair built alone and built inside the force field came out different,
+  and the M1.5b repair shards already drew different samples from the build they replaced. The long table
+  now draws from a stream keyed to the residue pair's place in `combinations_with_replacement`, and each
+  short fit from one keyed to that plus both state numbers. A pair's long table is then the same table in
+  every task that builds part of it, which is what lets the array split below the residue pair at all.
+  Verified on CYS-CYS: the three `--state-a` tasks partition its six bead pairs with no overlap, every
+  short table is bitwise identical to the whole-pair build, and the long table is identical in all three.
+  This moves every table within fit noise, so a build under it needs its own gate; it is not a
+  reproduction of the 2026-12-30 Mac build.
 - **A table's unit conversion touches its radial coefficients only** (2026-12-30, `findings.md` 4.16). The
   angular tables are dimensionless and bounded in [-1, 1]; the form is linear in the radial coefficients
   and multilinear in the rest, so a factor applied to the whole stored vector gives
@@ -160,6 +301,24 @@ balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B d
   cost 2.5 h for nothing. The 72 pairs over the cut are built on F4b and the other 99 on F0b in one pass,
   and the full gate afterwards is the acceptance test. A pair that still exceeds the cut is repaired by a
   shard named last, which `merge_tables` now applies as a change of form.
+- **A homotypic F4b pair's products are paired, not tied inside** (2026-12-31, `findings.md` 4.18). Product
+  `2m+1` is product `2m` with the beads exchanged: same radial and twist tables, polar and azimuth tables in
+  the opposite slots. Exchange symmetry is then exact to 1e-12 with 321 free parameters instead of the tied
+  form's 417, and each half may carry an asymmetric arrangement such as a T-shaped aromatic dimer. Tying
+  inside a product cost every diagonal state pair of all four homotypic aromatics; pairing takes
+  `PHE2-PHE2` from `W_max` 4.468 kT at contact to 1.586 at the 7 A seam and `HIS4-HIS4` from -2.786 to
+  +0.895. It applies to any even product count, so F0b's single product keeps the tied form.
+  **The engine must read the pairing**, not compare a product's two angular blocks (M1.6).
+- **A false well is a known residual of the CG-DM base, not something to reseed away** (2026-12-31,
+  `findings.md` 4.19). The one well in the 2026-12-30 build, `ARG1-ARG3` at -2.714 kT, is not a fit that
+  failed to converge: `max_iter` 600 and 1000 give the same answer, and refitting moved the well to
+  `ARG1-ARG4` at the same 5.075 A. The fit minimises one symmetrised relative entropy normalised over every
+  radius at once, so a single 0.35 A shell can sit 2 kT low for almost nothing, while the gate measures one
+  Boltzmann average per shell. Normalising the objective per shell is not the fix and is ruled out on
+  proof: a shell-local relative entropy is invariant to a constant added to the model inside that shell, so
+  it frees one radial offset per shell and a probe drove the 1.225 A shell to -146 kT. Reaching zero false
+  wells by reseeding would be passing the gate by luck, which the project's rules forbid. The well is
+  recorded with its mechanism and left to M1's data-fitted correction term.
 - **The form map is decided by the PMF gate at a 1.5 kT cut** (user, 2026-12-29, `findings.md` 4.14).
   It replaces BU1's "F4b where F0's Boltzmann-weighted RMS residual exceeds 0.25 kT", which was set after
   the data but on a residual weighted by the reference, and so could not see the one error that is left:
