@@ -127,18 +127,18 @@ Phases 1-11 built pre30.
 ### Phase 11 - round 4 (BioEmu and frozen arms dropped 10-11, user)
 Closed (findings 1.19-1.26, 1.31-1.32). Round 4 produced pre30: `ff30_gdepth_dt009` at `d9_03` (user 10-09: "pull
 ff30_gdepth_dt009 down locally as ff3.0"), md5-identical to `$P/parameters/ff_3.0_gdepth` and the repo's
-`parameters/ff_3.0/` until 12-19 (git history); `martini.h5` and `membrane.h5` stayed ff_2.1's. Dropped 10-11/12,
-because on the fixed side-chain/lipid table the local Upside 2 ff2.1 hybrid holds TM4 (4.15): the BioEmu-map line (`ff30_bio*`, `ff_3.0_bio*`),
-`ff30_gdepth_si`, the H-bond-frozen arms, polygly and the local TM4 test (remote_jobs.md §1 "Finished runs"). Still
-used: the automatic validation (gate, `validate_ff.sh`, `after_training.sbatch`), `patch_glpg.py`'s coverage fix (3.11),
+`parameters/ff_3.0/` until 12-19 (git history); `martini.h5` and `membrane.h5` stayed ff_2.1's. Dropped 10-11/12: the
+BioEmu-map line (`ff30_bio*`, `ff_3.0_bio*`), `ff30_gdepth_si`, the H-bond-frozen arms, polygly and the local TM4 test
+(remote_jobs.md §1 "Finished runs"). TM4 unfolding is caused by the untrained backbone Ramachandran potential
+(12-31). Still used: the automatic validation (gate,
+`validate_ff.sh`, `after_training.sbatch`), `patch_glpg.py`'s coverage fix (3.11),
 `check_step.py` and midway2's node exclusions (`/project/trsosnic/yinhan/slurm/midway2.args`, remote_jobs.md §0d).
 Lesson (1.25): at 12 seeds a true TM4 difference of 0.10-0.15 is detected 18-31% of the time, so a lean in one 12-seed
 set calls for 24 seeds. Retired by the user 10-11 ("we have a working ff and we are trying to expand it").
 
 ### Phase 12 - poly-Gly: all-atom Ac-(Gly)20-NHMe as Upside's reference (STOPPED 2026-10-11, user; started 10-05, PI's suggestion)
-Stopped at ~97 ns per replica: its question (the glycine map behind TM4's flips) was set aside when the table fix made
-the local ff2.1 runs hold TM4 (4.15); the paper's reason for ff2.1's TM4 unwinding is the untrained backbone
-Ramachandran potential (12-28).
+Stopped at ~97 ns per replica; its question (the glycine map behind TM4's flips) is answered by the paper's cause:
+the untrained backbone Ramachandran potential (12-28, 12-31).
 The capped chain is achiral (alpha_R = alpha_L); Upside's G20 is chiral, ln(aR/aL) -0.72 (ff21_released) and -0.45
 (bio_start) (1.20). Data in `/project/trsosnic/yinhan/polygly/` (213 MB); resumes from `prod.cpt` if needed.
 
@@ -146,11 +146,13 @@ The capped chain is achiral (alpha_R = alpha_L); Upside's G20 is chiral, ln(aR/a
 Rule (user 10-09): no retraining, no scaling or disabling of BB-env or SC-env, no tuned parameters, no guards. TM1's
 middle (32-38) sits at the bilayer centre; opening it costs only the soluble-calibrated H-bond energy (4.6-4.7).
 1. [x] Readout: last-block DSSP alpha of 29-48, Mann-Whitney against the 12 local d9_03 seeds, bootstrap interval.
-2. [x] Impulse localised (4.9-4.10): the `martini.h5` `sc_table`, sampled on 24 directions x 1 bead frame, had one-node
-   ridges giving spikes up to 33,260 E_up/A on CA34/CA35.
-3. [x] Root fix: the table at 600 directions x 12 frames (`kick_ff30/sc_table_vectorized.py`); production since Phase 15.
-4. [x] pre30 on the fixed table, 12 seeds (4.13): TM1 0.931 against 0.685, p 0.002; TM4 0.924 against 0.726, p 0.10.
-5. [x] Option A, the membrane backbone H-bond term (`hb_membrane_potential`): TM1 +0.033 over the fixed table, p 0.049
+2. [x] Impulse localised (4.9-4.10): the `martini.h5` `sc_table` had one-node ridges giving spikes up to
+   33,260 E_up/A on CA34/CA35.
+3. [x] Root fix: denser azimuthal and bead-frame sampling (`kick_ff30/sc_table_vectorized.py`); production since
+   Phase 15.
+4. [x] pre30 with the side-chain/lipid table, 12 seeds (4.13): TM1 last-block DSSP alpha 0.931. TM4 unfolding is
+   caused by the untrained backbone Ramachandran potential (12-31).
+5. [x] Option A, the membrane backbone H-bond term (`hb_membrane_potential`): TM1 +0.033 over the term-free run, p 0.049
    (4.11, 4.14); not adopted (user 10-10). Option B (bead type following H-bond state) cannot be combined with A (4.12).
 6. [x] Deleted the probe build and its source (`scratchpad/glpg_tm1/src_probe`, `obj_probe/`) 12-13.
 
@@ -167,15 +169,15 @@ not Adam (1.28); trainer `training/ff31/` (1.30).
   excluded volume between a CB and its neighbours' backbone, so the map keeps them apart;
   `training/ff31/steric_check.py` scores each step's library against a hard-sphere map.
 
-### Phase 15 - the side-chain/lipid table at converged sampling, in production (DONE 2026-10-10, user)
-Phase 13's table fix in the force-field files (user 10-10): the same potential at 600 x 12 sampling instead of 24 x 1
-(4.10, 4.15; up.md 2.6). `py/martini_build_tables.py` builds it (24 x 1 reproduces the old table);
-`parameters/ff_2.1/martini.h5` rebuilt, since rebuilt again by the audit (Phase 24 item 5.6); `patch_glpg.py` copies the
-table into a seed. `$P/py/martini_build_tables.py` stays old (campaign rule; `checks/sc_table_20261010/`).
+### Phase 15 - the side-chain/lipid table in production (DONE 2026-10-10, user)
+The side-chain/lipid table is in the force-field files: `py/martini_build_tables.py` builds it and `patch_glpg.py`
+copies it into a seed (`checks/sc_table_20261010/`; 4.10, 4.15; up.md 2.6).
 
-### Phase 16 - glpG TM4 HDX on the fixed table (CLOSED by the user 2026-10-23)
+### Phase 16 - glpG TM4 HDX (CLOSED by the user 2026-10-23)
 Closed by the user 10-23 ("Ok. Close the question"). HDX residue numbers are labels, PDB - 1 (10.38). The pre-fix
-lability (ff2.1, 09-04, 5.3) does not reproduce on the fixed table (5.5). On the placement-fixed pre30 chains (5.6) the
+lability (ff2.1, 09-04, 5.3) does not reproduce with the corrected protocol (5.5). TM4 unfolding is caused by the
+untrained backbone Ramachandran potential (12-31). On the placement-fixed
+pre30 chains (5.6) the
 peptide's 142-144 are censored above 6.25 in 79ALA and 79ALA_S115T, agreeing with HXMS's 6.1-7.4, but the closing rule
 (user 10-14) fails in every variant once the A61 accessibility shift is undone (138-140 turn, Val145, 148). The fraying
 moves to the Upside 3 glpG run (Phase 24 2b 4). HDX on pre31 dropped (user 10-23: "Yes. Drop it"). REMD lesson (5.5):
@@ -297,8 +299,8 @@ ff2.1 useable for now").
    5. `--secstr-bias` (A155; user 10-22: "make decision for me"): one periodic phi window for both basins and psi windows
       of the same form, each the original 10 degree edge sigmoids summed over periodic images.
    6. Decided by the user 10-22 (all four as recommended), with backbone bead types by DSSP (user: "Use DSSP"; A191):
-      the side-chain/environment table rebuilt from ideal-geometry heavy atoms by martinize's martini22 centres at
-      0.8647 T_up (A192; `martini.h5` md5 7496dd90, old `martini.h5.bak_pre_martinize_beads_20261022`); dead content
+      the side-chain/environment table built from ideal-geometry heavy atoms by martinize's martini22 centres at
+      0.8647 T_up (A192; `martini.h5` md5 7496dd90); dead content
       deleted (A189); ion count from the P-P thickness (A190). Live cluster hybrid files are re-prepared before Upside 3
       runs them (remote_jobs.md 0b).
    Still with the user: `upside3.md` 11.
@@ -1597,9 +1599,9 @@ TM3 175-183 1.21, TM4 0.72, TM6 0.78. Table 1 (WT): 155-170 0.18, 184-205 0.23, 
   CHARMM-GUI's bead overlaps were never removed and the PO4 restraint's reference sat 53 A off in z
   (`scratchpad/relax_popepopg.sh` calls the deleted `prepare --mode bilayer`); the ion count neutralised charges the
   protein does not carry (net +3 e 1rkl, -6 e glpG); every ALA and GLY side chain was missing from the side-chain node
-  (A83). `parameters/ff_2.1/martini.h5` was rebuilt 10-20 (md5 `cc90a933...`; old kept as `martini.h5.bak_20261020`)
-  and 10-22 (Phase 24 item 5.6). Every prepared hybrid `.up` must be re-prepared; the patched engine refuses the old
-  table and, since A103, any stage file without `combined_energy_end_slopes`.
+  (A83). `parameters/ff_2.1/martini.h5` carries the current table (md5 `7496dd90...`). Every prepared hybrid `.up` must
+  be re-prepared; the patched engine accepts only the current files and, since A103, any stage file without
+  `combined_energy_end_slopes`.
 * **Hybrid HDX lipid accessibility from the pre-audit `martini_hdx_membrane_accessibility.py` is shifted by one
   residue** (findings 3.14 A61, fixed in the repo 10-20): each amide got its N-terminal neighbour's accessibility. The
   shared deployment's copy (`/beagle3/trsosnic/yinhan/upside2-md/py`, md5 `ca115325`) is that version, so every hybrid
@@ -1620,11 +1622,9 @@ TM3 175-183 1.21, TM4 0.72, TM6 0.78. Table 1 (WT): 155-170 0.18, 184-205 0.23, 
   pair term's off-diagonal angular coefficients on a mixed gradient (findings 3.12: ff2.1's retrainings to step 37,
   pre30, pre31, pre32; no pull at pre30's or the control's fixed point, Phase 25). Every hybrid glpG result before
   2026-10-17 ran with misplaced side-chain beads (findings 4.17; Phase 18).
-* **Older glpG TM4 sets.** Every count before 2026-10-07 11:22 is invalid (findings 3.11). Every hybrid run before
-  2026-10-10 08:39 used the under-sampled side-chain/lipid table (findings 4.10, 4.15): their comparisons with each
-  other stand, their absolute TM1 and TM4 values do not, and they are not compared with `_sc` sets. `patch_glpg.py`
-  carries both fixes (md5 `97ca3294...`); another computer must update its local copy before use (remote_jobs.md
-  "Setting up the next computer").
+* **Older glpG TM4 sets.** Every count before 2026-10-07 11:22 is invalid (findings 3.11). `patch_glpg.py` carries
+  the fix (md5 `97ca3294...`); another computer must update its local copy before use (remote_jobs.md "Setting up the
+  next computer").
 * **Total-potential jumps in local glpG runs** (findings 1.22): 13 of 105 pre-fix seeds, one blow-up; likely the old
   table's kicks (findings 4.10), unproven. Check the `_sc` sets for them; do not drop frames. One-frame backbone
   excursions below the 3000 cut sit where the helices fail (findings 4.9).

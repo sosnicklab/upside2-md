@@ -45,10 +45,8 @@ PARTICLES_R_MAX_A = 12.0
 DRY_MARTINI_NONBONDED_CUTOFF_NM = PARTICLES_R_MAX_A * ANGSTROM_TO_NM
 NUMERICAL_DISTANCE_GUARD_NM = 1.0e-6
 # The SC-particle table is an azimuthal average, so it must sample the azimuth densely enough to
-# converge. 24 target directions and one side-chain bead frame left about two directions per cos node
-# and one-node ridges of up to 1e9 E_up that gave single-evaluation force spikes of 33,000 E_up/A in
-# glpG (findings 4.10, 4.13). At 37 theta nodes the polar bins need 2400 directions; 2400 x 24 against
-# 9600 x 24 differs by 0.01 E_up at the 95th percentile.
+# converge. At 37 theta nodes the polar bins need 2400 directions; 2400 x 24 against 9600 x 24 differs
+# by 0.01 E_up at the 95th percentile.
 SC_TABLE_DIRECTION_COUNT = 2400
 SC_TABLE_BEAD_FRAME_COUNT = 24
 # The runtime evaluates the SC-particle table as a clamped cubic spline with zero end slopes (the particle

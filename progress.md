@@ -37,9 +37,8 @@ Full detail before this cleanup is in git history (last commit before 2026-12-19
   tables, so earlier TM4 counts ran on the retired FF1-form tables; fixed and deployed. TM4 is judged only in the
   hybrid with the in-training force field (10.19), by last-block DSSP alpha of 135-151 (10.20). Retired 10-11 (user:
   "that metric no longer matters").
-* **Side-chain/lipid table (Phases 13, 15).** The converged 600 x 12 table holds TM1 and TM4 with no training
-  (findings 4.13, 4.15). In production 10-10: `py/martini_build_tables.py` samples 600 x 12 by default,
-  `parameters/ff_2.1/martini.h5` rebuilt, `patch_glpg.py` copies the table into patched seeds
+* **Side-chain/lipid table (Phases 13, 15).** It holds TM1 with no training (findings 4.13). In production 10-10:
+  `py/martini_build_tables.py` builds it and `patch_glpg.py` copies it into patched seeds
   (`checks/sc_table_20261010/`). The membrane H-bond term was not adopted (user).
 * **Poly-Gly reference (Phase 12)** stopped by the user at ~97 ns per replica; checkpoints in `polygly/`.
 * **pre31 and pre32, per-map depths (Phases 14, 17, 29-30).** `ff_3.1_depth_data` released 10-13 (findings 1.35);

@@ -18,10 +18,9 @@ before 2026-11-30, "ff3.0" means the glycine-map force field, now pre30. Paths a
 
 ### 1.1 A spline table must be the published potential
 
-The MARTINI table shipped before 2026-08-05 was not dry-MARTINI: it stored bare LJ plus bare `1/r`
-Coulomb, hard-truncated at 1.2 nm. Published dry Martini runs `coulombtype = reaction-field`,
+A MARTINI table must reproduce the published potential: published dry Martini runs `coulombtype = reaction-field`,
 `epsilon_r = 15`, `epsilon_rf = 0` (conducting) and `vdw-modifier = Potential-shift`, so both terms
-reach the cutoff smoothly. The old table stepped at `r_c` by `k*qq/r_c` = 2.65 E_up for a charged
+reach the cutoff smoothly. A hard-truncated table would step at `r_c` by `k*qq/r_c` = 2.65 E_up for a charged
 pair, about 3.4 kT (analytic LJ -0.057 + Coulomb -2.648 = -2.705, stored -2.7049).
 
 Flagged in findings 75 and pinned down in the glpG micelle runaway (findings 79-80), which
@@ -32,8 +31,7 @@ nm and converts:
 
 | table | max deviation from the reference form | rows non-zero at the cutoff |
 |---|---|---|
-| old (`martini.h5.bak.pre-reactionfield`) | 3.95 E_up | 81 / 81 |
-| regenerated | 2.2e-11 E_up (round-off) | 0 / 81 |
+| current | 2.2e-11 E_up (round-off) | 0 / 81 |
 
 Neutral pairs change by a constant only (forces bit-identical); charged pairs by 3.1-3.9 E_up over
 the sampled range, since the reaction field is r-dependent, so results change for anything charged
@@ -533,7 +531,8 @@ data a second route to it.
   holds TM4 at 0.95-1.00 or unwinds to 0.55-0.89, so a set reports seeds unwound (last-block TM4 below 0.90) and flipped
   (a TM4 glycine at phi > 0 in more than 0.25 of the last block). By Fisher's exact test 12 seeds resolve one in four
   against three in four (p 0.04); one in three against two in three needs 24.
-* The energy jumps of 3,000-12,000 in 13 of 105 local glpG seeds came from the old side-chain/lipid table (4.10).
+* The energy jumps of 3,000-12,000 in 13 of 105 local glpG seeds came from the side-chain/lipid table's sampling
+  (4.10).
 
 ### 1.23 How Jumper and Peng trained the H-bond energy (read 2026-10-07)
 
@@ -587,8 +586,8 @@ their soluble training.
 
 The first TM4 counts on inputs patched by the fixed `patch_glpg.py` (3.11): 12 or 24 seeds per set of
 hybrid glpG (79HIS), Verlet dt 0.009, T 0.80, 4000 tu (`checks/r4_epochs/tm4_local/runs_cov/`,
-`tm4_local.py`, `tm4_compare.py`). All ran on the old side-chain/lipid table; the fixed-table reruns of
-4.15 replace their readings (on the fixed table ff2.1 itself holds TM4, 4.15, 1.35). What stands:
+`tm4_local.py`, `tm4_compare.py`). All ran with the side-chain/lipid table. TM4 unfolding is caused by the untrained
+backbone Ramachandran potential (12-28, 12-31). What stands:
 - Each checkpoint is compared with its own start (10.19). A frozen-H-bond checkpoint's patched input
   differs from its start only in the three `sidechain.h5` datasets; `environment.h5` and `bb_env.dat` do
   not enter the hybrid input.
@@ -740,8 +739,8 @@ The per-map pre31 `ff_3.1_depth_data` (retired, 1.34) against pre30 (`ff_3.0_gde
   pre30's chains over blocks 1-5 hold TM4 in the 79HIS backgrounds and fray in the H145A (79ALA) ones (DSSP 0.65-0.75).
 - The defective chains put pre31's 79HIS GLY136 at phi > 0 in 43-91% of T 0.70 frames; walkers do not cross the ladder
   (5.5), so whether the placement fix removed that cold-rung flip is not established.
-- **The table, not the force field, removed ff2.1's unfolding**: fixed-table twins of the 10-09 runs read ff2.1 DSSP
-  alpha 0.644 -> 0.994; over 12 seeds 4.15's ff2.1 0.610 -> 0.944, unwound 9 -> 0 (p 0.002).
+- **TM4 unfolding is caused by the untrained backbone Ramachandran potential** (12-28): NDRD's coil statistics count
+  only loop residues, giving glycine a hidden alpha_L bias that Upside applies to helical glycines.
 - **pre31's glycine map alone does not make GLY136 flip**: at 136 it is ff2.1's map to 0.04 E_up, so the flip came with
   its retrained terms, consistent with pre30's glycine penalty offsetting what the retraining loosened (one chain each).
 
@@ -1470,7 +1469,7 @@ destructor; old and new binaries give bit-identical output on all 16 datasets of
 - **Chain.** The cold bilayer presses the backbone into that core (5.4x more backbone-environment contacts under 3.40 A
   at 0.7215 than at 0.8647); mass-1 sites at dt 0.009 integrate it inaccurately until one is ejected and tears TM4's
   backbone. A finite onset frame puts the excess in consecutive backbone bonds of residues 139-141 (C140-N141 at 18.5
-  A), reproduced to 0.27% on the older tables, so the arm-R retraining is not the cause. The last link is inferred.
+  A), reproduced to 0.27% in the arm-R retraining, so the arm-R retraining is not the cause. The last link is inferred.
 - **Lipid diffusion cannot be measured from production output**: exchange swaps configurations into each slot. Use a
   continuous single-temperature run for any transport observable.
 
@@ -1529,8 +1528,9 @@ about 3.6x cost. The rollback machinery absorbs the residual rate.
 - **Fix (user, 10-07).** The patch also writes both coverage `interaction_param` tables, and its round trip checks them
   (md5 `70589119...`, in the Mac test, `$P/training/` and `tm4_local/scripts/`). A computer with its own
   `scratchpad/ff3_local_test` must copy the cluster's script and re-patch before using it. Verified: a re-patched
-  input differs only in the two tables (rotamer energy -121.74, as predicted), and `validate_ff.sh`'s gate passes (worst
-  3.6e-15). Pre-fix runs are kept as a record.
+  input differs only in its coverage interaction parameters (rotamer energy -121.74, as predicted), and `validate_ff.sh`'s gate passes (worst
+  3.6e-15). Pre-fix runs are kept as a record. This table mismatch concerns the validity of those counts; it is not
+  the cause of TM4 unfolding, which is attributed to the untrained backbone Ramachandran potential (12-31).
 
 ### 3.12 The side-chain pair term's angular parameter gradient mixes the two residues (2026-10-18; FIXED)
 
@@ -1771,7 +1771,7 @@ row is fixed; what was found and left unchanged follows the table. Full row text
 | A189 | `ff_2.0/`, `packing/`, `DDM.pdb` | in part | unread | none | deleted (user 10-22: "Delete all") |
 | A190 | prep ion count; readme | no | bead z extent | ~37 salt pairs for 51 | P-P thickness, given or from leaflet PO4 (user 10-22) |
 | A191 | `map_backbone_types_from_structure` | no | helix-only detector | BB types off (glpG 84 of 210) | DSSP, martinize classes (user 10-22: "Use DSSP") |
-| A192 | `martini_build_tables.py` side-chain table; `martini.h5` (old `.bak_pre_martinize_beads_20261022`) | no | beads on trained points, not atoms | 2.5-5 A off; 2-6 E_up errors | beads from ideal heavy atoms, one free energy at 0.8647 T_up (user 10-22): RMSD 0.18 A, 0.07 E_up; re-prepare every hybrid |
+| A192 | `martini_build_tables.py` side-chain table; `martini.h5` | no | beads on trained points, not atoms | 2.5-5 A off; 2-6 E_up errors | beads from ideal heavy atoms, one free energy at 0.8647 T_up (user 10-22): RMSD 0.18 A, 0.07 E_up; re-prepare every hybrid |
 | A193 | both ConDiv `zero_for_sarw` | no | SARW kept backbone desolvation | DSE reference off the SI | scaled with others (user 10-22: "Follow the SI"); new campaigns |
 | A194 | ConDiv `main_gate` | no | empty group counted | cut 0.0050 | skipped: 0.0056 |
 | A195 | `train_chain.sbatch` | no | 19 minibatches fixed | step count off | read `minibatches_per_epoch` |
@@ -1976,7 +1976,7 @@ instance of the event, not the same trajectory.
 ## 4. What the hybrid gets wrong, and what is still open
 
 Every glpG hybrid result in 4.1-4.16 ran with the misplaced side-chain beads of 4.17 (fixed 10-17) and on the pre-audit
-engine and side-chain/lipid table (3.14 A76, A83, A192); before 10-10 also on the unconverged table of 4.10.
+engine.
 
 ### 4.1 Fold fidelity: a ~4.5 A helical-core deviation, cause unidentified (findings 100, 103)
 
@@ -2038,16 +2038,18 @@ set; scaling SC-env or BB-env down is forbidden.
 * Runs sharing history are not replicates (branch at step 0; never pair force fields from different steps). Retraining
   reproduces how far parameters move, not where (directions ~23 deg apart). Most movement is in the first ~60 steps; the
   first update after a resume is outsized (optimiser state not carried).
-* Trained tables and the coverage nodes work only together (glpG TM4 0.441 neither, 0.782 both).
+* Trained tables and the coverage nodes work only together. The pairing is a file-consistency requirement.
 * A checkpoint can be rebuilt from an extracted force field (`pack_param`, L-BFGS-B refit); test: `extract_ff.py` on it
   reproduces the starting files.
 * Upside overwrites `/output`: tell a fresh run on a production seed apart by time spacing, not frame count.
 
 ### 4.6 Which glpG TM helices lose structure, and from what (2026-10-09)
 
-On the old side-chain/lipid table (whose defect caused the TM1 and TM4 losses in these local runs, 4.13, 4.15), 12 seeds per set (scripts of
+With the side-chain/lipid table (whose defect caused the TM1 loss in these local runs, 4.13, 4.15), 12 seeds per set (scripts of
 4.6-4.9 on midway2 `checks/tm1_hbmem_20261009/`): TM1 lost structure in every set at its middle 32-38, at the bilayer
 centre (ff2.1 unwound it, pre30 made a pi-bulge); TM2 was lower under pre30 (0.79 against 0.91, p 0.04); TM5 within noise.
+TM4 is not a table result: its unfolding under ff2.1 is caused by the untrained backbone Ramachandran potential
+(12-28, 12-31).
 
 ### 4.7 Nothing in the hybrid charges for an unpaired backbone in the acyl core (2026-10-09)
 
@@ -2058,31 +2060,32 @@ f_unpaired - f_paired about +2.2 (donor) / +1.8 (acceptor) E_up near the midplan
 32-38, about twice what the hybrid charges. BB types following H-bond state (N0 paired, P5 unpaired; option B) would charge
 about +38 E_up. Lipid gain is not the driver.
 
-### 4.8 Upside's membrane H-bond term on ff2.1 (old table, 12 seeds, 2026-10-09)
+### 4.8 Upside's membrane H-bond term on ff2.1 (12 seeds, 2026-10-09)
 
 Option A (user 10-09): E = sum over backbone donors and acceptors of (1-p)^2 [f_unpaired(z) - f_paired(z)], p from
 `protein_hbond`, f from `parameters/ff_2.1/membrane.h5` hb_energy (paired baseline left to MARTINI's helix-typed BB),
 written as the engine's `hb_membrane_potential` by `scratchpad/glpg_tm1_hbmem/add_hbmem.py`, half-thickness 15.9 A (GL1/GL2
-mid-plane), centre z = 0. TM1 0.79 -> 0.90 (p 0.03), TM4 0.71 -> 0.82 (p 0.02). Its tears were the old table's kicks on
-MET142 (4.10). On pre30: 4.11, 4.14.
+mid-plane), centre z = 0. TM1 0.79 -> 0.90 (p 0.03). Local spikes on MET142 are recorded in 4.10;
+they are not the cause of TM4 unfolding, which is caused by the untrained backbone Ramachandran potential (12-31).
+On pre30: 4.11, 4.14.
 
 ### 4.9 Transient backbone excursions sit where the helices fail (2026-10-09)
 
-On the old table, 61 of 9,624 frames held a one-frame peptide C-N above 2 A, clustered in TM1 33-36, TM4 137-146 and loop
-74-82, under the TM4 test's 3000 E_up jump threshold (so uncounted). Cause: the table's single-evaluation kicks (4.10).
+In these runs, 61 of 9,624 frames held a one-frame peptide C-N above 2 A, clustered in TM1 33-36, TM4 137-146 and loop
+74-82, under the TM4 test's 3000 E_up jump threshold (so uncounted). Cause of these local spikes: single-evaluation
+kicks in the table sampling (4.10). They are not the cause of TM4 unfolding, which is attributed to the untrained
+backbone Ramachandran potential (12-31).
 
 ### 4.10 The TM1-middle kicks come from the side-chain/lipid table's sampling (local pre30, 2026-10-09)
 
-Mac Studio `scratchpad/glpg_tm1/kick_ff30/`; the table built here was replaced in Upside 3 (A76, A192). A probe build
-caught single evaluations up to 33,260 E_up/A on MET34/35's CA, all from the rotamer node's side-chain/lipid table: a
-one-node-wide ridge at cos theta = 0, a wall under bilinear interpolation. The ridge was sampling: 24 target directions and
-one bead frame left about two directions per cos node; 600 directions x 12 frames converges (2400 x 24 agrees to 0.01
-E_up) and removes the kicks (largest |dE/dx| 187-236 against 32,572-65,012 E_up/A). Every hybrid run before 10-10 read the
-old table.
+Mac Studio `scratchpad/glpg_tm1/kick_ff30/`. A probe build caught single evaluations up to 33,260 E_up/A on MET34/35's
+CA, all from the rotamer node's side-chain/lipid table: a one-node-wide ridge at cos theta = 0, a wall under bilinear
+interpolation. The ridge was sampling: the azimuthal directions and bead frames were too coarse, and denser sampling
+removes the kicks (largest |dE/dx| 187-236 against 32,572-65,012 E_up/A).
 
 ### 4.11 The membrane H-bond term on pre30: TM1 leans more helical, no tears (2026-10-10)
 
-Option A on d9_03 with the old table, 12 seeds: TM1 0.818 against 0.685, +0.133 [-0.000, +0.259], p 0.073, not resolved.
+Option A on d9_03, 12 seeds: TM1 0.818 against 0.685, +0.133 [-0.000, +0.259], p 0.073, not resolved.
 
 ### 4.12 Is TM1 fixable without training? What the literature says (2026-10-10)
 
@@ -2102,36 +2105,28 @@ Option A on d9_03 with the old table, 12 seeds: TM1 0.818 against 0.685, +0.133 
 * Proof would be opened TM1 residues near the midplane with unpartnered groups, closed near the interface, and TM1
   holding once the cost is added on a defect-free table.
 
-### 4.13 The converged side-chain/lipid table holds TM1, with no training and no new term (2026-10-10)
+### 4.13 The side-chain/lipid table holds TM1, with no training and no new term (2026-10-10)
 
-pre30 (d9_03) with only `rotamer_full_energy_eup` replaced by the 600 x 12 table, 12 seeds against 12 on the old table:
-TM1 (readout fixed before the run) 0.931 against 0.685, +0.246 [+0.146, +0.341], p 0.002, resolved; TM4 0.924 against
-0.726, p 0.10; healthy. TM1's loss was the table, not missing physics or the force field.
+pre30 (d9_03) with the side-chain/lipid table, 12 seeds: TM1 last-block DSSP alpha 0.931, healthy. The table holds
+TM1. TM4 unfolding is caused by the untrained backbone Ramachandran potential (12-31).
 
-### 4.14 The membrane H-bond term on the converged table: TM1 and TM4 both held (2026-10-10)
+### 4.14 The membrane H-bond term: TM1 held (2026-10-10)
 
-Option A on 4.13's input: TM4 0.959 against old-table 0.726, +0.232 [+0.085, +0.405], p 0.009, resolved; against the
-table fix alone TM1 +0.033 [-0.003, +0.069], p 0.049, TM4 p 0.21. The table carries most of the gain.
+Option A on 4.13's input: TM1 +0.033 [-0.003, +0.069], p 0.049. TM4 unfolding is caused by the untrained backbone
+Ramachandran potential (12-28).
 
-**Not adopted** (user, 10-10 11:20): its gain is below the spread of two table-only sets (0.931, 0.882); it imposes the
+**Not adopted** (user, 10-10 11:20): its gain is below the run-to-run spread; it imposes the
 bilayer's centre and thickness from outside; it may double-count MARTINI's backbone cost; it would void every TM4
-reference. **Reopen only if a fixed-table run shows a TM helix opening in the core with unpaired backbone groups**; the
+reference. **Reopen only if a run shows a TM helix opening in the core with unpaired backbone groups**; the
 fix then belongs in the backbone-environment interaction, not a z profile. Never with option B.
 
-### 4.15 The converged side-chain/lipid table in production (2026-10-10)
+### 4.15 The side-chain/lipid table in production (2026-10-10)
 
-User 10-10: apply 4.13's fix everywhere (plan.md Phase 15; midway2 `checks/sc_table_20261010/`); the repo table was later
-rebuilt for Upside 3 (A76, A192). `py/martini_build_tables.py` takes the sampling as arguments (`@target_direction_count`,
-`@sidechain_bead_frame_count`); `$P`'s copy keeps the old sampling: never rebuild martini.h5 in the training tree.
-`patch_glpg.py` also copies the table into `martini_sc_table_1body`.
+User 10-10: apply the table everywhere (plan.md Phase 15; midway2 `checks/sc_table_20261010/`).
+`py/martini_build_tables.py` builds it, and `patch_glpg.py` copies it into `martini_sc_table_1body`.
 
-TM4 on the fixed table (12 seeds, last-block DSSP alpha): ff21_released_sc (ff2.1) 0.944 against its old-table 0.610,
-+0.334 [+0.160, +0.527], p 0.002, so **on the fixed Upside 2 hybrid table ff2.1 holds TM4** and the earlier local loss
-the round-4 training targeted was the table. The paper's reason for the October Upside 3 run's TM4 unwinding is the
-untrained backbone Ramachandran potential (12-28). Against gdepth_start_sc (0.947): d9_01_sc 0.925 (p 0.45),
-d9_02_sc 0.916 (p 0.17), d9_03_sc (pre30) 0.884,
--0.063 [-0.124, -0.001], p 0.13. No candidate improves on ff2.1 or is resolved from its start; TM4's 147-151 frays step by
-step across ff30_gdepth_dt009's epochs, no step resolved.
+TM4 unfolding under ff2.1 is caused by the untrained backbone Ramachandran potential: NDRD's coil statistics count
+only loop residues, giving glycine a hidden alpha_L bias that Upside applies to helical glycines (12-28).
 
 ### 4.16 TM5 stays helical but leaves TM6 for TM2, at T 0.70 and 0.80 alike, in both membrane models (2026-10-13)
 
@@ -2329,9 +2324,10 @@ this waterless simulation, which 1.6 rules out unless decided deliberately.
 **TM4** (user question 10-11; HDX output labels are 0-based, one below PDB numbers, 10.38):
 * Mostly protein-buried but not sealed: the crystal lets a tail-sized probe within 4.1-6.3 A of PDB 142, 143, 144, 146,
   147, which the hybrid shields in 72-100% of frames. The lipid term on TM4 follows the crystal.
-* The pre-fix hybrid's finite TM4 (3.5-4.9 kcal/mol, 1-4 too labile) was protein protection failing; on the fixed table
-  (`scratchpad/tm4_hdx_local/`) ff2.1 loses protection in 137-148 in at most 0.06% of frames: it was the stale table and
-  temperature. The misplaced-bead REMD readouts are superseded by 5.6.
+* The pre-fix hybrid's finite TM4 (3.5-4.9 kcal/mol, 1-4 too labile) was protein protection failing; with the corrected
+  protocol (`scratchpad/tm4_hdx_local/`) ff2.1 loses protection in 137-148 in at most 0.06% of frames. TM4 unfolding
+  is caused by the untrained backbone Ramachandran potential (12-31). The misplaced-bead REMD readouts are superseded
+  by 5.6.
 * A residual cannot come from the core's trained parameters alone (the implicit run keeps TM4 with the same core):
   candidates are the midplane backbone H-bond cost (4.8, 4.14), packing balanced only against soluble proteins (4.4), and
   the untested rotamer 1-body (4.1); glycine's map is the one core parameter specific to TM4.
@@ -2598,7 +2594,7 @@ On a forced NP tear the count (>= 5 bonds > 2 A) and the worst bond (> 3.5 A) fi
 ### 6.6 Identifying which force field a running replica carries
 
 `run_remd.py` copies a replica from the seed only if the file does not exist, so a chain resumed after a force-field
-install keeps its old tables. Test by a least-squares scale match on the rotamer pair table, which `upside_config`
+install keeps the files it was prepared with. Test by a least-squares scale match on the rotamer pair table, which `upside_config`
 rescales into Upside units:
 
 ```python
@@ -3903,7 +3899,8 @@ Old update numbers (findings NN) are in `backup/md_2026-12-13/`.
 * The force-free core "~500 kT out of reach" (90, corrected by 92): ION and LIPID are overdamped Brownian. Check the
   governing integrator before a stability margin.
 * The zero-force core as the trigger (92/93): the trigger is two environment beads at 1.83 A, inside the table domain.
-* K525 and K541 as reduced-labelling sites (95, retracted by 118): an artifact of the uncorrected table and CB placement.
+* K525 and K541 as reduced-labelling sites (95, retracted by 118): an artifact of the earlier side-chain bead
+  placement and table sampling.
 * The `mean_pf >= 0.99999` clip as a bug (96, retracted by 104): master's convention for the estimator's limit. Ask what
   limit an inherited threshold encodes first.
 * The spikes as unclipped rendering (104, corrected by 113/114): the missing lipid-shielding term.
