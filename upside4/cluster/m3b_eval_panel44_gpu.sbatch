@@ -35,7 +35,6 @@ cd "$B"
 for seed in 1 2 3 4; do
     echo "=== seed $seed at T=$TEMP ==="
     python3 -W ignore upside4/m2b_panel.py run "$CFG_DIR" "$OUT_RUN" \
-        --seed "$seed" --duration 10000 --frame-interval 50 --time-step 0.015 \
-        --temperature "$TEMP" --gpu
+        --seed "$seed" --duration 10000 --temperature "$TEMP"
 done
 echo "M3B_PANEL44_DONE"
