@@ -1749,3 +1749,23 @@ end-to-end central finite differences through `.h5 -> upside_config -> Upside.en
 on thermally relaxed trajectories agree to `< 2e-3` relative error on all three targets simultaneously
 (exciting both pair-table and Stage A many-body parameters), and `train_stage_a.run_step` accepts each
 target independently while leaving baseline behavior unchanged when weights are zero.
+
+### 4.34 Stage A `pilot12` diagnostic: Bayesian `1/N` L2 prior scaling defect caught and fixed (2027-01-01)
+
+Inspecting `m3b_pilot12` (`66630041`, 12 fold-balanced `mdCATH` domains on `beagle3`) at Steps 0-6 via
+`upside4/stage_a_report.py` turned up two results:
+
+1. **FF-alignment diagnostic confirmed on Step 0:** `salt_bridge` drew the largest mean residue-pair
+   correction (`mean_L2 = 0.3506`, led by `ARG-GLU` `0.4089` and `ARG-ASP` `0.3984`), followed by
+   `aromatic` (`0.2844`), while `hydrophobic` was smallest (`0.1287`), matching the `BU2` salt-bridge
+   defect and M1.5f aromatic residual directly from real protein dynamics.
+2. **Over-strong L2 prior caught by Step 6:** between Step 1 and Step 7, `short/f4b` L2 shrank from
+   `2.634` down to `0.624` and `short/f0b` from `1.129` to `0.394`, pinning every pair knot to
+   `max|c| <= 0.07 E_up` while global terms (`burial`, `d1_bb`, `d3_hbond`) moved cleanly to `0.140 E_up`.
+   Root cause: `train_stage_a.py` averaged the ConDiv gradient over `N = len(codes)` domains (`g /= N`)
+   while adding `(t0 / sigma^2) * theta` without dividing by `N`, making the effective prior variance
+   `sigma^2 / 12` (`sigma_eff = 0.14 E_up`) and crushing rarer residue pairs back toward zero.
+
+Fixed `StageAParamState.adam_step` to use the exact MAP scaling `(t0 / (n_domains * sigma^2)) * theta`
+and added `--prune-step-trajs` for longer runs (`tests/test_train_stage_a.py` 3/3 passed). `pilot12`
+finishes as the tight-prior control, followed by `pilot12_map` isolating this single fix against it.

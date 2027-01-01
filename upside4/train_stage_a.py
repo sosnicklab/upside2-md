@@ -175,11 +175,16 @@ class StageAParamState:
 
     def adam_step(self, g_pair: np.ndarray, g_sa: np.ndarray, *,
                   lr_pair: float, lr_sa: float, prior_sigma_pair: float, prior_sigma_sa: float,
-                  t0: float, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8) -> Dict[str, float]:
-        """Adam step with exact Gaussian L2 prior toward zero: grad += T0 * theta / sigma^2."""
+                  t0: float, n_domains: int = 1,
+                  beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8) -> Dict[str, float]:
+        """Adam step with exact Bayesian MAP Gaussian L2 prior toward zero:
+            grad += (T0 / (n_domains * sigma^2)) * theta
+        matching `g_pair = (1/N) sum_d grad L_d(theta)` so the prior strength stays independent of batch size `N`."""
+        if n_domains < 1:
+            raise ValueError(f"n_domains must be >= 1, got {n_domains}")
         self.step += 1
-        gp = g_pair + (t0 / (prior_sigma_pair ** 2)) * self.theta_pair
-        gs = g_sa + (t0 / (prior_sigma_sa ** 2)) * self.theta_sa
+        gp = g_pair + (t0 / (float(n_domains) * prior_sigma_pair ** 2)) * self.theta_pair
+        gs = g_sa + (t0 / (float(n_domains) * prior_sigma_sa ** 2)) * self.theta_sa
 
         self.m_pair = beta1 * self.m_pair + (1.0 - beta1) * gp
         self.v_pair = beta2 * self.v_pair + (1.0 - beta2) * (gp * gp)
@@ -592,6 +597,8 @@ def main():
     parser.add_argument("--w-dg", type=float, default=0.0)
     parser.add_argument("--hdx-targets", default=None, help="optional JSON of H5 frozen-estimator HDX targets")
     parser.add_argument("--w-hdx", type=float, default=0.0)
+    parser.add_argument("--prune-step-trajs", action="store_true",
+                        help="delete step_XXX/*.up trajectories after extracting gradients (keeps tables/ and md.log)")
     args = parser.parse_args()
 
     idr_targets = json.loads(Path(args.idr_targets).read_text()) if args.idr_targets else None
@@ -623,8 +630,12 @@ def main():
         )
         opt = state.adam_step(
             g_pair, g_sa, lr_pair=args.lr_pair, lr_sa=args.lr_sa,
-            prior_sigma_pair=args.prior_sigma_pair, prior_sigma_sa=args.prior_sigma_sa, t0=t0,
+            prior_sigma_pair=args.prior_sigma_pair, prior_sigma_sa=args.prior_sigma_sa,
+            t0=t0, n_domains=len(args.domains),
         )
+        if args.prune_step_trajs:
+            for upf in (out_dir / f"step_{step:03d}").glob("*.up"):
+                upf.unlink()
         diag = state.diagnostics()
         rec = dict(step=step, metrics=metrics, opt=opt, diag=diag)
         history.append(rec)
