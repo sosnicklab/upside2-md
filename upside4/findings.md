@@ -1700,3 +1700,22 @@ changes to `src/`** and **zero retraining of `dE_theta`**.
 macOS Python process segfaults due to colliding `libomp.dylib` runtimes. Keeping all runtime/config builders
 (`cg_ph_dm.py`, `cg_ligand_dm.py`, `cg_aa_pilot.py`, `cg_stage_a.py`, `cg_correction.py`) pure NumPy/SciPy
 eliminates this collision across all engine workflows.
+
+### 4.33 M4 prep: exact FD-verified experimental thermodynamic reweighting targets (`I1`, `N3`, `H5`) (2027-01-01)
+
+Added `py/cg_exp_targets.py` (pure NumPy/SciPy, zero engine edits) and wired all three M4 experimental
+targets (`upside4.md` 3 Pillar 3) as independent opt-in flags (`--idr-targets`/`--w-idr`,
+`--dg-targets`/`--w-dg`, `--hdx-targets`/`--w-hdx`, all default off) inside `upside4/train_stage_a.py` so
+each can be switched on one at a time per `upside3.md` 2.2:
+
+* **`I1` (IDR SAXS `Rg`):** exact fluctuation-response gradient `d<Rg>/dtheta = -(1/T) Cov_w(Rg, dE/dtheta)`.
+* **`N3` (Tsuboyama `dG_fold` and mutant `ddG`):** exact free-energy difference gradient
+  `d(F_unf - F_nat)/dtheta = <dE/dtheta>_unf - <dE/dtheta>_nat` plus Zwanzig reweighting shift helper.
+* **`H5` (Ferrari mHDX-MS opening `dG_op`):** uses a strictly frozen geometric `FrozenHDXOpenEstimator`
+  decoupled from trainable `stage_a` burial weights (`d(dG_op,i)/dtheta = +Cov_w(O_i, dE/dtheta) / (p_i(1-p_i))`).
+
+Verified in `tests/test_cg_exp_targets.py` (2/2 passed) + `tests/test_train_stage_a.py` (2/2 passed):
+end-to-end central finite differences through `.h5 -> upside_config -> Upside.energy -> StageAParamState.project_grad`
+on thermally relaxed trajectories agree to `< 2e-3` relative error on all three targets simultaneously
+(exciting both pair-table and Stage A many-body parameters), and `train_stage_a.run_step` accepts each
+target independently while leaving baseline behavior unchanged when weights are zero.

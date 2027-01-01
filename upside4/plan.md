@@ -651,8 +651,9 @@ Claude 5's M2c session is idle / free for parallel cluster runs):**
   - [ ] **Cluster evaluation & M4 prep (running on `beagle3`):**
         1. Score & diagnose `m3a_panel44` (`66627993` `T=0.9420`, `66627994` `T=0.80`) on `broadwl` once finished.
         2. Monitor `m3b_pilot12` (`66630041`) and evaluate `pilot12/final_tables/` on held-out `panel44`.
-        3. Add M4 experimental targets (`N3` Tsuboyama `dG_fold` reweighting, `I1` IDR SAXS `Rg` gradient)
-           into `train_stage_a.py` one at a time, verified by FD and unit tests.
+        3. [x] Added M4 experimental targets (`I1` IDR SAXS `Rg`, `N3` Tsuboyama `dG_fold`/`ddG`, `H5`
+               frozen-estimator mHDX-MS opening) in `py/cg_exp_targets.py` and wired opt-in hooks into
+               `upside4/train_stage_a.py` (`tests/test_cg_exp_targets.py` 2/2 passed, `< 2e-3` central FD).
 
 Per `upside4.md` 4: zero-init spline correction (Stage A, `D1-D4`) with `L4` misfold replay and `N2` class
 balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B decision. Three constraints

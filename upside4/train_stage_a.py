@@ -51,6 +51,13 @@ import run_upside as ru                                         # noqa: E402
 import upside_engine as ue                                      # noqa: E402
 import upside_nodes as un                                       # noqa: E402
 from cg_correction import CGPairCorrectionLayout                # noqa: E402
+from cg_exp_targets import (                                    # noqa: E402
+    FrozenHDXOpenEstimator,
+    ca_radius_of_gyration,
+    hdx_opening_loss_and_grad,
+    idr_rg_loss_and_grad,
+    tsuboyama_dg_loss_and_grad,
+)
 from cg_stage_a import CGStageALayout, write_zero_stage_a_h5    # noqa: E402
 from upside4.cg_dm_config import cg_dm_config, cg_dm_temperature_up  # noqa: E402
 
@@ -241,6 +248,12 @@ def run_step(
     seed: int,
     integrated_o: bool,
     native_restraint_strength: float = 2.0,
+    idr_targets: Optional[Dict[str, dict]] = None,
+    w_idr: float = 0.0,
+    dg_targets: Optional[Dict[str, dict]] = None,
+    w_dg: float = 0.0,
+    hdx_targets: Optional[Dict[str, dict]] = None,
+    w_hdx: float = 0.0,
 ) -> Tuple[np.ndarray, np.ndarray, Dict[str, Dict[str, np.ndarray]], Dict[str, object]]:
     """Run one batched ConDiv + L4 step over `codes`, returning `(g_pair, g_sa, next_state, metrics)`."""
     step_dir.mkdir(parents=True, exist_ok=True)
@@ -387,19 +400,25 @@ def run_step(
             cns.append(cnk)
             bads.append(badk)
 
-        def _eval_ensemble(frames: np.ndarray, weights: Optional[np.ndarray] = None) -> Tuple[np.ndarray, np.ndarray, float]:
+        def _eval_ensemble(
+            frames: np.ndarray, weights: Optional[np.ndarray] = None, keep_per_frame: bool = False,
+        ) -> Tuple[np.ndarray, np.ndarray, float, Optional[np.ndarray]]:
             gp_acc = np.zeros_like(state.theta_pair)
             gs_acc = np.zeros_like(state.theta_sa)
             energies = np.empty(len(frames), dtype=np.float64)
+            per_frame = [] if keep_per_frame else None
             w = np.full(len(frames), 1.0 / len(frames)) if weights is None else weights
             for idx, x in enumerate(frames):
                 energies[idx] = float(eng.energy(x))
                 gp_i, gs_i = state.project_grad(eng)
                 gp_acc += w[idx] * gp_i
                 gs_acc += w[idx] * gs_i
-            return gp_acc, gs_acc, float(np.dot(w, energies))
+                if keep_per_frame:
+                    per_frame.append(np.concatenate([gp_i, gs_i]))
+            pf_arr = np.stack(per_frame, axis=0) if keep_per_frame else None
+            return gp_acc, gs_acc, float(np.dot(w, energies)), pf_arr
 
-        gp_nat, gs_nat, e_nat = _eval_ensemble(tr_nat)
+        gp_nat, gs_nat, e_nat, _ = _eval_ensemble(tr_nat)
 
         # Reweight up to 3 coldest free rungs to T0 (exact exp(E*(1/Ti - 1/T0)), shifted by max)
         n_mix = min(3, n_free)
@@ -416,19 +435,26 @@ def run_step(
             free_weights_cat.append(wk)
         free_frames_all = np.concatenate(free_frames_cat, axis=0)
         free_weights_all = np.concatenate(free_weights_cat, axis=0)
-        gp_free, gs_free, e_free = _eval_ensemble(free_frames_all, free_weights_all)
+        need_free_pf = (
+            (w_idr > 0.0 and idr_targets is not None and code in idr_targets)
+            or (w_hdx > 0.0 and hdx_targets is not None and code in hdx_targets)
+        )
+        gp_free, gs_free, e_free, free_pf_grads = _eval_ensemble(
+            free_frames_all, free_weights_all, keep_per_frame=need_free_pf
+        )
 
         # Optional L4 coil-collapsed misfold replay ensemble
         e_misfold = float("nan")
         rg_misfold = float("nan")
         misfold_final = None
+        gp_mis = gs_mis = None
         if has_l4 and info["misfold_cfg"] is not None:
             tr_m, ke_m, cn_m, bad_m = _load_traj(info["misfold_cfg"])
             kes.append(ke_m)
             cns.append(cn_m)
             bads.append(bad_m)
             misfold_final = tr_m[-1].copy()
-            gp_mis, gs_mis, e_misfold = _eval_ensemble(tr_m)
+            gp_mis, gs_mis, e_misfold, _ = _eval_ensemble(tr_m)
             ca_m = tr_m.reshape(len(tr_m), n_res, apr, 3)[:, :, 1]
             rg_misfold = float(np.sqrt(((ca_m - ca_m.mean(1, keepdims=True)) ** 2).sum(-1).mean(-1)).mean())
             gp_neg = (1.0 - w_l4) * gp_free + w_l4 * gp_mis
@@ -439,6 +465,49 @@ def run_step(
         w_dom = float(n2_weights[code])
         g_pair_tot += w_dom * (gp_nat - gp_neg)
         g_sa_tot += w_dom * (gs_nat - gs_neg)
+
+        # Optional M4 experimental thermodynamic targets (switchable one at a time per upside3.md 2.2)
+        exp_metrics: Dict[str, float] = {}
+        n_pair_dim = len(state.theta_pair)
+        if w_idr > 0.0 and idr_targets is not None and code in idr_targets:
+            t_spec = idr_targets[code]
+            rgs_all = ca_radius_of_gyration(free_frames_all, atoms_per_res=apr)
+            i1 = idr_rg_loss_and_grad(
+                rgs_all, free_pf_grads, free_weights_all, t0,
+                rg_exp=float(t_spec["rg_exp"]), sigma_rg=float(t_spec.get("sigma_rg", 0.5)),
+            )
+            g_pair_tot += float(w_idr) * i1["grad"][:n_pair_dim]
+            g_sa_tot += float(w_idr) * i1["grad"][n_pair_dim:]
+            exp_metrics["i1_loss"] = float(i1["loss"])
+            exp_metrics["i1_rg_mean"] = float(i1["rg_mean"])
+
+        if w_dg > 0.0 and dg_targets is not None and code in dg_targets:
+            t_spec = dg_targets[code]
+            # Unfolded proxy uses L4 coil ensemble when enabled, else free T-REMD ensemble
+            g_unf_vec = np.concatenate([gp_mis, gs_mis]) if gp_mis is not None else np.concatenate([gp_free, gs_free])
+            g_nat_vec = np.concatenate([gp_nat, gs_nat])
+            dg_calc = float(t_spec["dg_calc"]) if "dg_calc" in t_spec else float((e_misfold if gp_mis is not None else e_free) - e_nat)
+            n3 = tsuboyama_dg_loss_and_grad(
+                dg_calc, g_nat_vec[None, :], np.array([1.0]), g_unf_vec[None, :], np.array([1.0]),
+                dg_exp=float(t_spec["dg_exp"]), sigma_dg=float(t_spec.get("sigma_dg", 0.5)),
+            )
+            g_pair_tot += float(w_dg) * n3["grad"][:n_pair_dim]
+            g_sa_tot += float(w_dg) * n3["grad"][n_pair_dim:]
+            exp_metrics["n3_loss"] = float(n3["loss"])
+            exp_metrics["n3_dg_calc"] = float(n3["dg_calc"])
+
+        if w_hdx > 0.0 and hdx_targets is not None and code in hdx_targets:
+            t_spec = hdx_targets[code]
+            O_mat = FrozenHDXOpenEstimator().open_indicator(free_frames_all, atoms_per_res=apr)
+            h5 = hdx_opening_loss_and_grad(
+                O_mat, free_pf_grads, free_weights_all, t0,
+                dg_op_exp=np.asarray(t_spec["dg_op_exp"], dtype=np.float64),
+                sigma_dg=np.asarray(t_spec.get("sigma_dg", np.full(O_mat.shape[1], 0.5)), dtype=np.float64),
+                site_mask=np.asarray(t_spec["site_mask"], dtype=bool) if "site_mask" in t_spec else None,
+            )
+            g_pair_tot += float(w_hdx) * h5["grad"][:n_pair_dim]
+            g_sa_tot += float(w_hdx) * h5["grad"][n_pair_dim:]
+            exp_metrics["h5_loss"] = float(h5["loss"])
 
         # Physical observables on coldest free replica
         ca_f = free_trajs[0].reshape(len(free_trajs[0]), n_res, apr, 3)[:, :, 1]
@@ -471,6 +540,7 @@ def run_step(
             ke_mean=float(np.mean(kes)),
             cn_max=float(np.max(cns)),
             bad_solves=int(sum(bads)),
+            **exp_metrics,
         )
 
     # Average contrast per domain so lr and prior scale stay independent of batch size
@@ -516,7 +586,17 @@ def main():
     parser.add_argument("--device", default="gpu", choices=["cpu", "gpu"])
     parser.add_argument("--n-threads", type=int, default=4)
     parser.add_argument("--seed", type=int, default=100)
+    parser.add_argument("--idr-targets", default=None, help="optional JSON of I1 IDR SAXS Rg targets")
+    parser.add_argument("--w-idr", type=float, default=0.0)
+    parser.add_argument("--dg-targets", default=None, help="optional JSON of N3 Tsuboyama dG_fold targets")
+    parser.add_argument("--w-dg", type=float, default=0.0)
+    parser.add_argument("--hdx-targets", default=None, help="optional JSON of H5 frozen-estimator HDX targets")
+    parser.add_argument("--w-hdx", type=float, default=0.0)
     args = parser.parse_args()
+
+    idr_targets = json.loads(Path(args.idr_targets).read_text()) if args.idr_targets else None
+    dg_targets = json.loads(Path(args.dg_targets).read_text()) if args.dg_targets else None
+    hdx_targets = json.loads(Path(args.hdx_targets).read_text()) if args.hdx_targets else None
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -537,6 +617,9 @@ def main():
             w_l4=args.w_l4, sim_time=args.sim_time, frame_interval=args.frame_interval,
             time_step=args.time_step, equil_fraction=args.equil_fraction, device=args.device,
             n_threads=args.n_threads, seed=args.seed + step, integrated_o=args.integrated_o,
+            idr_targets=idr_targets, w_idr=args.w_idr,
+            dg_targets=dg_targets, w_dg=args.w_dg,
+            hdx_targets=hdx_targets, w_hdx=args.w_hdx,
         )
         opt = state.adam_step(
             g_pair, g_sa, lr_pair=args.lr_pair, lr_sa=args.lr_sa,

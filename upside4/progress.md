@@ -550,3 +550,7 @@ O's thermal spread about the placement is 0.23 A on ff3.0 and scales as `sqrt(T)
     2/2), and `py/cg_aa_pilot.py` (`tests/test_cg_aa_pilot.py` 3/3). All three run on CPU and CUDA (`device_v1.py`
     0 failed) with **zero C++/CUDA engine changes** and zero retraining of `dE_theta`.
   - Verified full Upside 4 pytest suite (61/61 passed across engine + torch splits) and `regress.py compare` 0/4,055.
+- **M4 experimental reweighting hooks (`py/cg_exp_targets.py`, `upside4/train_stage_a.py`, `findings.md` 4.33):**
+  - Added exact Boltzmann/DiffTRe gradients for `I1` (IDR SAXS `Rg`), `N3` (Tsuboyama `dG_fold`/`ddG`), and
+    `H5` (frozen-estimator mHDX-MS opening `dG_op`) and wired them as opt-in flags into `train_stage_a.py`.
+  - Verified `< 2e-3` central FD through `ue.Upside` + 1-step `run_step` isolation (`tests/test_cg_exp_targets.py` 2/2, `tests/test_train_stage_a.py` 2/2).
