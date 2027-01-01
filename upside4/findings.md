@@ -1645,3 +1645,58 @@ All four Stage A terms from `upside3.md` 8.3.5 initialize to exact zero energy/f
   quantities on 4 nonzero Stage A configs (`chig_sa_nz_3` 384, `chig_sa_nz_4` 408, `ubq_sa_nz_3` 384,
   `ubq_sa_nz_4` 408), plus 2-step GPU `train_stage_a.py` ConDiv + L4 smoke test on `chig` + `ubq`
   (`md=19.6/20.0 s`, `KE/1.5kT 0.980-1.035`, `CNmax <= 1.93 A`, `0 bad solves`, `0 NaN`, `STAGE_A_DONE`).
+
+### 4.32 M3c: zero-retraining constant-pH, ligand binding, and CG-AA two-limit burial with zero engine edits (2027-01-01)
+
+M3c validates the architectural payoff of M1.6's no-hardcoded-counts contract and M3b's `cg_density_pair`
+node: constant-pH titration, small-molecule ligand binding, and CG-AA (`DES-Amber / TIP4P-D`) two-limit
+burial mixing all run natively on both CPU and CUDA (`tests/device_v1.py` **0 failed**) with **zero
+changes to `src/`** and **zero retraining of `dE_theta`**.
+
+**1. Zero-retraining constant-pH titration (`py/cg_ph_dm.py`, `tests/test_cg_ph.py` 2/2 passed).**
+* Appends physical dry-MARTINI tables for titratable protonation states (`ASH`, `GLH`, `HIP`, `LYN`, `CYM`)
+  to a copy of `sidechain_pair.h5` with zero `/correction`, preserving every canonical protein-protein table
+  bit-for-bit.
+* **Dynamic BP constant-pH (`CYS`/`CYM`):** packs `3 + 3 = 6` `(protonated + deprotonated)` states into
+  one 6-state BP node inside `cg_pair_short` and adds the exact Henderson-Hasselbalch 1-body offset
+  `+-(pH - pKa) * ln(10)` (unit BP `kT = 1`) to `placement_scalar_cg`. Because `cg_pair_long` runs outside
+  BP on the parent residue type (`CYS`), `patch_config_for_dynamic_ph` folds the short-range part of
+  `E_long(alt, partner) - E_long(parent, partner)` into `short_param[alt_s, partner_t]` so
+  `E_long(parent, partner) + E_short_bp(alt_s, partner_t)` reproduces the full dry-MARTINI interaction inside
+  7.0 A. Verified: isolated `GGCGG` matches `1 / (1 + 10^(pKa - pH))` to `< 1e-4` across pH 6..11; facing
+  `LYS+` stabilizes `CYM-` while facing `GLU-` destabilizes it; `device_v1.py` **0 failed**.
+* **Static protonation swap (`ASP`/`ASH`, 6 rotamers each):** replaces residue/bead types in both
+  `cg_pair_short` and `cg_pair_long`. Verified: `E(ASP) - E(ASH)` has exact physical sign near `LYS+` vs
+  `GLU-`, and `device_v1.py` **0 failed**.
+
+**2. Zero-retraining small-molecule ligand builder (`py/cg_ligand_dm.py`, `tests/test_cg_ligand.py` 2/2 passed).**
+* Represents each rigid small-molecule ligand (`benzene` `3 x SC4`, `benzoate` `3 x SC4 + Qa(-1)`,
+  `acetate` `Qa(-1)`) by a 3-atom centred reference triangle `(L0, L1, L2)` appended to `/input/pos`, held
+  rigid by 3 `Distance3D + Spring` harmonic bonds (CPU & CUDA native) and registered as a new frame in
+  `affine_alignment`. Every ligand bead is placed via `placement_fixed_point_vector_vector` and
+  `placement_fixed_point_vector_only_cg` and appended as a 1-state (`n_rot = 1`) bead to `cg_pair_short`
+  and `cg_pair_long` with a shared `sequence_id >= n_prot_res + 10` (automatically excluding rigid
+  intramolecular self-pairs while keeping all protein-ligand pairs active).
+* Verified: exact `0` interaction at 50 A (`< 1e-4 E_up`); benzoate binds `LYS+` (`< -0.5 E_up`), is
+  repelled by `GLU-` (`+1.5 E_up` shift), and attracts `PHE`; benzene attracts `PHE` (`< -0.5 E_up`);
+  analytical force + off-center torque pullback on all 3 ligand rigid-frame atoms matches central FD
+  (`< 5e-3`); `device_v1.py` **0 failed**.
+
+**3. Force-field-agnostic CG-AA two-limit burial builder & BU2 pilot (`py/cg_aa_pilot.py`, `tests/test_cg_aa_pilot.py` 3/3 passed).**
+* `compute_bu2_ka` and `passes_bu2_gate` compute bound and McMillan-Mayer excess association constants in
+  `M^-1` and gate against Springs & Haake (1977) (`0.37 M^-1` guanidinium-acetate, `0.31 M^-1`
+  butylammonium-acetate, factor-2 cut); verified against analytic square-well integrals to `< 2e-3`.
+* `fit_d2_two_limit_table` and `write_cg_aa_stage_a_h5` compile any parent FF's `lambda(N_bar) * (W_water(r) - U_dry(r))`
+  directly into `stage_a.h5` `d2_density/table` (`17 x 6` clamped 2D B-spline with exact zero cutoff at
+  10.5 A, beside exact-zero trainable `d2_density/correction`) and Radzicka & Wolfenden (1988) transfer free
+  energies `(1 - lambda(N)) * dG_transfer` into `burial/coeff`.
+* Verified in `ue.Upside`: C++ `cg_density_pair` matches Python 2D B-spline evaluation to float32 rounding
+  (`< 5e-3 E_up`) and the continuous analytic curve to `~0.02 E_up` (6-knot density spline fidelity) in both
+  exposed (`N_bar ~ 0`) and buried (`N_bar ~ 4.15`) geometries; water screening of an `ARG-GLU` salt bridge
+  drops cleanly upon burial; `device_v1.py` **0 failed** (360/360 quantities); OpenMM `DES-Amber / TIP4P-D`
+  umbrella-sampling driver generates and syntax-compiles cleanly.
+
+**Engineering note (macOS ARM64).** Importing `torch` and `upside_engine` (`libupside.dylib`) in the same
+macOS Python process segfaults due to colliding `libomp.dylib` runtimes. Keeping all runtime/config builders
+(`cg_ph_dm.py`, `cg_ligand_dm.py`, `cg_aa_pilot.py`, `cg_stage_a.py`, `cg_correction.py`) pure NumPy/SciPy
+eliminates this collision across all engine workflows.

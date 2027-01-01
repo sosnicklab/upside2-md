@@ -545,3 +545,8 @@ O's thermal spread about the placement is 0.23 A on ff3.0 and scales as `sqrt(T)
     `tests/test_train_stage_a.py` 2/2 passed).
   - Verified: 54/54 pytest, `node_fd.py` bad 0 on all nonzero Stage A nodes, `regress.py compare` 0/4,055,
     and `beagle3` A40 parity + 2-step GPU ConDiv smoke (`66629908`, 0/1,584 failed, `STAGE_A_DONE`). Moving to M3c.
+- **M3c Zero-retraining pH + small-molecule ligand + CG-AA two-limit burial (`findings.md` 4.32):**
+  - Added pure-NumPy `py/cg_ph_dm.py` (`tests/test_cg_ph.py` 2/2), `py/cg_ligand_dm.py` (`tests/test_cg_ligand.py`
+    2/2), and `py/cg_aa_pilot.py` (`tests/test_cg_aa_pilot.py` 3/3). All three run on CPU and CUDA (`device_v1.py`
+    0 failed) with **zero C++/CUDA engine changes** and zero retraining of `dE_theta`.
+  - Verified full Upside 4 pytest suite (61/61 passed across engine + torch splits) and `regress.py compare` 0/4,055.

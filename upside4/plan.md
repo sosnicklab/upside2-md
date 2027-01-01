@@ -637,11 +637,22 @@ Claude 5's M2c session is idle / free for parallel cluster runs):**
                2-step GPU smoke test on `chig` + `ubq` passed in `66629908`), launching 12-domain pilot
                training on `beagle3`.
 - **Window 3 (21:00–23:45 CST):**
-  - [ ] **M3c (Zero-retraining pH + ligand builder + `CG-AA` `DES-Amber / TIP4P-D` pilot harness):**
-        1. Constant-pH titratable state tables (`ASH/GLH/HIP/LYN/CYM`) + titration 1-body chemical potential
-           verified with zero engine changes.
-        2. Small-molecule ligand bead-type table builder hook verified with zero engine changes.
-        3. `DES-Amber / TIP4P-D` `BU2` pilot harness + audit of any running cluster checkpoints.
+  - [x] **M3c (Zero-retraining pH + ligand builder + `CG-AA` `DES-Amber / TIP4P-D` pilot harness):**
+        1. [x] Constant-pH titratable state tables (`ASH/GLH/HIP/LYN/CYM`, `py/cg_ph_dm.py`) + dynamic BP
+               6-state `CYS/CYM` titration and static 6-rotamer `ASP/ASH` swap verified (`tests/test_cg_ph.py`
+               2/2 passed, `device_v1.py` 0 failed, zero engine changes).
+        2. [x] Small-molecule ligand builder (`py/cg_ligand_dm.py`: 3-atom rigid frame + `affine_alignment`
+               + `Distance3D/Spring` + 1-state `cg_pair_short`/`cg_pair_long`) verified on benzene and
+               benzoate (`tests/test_cg_ligand.py` 2/2 passed, FD torque/force check, `device_v1.py` 0 failed,
+               zero engine changes).
+        3. [x] Force-field-agnostic `CG-AA` two-limit burial builder + `BU2` gate + OpenMM `DES-Amber / TIP4P-D`
+               umbrella driver (`py/cg_aa_pilot.py`, `tests/test_cg_aa_pilot.py` 3/3 passed, `cg_density_pair`
+               exposed vs buried verified in `ue.Upside`, `device_v1.py` 0 failed, zero engine changes).
+  - [ ] **Cluster evaluation & M4 prep (running on `beagle3`):**
+        1. Score & diagnose `m3a_panel44` (`66627993` `T=0.9420`, `66627994` `T=0.80`) on `broadwl` once finished.
+        2. Monitor `m3b_pilot12` (`66630041`) and evaluate `pilot12/final_tables/` on held-out `panel44`.
+        3. Add M4 experimental targets (`N3` Tsuboyama `dG_fold` reweighting, `I1` IDR SAXS `Rg` gradient)
+           into `train_stage_a.py` one at a time, verified by FD and unit tests.
 
 Per `upside4.md` 4: zero-init spline correction (Stage A, `D1-D4`) with `L4` misfold replay and `N2` class
 balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B decision. Three constraints
