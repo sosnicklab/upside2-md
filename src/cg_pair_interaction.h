@@ -875,4 +875,116 @@ struct CGBBSCInteraction {
     static bool is_compatible(const float* p1, const float* p2) {return true;}
 };
 
+
+namespace cg_pair {
+
+//! Stage A D2 (`upside3.md` 8.3.5) and CG-AA two-limit burial mixing: a 2D clamped cubic B-spline
+//! E(r_ij, N_bar) over pair separation r_ij in [0, 10.5] A (17 knots at 0.7 A) and mean prior-weighted
+//! residue burial density N_bar = 0.5*(N_i + N_j) in [0, 6] (6 knots at dN = 2.0, inv_dN = 0.5).
+constexpr static const int n_knot_density_r = 17;  // (17 - 2) * 0.7 A = 10.5 A
+constexpr static const int n_knot_density_n = 6;   // (6 - 3) * 2.0 = 6.0 density units
+constexpr static const float density_inv_dn = 0.5f;
+constexpr static const int n_param_density  = n_knot_density_r * n_knot_density_n;  // 102
+
+template <bool WITH_PARAM_DERIV>
+UPSIDE_HD inline float density_pair_edge(Vec<4> &d1, Vec<4> &d2, float* d_param, const float* p,
+        const Vec<4> &x1, const Vec<4> &x2)
+{
+    const float inv_dx = 1.f/knot_spacing_ang;
+    Vec<3> displace = extract<0,3>(x1) - extract<0,3>(x2);
+    float dist2 = mag2(displace);
+    float inv_dist = rsqrt(dist2);
+    float u = dist2*inv_dist*inv_dx;
+    float n_bar = 0.5f*(x1[3] + x2[3]);
+    float v = n_bar*density_inv_dn + 1.f;
+
+    int ir0, in0;
+    float br[4], dbr[4], bn[4], dbn[4];
+    clamped_deBoor_basis_and_deriv(ir0, br, dbr, u, n_knot_density_r);
+    clamped_deBoor_basis_and_deriv(in0, bn, dbn, v, n_knot_density_n);
+
+#ifndef __CUDACC__
+    if(WITH_PARAM_DERIV) {
+        for(int i=0; i<n_param_density; ++i) d_param[i] = 0.f;
+    }
+#endif
+
+    float energy = 0.f, du = 0.f, dv = 0.f;
+    for(int a=0; a<4; ++a) {
+        const float* row = p + (ir0 + a)*n_knot_density_n + in0;
+        float r_val = bn[0]*row[0] + bn[1]*row[1] + bn[2]*row[2] + bn[3]*row[3];
+        float r_dv  = dbn[0]*row[0] + dbn[1]*row[1] + dbn[2]*row[2] + dbn[3]*row[3];
+        energy += br[a]*r_val;
+        du     += dbr[a]*r_val;
+        dv     += br[a]*r_dv;
+#ifndef __CUDACC__
+        if(WITH_PARAM_DERIV) {
+            int off = (ir0 + a)*n_knot_density_n + in0;
+            for(int b=0; b<4; ++b) d_param[off + b] = br[a]*bn[b];
+        }
+#endif
+    }
+
+    Vec<3> d_disp = (du != 0.f) ? (du*inv_dx*inv_dist)*displace : make_zero<3>();
+    float d_n = 0.5f*density_inv_dn*dv;
+
+    store<0,3>(d1, d_disp);
+    d1[3] = d_n;
+    store<0,3>(d2, -d_disp);
+    d2[3] = d_n;
+    return energy;
+}
+
+UPSIDE_HD inline float density_lanes(Vec<4> &d1, Vec<4> &d2, EdgeParams<float> p,
+        const Vec<4> &x1, const Vec<4> &x2) {
+    return density_pair_edge<false>(d1,d2, nullptr, p.p, x1,x2);
+}
+
+#ifndef __CUDACC__
+inline Float4 density_lanes(Vec<4,Float4> &d1, Vec<4,Float4> &d2, EdgeParams<Float4> p,
+        const Vec<4,Float4> &x1, const Vec<4,Float4> &x2) {
+    return four_lanes<4, density_pair_edge<false>>(d1,d2, p, x1,x2);
+}
+#endif
+
+} // namespace cg_pair
+
+
+//! Density-switched side-chain pair interaction (Stage A D2 / CG-AA burial mixing) on `cg_residue_density`.
+struct CGDensityPairInteraction {
+    constexpr static const bool  symmetric = true;
+    constexpr static const int   n_param = cg_pair::n_param_density, n_dim1 = 4, n_dim2 = 4, simd_width = 1;
+    constexpr static const float cutoff_ang = (cg_pair::n_knot_density_r - 2)*cg_pair::knot_spacing_ang;
+
+    static float cutoff(const float* p) {
+        (void)p;
+        return cutoff_ang;
+    }
+
+    template <typename I>
+    UPSIDE_HD static I acceptable_id_pair(const I& id1, const I& id2) {
+        return id1 != id2;
+    }
+
+    template <typename S>
+    UPSIDE_HD static S compute_edge(Vec<n_dim1,S> &d1, Vec<n_dim2,S> &d2, EdgeParams<S> p,
+            const Vec<n_dim1,S> &x1, const Vec<n_dim2,S> &x2) {
+        return cg_pair::density_lanes(d1,d2, p, x1,x2);
+    }
+
+#ifndef __CUDACC__
+    static void param_deriv(Vec<n_param> &d_param, const float* p,
+            const Vec<n_dim1> &x1, const Vec<n_dim2> &x2) {
+        Vec<n_dim1> d1;
+        Vec<n_dim2> d2;
+        cg_pair::density_pair_edge<true>(d1,d2, &d_param[0], p, x1,x2);
+    }
+#endif
+
+    static bool is_compatible(const float* p1, const float* p2) {
+        for(int i=0; i<n_param; ++i) if(p1[i] != p2[i]) return false;
+        return true;
+    }
+};
+
 #endif

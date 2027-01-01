@@ -1596,3 +1596,52 @@ from 12.88 to 13.55-14.03 (extra cohesion from dry MARTINI's attractive BB-SC ta
 burial correction (`D1` + `D2` + `D2b`) is the right next term. On `beagle3` A40, 44-system `panel44_bbsc`
 runs at **417 steps/s** (~23% slower than M2b's 544 steps/s without BB-SC); jobs `66627993` (`T=0.9420`)
 and `66627994` (`T=0.80`) are running in `remote_jobs.md` row `upside4-m3a`.
+
+### 4.31 M3b: Stage A zero-init spline correction layer and ConDiv + L4 + N2 GPU trainer (2027-01-01)
+
+M3b builds the additive correction `E_total = E_CG_ref + dE_theta` on top of the immutable reference
+tables (`sidechain_pair.h5` and `bb_sc.h5`) and adds the Stage A many-body spline nodes (`upside3.md`
+8.3.5) on both CPU and CUDA.
+
+**Separate `/correction` loading and radial-only trainable mask (`py/cg_pair_config.py`, `py/cg_correction.py`).**
+`short_interaction_param`, `long_interaction_param`, and `bb_sc_interaction_param` sum `/table + /correction`
+at config-write time, leaving `/table` strictly untouched on disk. Only interior radial B-spline knots are
+trainable (`inner_freeze = 3` protects the physical `r <= 1.4 A` core and `c[0] == c[2]` slope continuity;
+`outer_freeze = 3` holds exact zero value and slope at cutoff). Homotypic F4b pairs tie paired products
+`(2m, 2m+1)` so `CGShortPairInteraction::is_compatible` holds identically after every update.
+
+**Subtlety caught by end-to-end FD testing (`tests/test_cg_correction.py`).**
+`InteractionGraph<symmetric=true>::get_param_deriv()` writes `edge_param_deriv` into `(t1, t2)` AND
+`edge_param_deriv_exchanged` into `(t2, t1)`. On exchange-invariant radial slots, `g[i, j]` already holds
+the full unordered-pair derivative for `i != j`, while `g[i, i]` holds `2 * dE/dc` for `i == j`. Using
+`0.5 * (g[i, j] + g[j, i])` for `i != j` and `0.5 * g[i, i]` for `i == j` matches end-to-end central FD
+through `.h5 -> upside_config -> Upside.energy` to `< 1e-3` across all four groups (`short/f0b`, `short/f4b`,
+`long`, `bb_sc`).
+
+**Zero-initialized Stage A many-body nodes (`src/spline.h`, `src/environment.cpp`, `src/device_environment.cu`,
+`src/cg_pair_interaction.h`, `src/cg_pair.cpp`, `src/device_cg_pair.cu`, `py/cg_stage_a.py`).**
+All four Stage A terms from `upside3.md` 8.3.5 initialize to exact zero energy/force with nonzero gradients:
+
+* **Burial + D2b:** added `DeviceNonlinearCoupling` (`src/device_environment.cu`) so `nonlinear_coupling_environment`
+  runs on GPU with `n_restype^2` untied weights (400 for canonical 20 AAs; generalized from hardcoded 20/400).
+* **D1 (`bb_burial_pairing_spline`):** 2D clamped cubic B-spline `E(sc_coverage, hbond_pairing)` per backbone
+  polar site (`site_type` 0 = NH donor, 1 = CO acceptor), reading `environment_coverage_hb` and continuous
+  `protein_hbond` column 6 with exact `dE/dh` pullback and `param_deriv`, CPU + CUDA.
+* **D2 (`cg_residue_density` + `cg_density_pair`):** 2D clamped cubic B-spline `E(r_ij, (N_i + N_j)/2)` out
+  to 10.5 A (17x6 knots) on prior-merged residue beads outside BP (no cycle). Directly reusable for CG-AA's
+  two-limit burial mixing `lambda(N_A, N_B)(W_water - U_dry - dB)`.
+* **D3:** wired per-type `(E_alpha, E_beta, E_other)` offsets into `hbond_energy/parameters[12:]`.
+
+**Verification.**
+
+* `tests/test_cg_correction.py` (2/2), `tests/test_cg_stage_a.py` (2/2), `tests/test_train_stage_a.py` (2/2),
+  full Upside 4 suite: **54 passed**.
+* `tests/node_fd.py` on nonzero 4-atom integrated-O + BB-SC + Stage A config: **bad 0** on every force and
+  parameter derivative line (`bb_burial_pairing_spline`, `cg_density_pair`, `nonlinear_coupling_environment`,
+  `hbond_energy`, `cg_pair_short`, `cg_pair_long`, bonded/rama).
+* `tests/regress.py compare` vs `runs/m16_baseline/pre_m16.npz`: **0 of 4,055 arrays differ**.
+* `beagle3` A40 GPU parity & smoke test (`66629908`, `COMPLETED 0:0` in 1m34s, isolated build
+  `/project/trsosnic/yinhan/upside4/m3b_build/obj`): `tests/device_v1.py` **0 failed** across all 1,584
+  quantities on 4 nonzero Stage A configs (`chig_sa_nz_3` 384, `chig_sa_nz_4` 408, `ubq_sa_nz_3` 384,
+  `ubq_sa_nz_4` 408), plus 2-step GPU `train_stage_a.py` ConDiv + L4 smoke test on `chig` + `ubq`
+  (`md=19.6/20.0 s`, `KE/1.5kT 0.980-1.035`, `CNmax <= 1.93 A`, `0 bad solves`, `0 NaN`, `STAGE_A_DONE`).

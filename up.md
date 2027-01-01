@@ -151,6 +151,9 @@ pos
 | `cg_pair_long` | `@arguments` (`placement_fixed_point_vector_only_cg`), `@integrator_level=1`, sub-group `pair_interaction` (`interaction_param (n_res_type, n_res_type, 84)`) | State-blind F0b long-range residue pair energy out to 17.5 A outside BP |
 | `cg_bb_bead` | `@arguments` (`pos`, `protein_hbond`), `bb_atoms (n_res,4)`, `bb_weights (n_res,4)`, `hb_donor (n_res,)`, `hb_acceptor (n_res,)` | Per-residue spherical backbone COM `(x, y, z)` and continuous H-bond occupancy `h` in `[0, 1]` |
 | `cg_bb_sc` | `@arguments` (`cg_bb_bead`, `placement_fixed_point_vector_vector`), `index1/2`, `type1/2`, `id1/2`, `sequence_id1/2`, `interaction_param (n_bb_triplet, n_bead, 684)` | CG side-chain to foreign backbone (`|seq1 - seq2| >= 2`) 1-body energy out to 15.4 A (`--cg-bb-sc-table`), blending `(h=0, h=0.5, h=1)` tables via quadratic Bernstein weights `(1-h)^2, 2h(1-h), h^2` with exact `dE/dh` pullback |
+| `bb_burial_pairing_spline` | `@arguments` (`environment_coverage_hb`, `protein_hbond`), `@integrator_level=1`, `@num_aa_types`, `coeff (n_site_type, n_cov, n_pair)` with `@cov_offset/inv_dx`, `@pair_offset/inv_dx`, `weights (n_rt,)`, `site_type (n_bb,)` | Stage A D1 (`--cg-stage-a-table`): 2D clamped cubic B-spline `E(sc_coverage, hbond_pairing)` for donor NH (0) and acceptor CO (1), zero-initialized, CPU + CUDA |
+| `cg_residue_density` | `@arguments` (`placement_fixed_point_vector_only_cg`, `environment_coverage_sc`), `@num_aa_types`, `bead_index`, `residue_index`, `coupling_types`, `weights (n_rt^2,)` | Prior-weighted per-residue burial density paired with merged residue bead `(x, y, z, N_i)` outside BP |
+| `cg_density_pair` | `@arguments` (`cg_residue_density`), `@integrator_level=1`, sub-group `pair_interaction` (`interaction_param (n_cg_res, n_cg_res, 102)`) | Stage A D2 / CG-AA burial mixing: 2D clamped cubic B-spline `E(r_ij, (N_i + N_j)/2)` out to 10.5 A (17x6 knots), outside BP, CPU + CUDA |
 
 #### H-bond and environment nodes
 

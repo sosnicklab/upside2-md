@@ -623,13 +623,19 @@ Claude 5's M2c session is idle / free for parallel cluster runs):**
                evaluation submitted on `beagle3` (`66627993` `T=0.9420`, `66627994` `T=0.80`; score &
                diagnose on `broadwl` once finished).
 - **Window 2 (16:00–21:00 CST):**
-  - [ ] **M3b (Stage A zero-init spline correction + GPU ConDiv trainer):**
-        1. Separate `/correction` loading and radial-only `param_deriv` for `cg_pair_short`, `cg_pair_long`,
-           and `cg_bb_sc` (`V_runtime = V_CG_ref + dV_theta`, L2 prior toward zero).
-        2. Zero-init `D1–D4` Stage A burial/coverage spline nodes on CPU + CUDA (`node_fd.py` bad 0,
-           `device_v1.py` 0 failed).
-        3. `L4` coil-collapsed misfold replay + `N2` class-balanced GPU ConDiv training harness, 2-protein
-           smoke test, and launch Stage A training on `beagle3`.
+  - [x] **M3b (Stage A zero-init spline correction + GPU ConDiv trainer):**
+        1. [x] Separate `/correction` loading and radial-only trainable mask (`py/cg_pair_config.py`,
+               `py/cg_correction.py`, `tests/test_cg_correction.py` 2/2 passed with FD verification and
+               homotypic F4b symmetry tie; `/table` stays bitwise immutable).
+        2. [x] Zero-init `D1–D3` Stage A burial/coverage spline nodes on CPU + CUDA
+               (`DeviceNonlinearCoupling` + D2b 400 untied weights, D1 `bb_burial_pairing_spline`,
+               D2 `cg_residue_density` + `cg_density_pair`, D3 per-type `hbond_energy` offsets;
+               `node_fd.py` bad 0, `regress.py compare` 0/4,055, `device_v1.py` 0 failed on Mac host
+               and `beagle3` A40 job `66629908` over 1,584 quantities).
+        3. [x] `L4` coil-collapsed misfold replay + `N2` class-balanced GPU ConDiv trainer
+               (`upside4/train_stage_a.py`, `tests/test_train_stage_a.py` 2/2 passed, 54/54 total pytest,
+               2-step GPU smoke test on `chig` + `ubq` passed in `66629908`), launching 12-domain pilot
+               training on `beagle3`.
 - **Window 3 (21:00–23:45 CST):**
   - [ ] **M3c (Zero-retraining pH + ligand builder + `CG-AA` `DES-Amber / TIP4P-D` pilot harness):**
         1. Constant-pH titratable state tables (`ASH/GLH/HIP/LYN/CYM`) + titration 1-body chemical potential

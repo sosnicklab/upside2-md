@@ -195,4 +195,128 @@ struct CGBBSC : public CoordNode {
 };
 static RegisterNodeType<CGBBSC,2> cg_bb_sc_node("cg_bb_sc");
 
+
+//! Prior-weighted per-residue burial density paired with each merged CG residue bead: outputs 4 floats
+//! (x, y, z, N_i) for `cg_density_pair` (Stage A D2 and CG-AA two-limit burial mixing).  Because `env_cov`
+//! comes from prior-weighted rotamers rather than the BP solution, there is no circular dependence with BP.
+struct CGResidueDensity : public CoordNode {
+    CoordNode &bead, &env_cov;
+    int n_restype;
+    vector<int> bead_index;
+    vector<int> residue_index;
+    vector<int> coupling_types;
+    vector<float> weights;
+
+    CGResidueDensity(hid_t grp, CoordNode& bead_, CoordNode& env_cov_):
+        CoordNode(get_dset_size(1, grp, "residue_index")[0], 4),
+        bead(bead_), env_cov(env_cov_),
+        n_restype(read_attribute<int>(grp, ".", "num_aa_types")),
+        bead_index(n_elem),
+        residue_index(n_elem),
+        coupling_types(n_elem),
+        weights(n_restype*n_restype)
+    {
+        if(bead.elem_width < 3) throw string("cg_residue_density needs bead with at least 3 dims");
+        check_elem_width(env_cov, 1);
+        check_size(grp, "bead_index",     n_elem);
+        check_size(grp, "coupling_types", n_elem);
+        check_size(grp, "weights",        n_restype*n_restype);
+        int n_res_cov = env_cov.n_elem / n_restype;
+        if(env_cov.n_elem != n_res_cov*n_restype)
+            throw string("cg_residue_density env_cov size is not a multiple of num_aa_types");
+
+        traverse_dset<1,int  >(grp, "bead_index",     [&](size_t i, int x) {
+            if(x < 0 || x >= bead.n_elem) throw string("cg_residue_density bead_index out of range");
+            bead_index[i] = x;
+        });
+        traverse_dset<1,int  >(grp, "residue_index",  [&](size_t i, int x) {
+            if(x < 0 || x >= n_res_cov) throw string("cg_residue_density residue_index out of range");
+            residue_index[i] = x;
+        });
+        traverse_dset<1,int  >(grp, "coupling_types", [&](size_t i, int x) {
+            if(x < 0 || x >= n_restype) throw string("cg_residue_density coupling_types out of range");
+            coupling_types[i] = x;
+        });
+        traverse_dset<1,float>(grp, "weights", [&](size_t i, float x) {weights[i] = x;});
+    }
+
+    virtual void compute_value(ComputeMode mode) override {
+        for(int i=0; i<n_elem; ++i) {
+            int bi = bead_index[i], ri = residue_index[i], ct = coupling_types[i];
+            output(0, i) = bead.output(0, bi);
+            output(1, i) = bead.output(1, bi);
+            output(2, i) = bead.output(2, bi);
+            float n_val = 0.f;
+            for(int aa=0; aa<n_restype; ++aa)
+                n_val += weights[ct*n_restype + aa] * env_cov.output(0, ri*n_restype + aa);
+            output(3, i) = n_val;
+        }
+    }
+
+    virtual void propagate_deriv() override {
+        for(int i=0; i<n_elem; ++i) {
+            int bi = bead_index[i], ri = residue_index[i], ct = coupling_types[i];
+            bead.sens(0, bi) += sens(0, i);
+            bead.sens(1, bi) += sens(1, i);
+            bead.sens(2, bi) += sens(2, i);
+            float sn = sens(3, i);
+            for(int aa=0; aa<n_restype; ++aa)
+                env_cov.sens(0, ri*n_restype + aa) += weights[ct*n_restype + aa] * sn;
+        }
+    }
+
+    virtual DeviceNode* make_device(DeviceGraph& g, const vector<DerivComputation*>& systems) override {
+        auto &cb = g.coord(bead), &cc = g.coord(env_cov);
+        vector<int> bidx, cfirst, ctypes;
+        for(int ns: range(g.n_system)) {
+            auto& n = static_cast<CGResidueDensity&>(*systems[ns]);
+            if(n.weights != weights || n.n_restype != n_restype)
+                throw string("the device engine shares cg_residue_density's weights between systems");
+            for(int i: range(n.n_elem)) {
+                bidx.push_back(cb.offset[ns] + n.bead_index[i]);
+                cfirst.push_back(cc.offset[ns] + n.residue_index[i]*n_restype);
+                ctypes.push_back(n.coupling_types[i]);
+            }
+        }
+        return device_cg_residue_density(g.coord(*this), cb, cc, n_restype, weights, bidx, cfirst, ctypes);
+    }
+};
+static RegisterNodeType<CGResidueDensity,2> cg_residue_density_node("cg_residue_density");
+
+
+//! Stage A D2 (`upside3.md` 8.3.5) / CG-AA density-switched side-chain pair potential: plain sum of
+//! `CGDensityPairInteraction` over residue pairs out to 10.5 A, outside belief propagation.
+struct CGDensityPair : public PotentialNode {
+    InteractionGraph<CGDensityPairInteraction> igraph;
+
+    CGDensityPair(hid_t grp, CoordNode& residue_density_):
+        PotentialNode(),
+        igraph(open_group(grp, "pair_interaction").get(), &residue_density_)
+    {}
+
+    virtual void compute_value(ComputeMode mode) override {
+        igraph.compute_edges();
+        float pot = 0.f;
+        for(int ne: range(igraph.n_edge)) {
+            pot += igraph.edge_value[ne];
+            igraph.edge_sensitivity[ne] = 1.f;
+        }
+        potential = pot;
+        igraph.propagate_derivatives();
+    }
+
+    virtual std::vector<float> get_param() const override {return igraph.get_param();}
+#ifdef PARAM_DERIV
+    virtual std::vector<float> get_param_deriv() override {return igraph.get_param_deriv();}
+#endif
+    virtual void set_param(const std::vector<float>& new_param) override {igraph.set_param(new_param);}
+
+    virtual DeviceNode* make_device(DeviceGraph& g, const vector<DerivComputation*>& systems) override {
+        vector<const InteractionGraph<CGDensityPairInteraction>*> igs;
+        for(auto s: systems) igs.push_back(&static_cast<CGDensityPair&>(*s).igraph);
+        return device_cg_density_pair(g, g.potential_of(*this), device_interaction_data(g, igs));
+    }
+};
+static RegisterNodeType<CGDensityPair,1> cg_density_pair_node("cg_density_pair");
+
 }

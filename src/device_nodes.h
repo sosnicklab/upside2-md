@@ -149,9 +149,19 @@ DeviceNode* device_sigmoid_coupling(AccumView potential, DeviceCoord& input, int
         const std::vector<float>& scale, const std::vector<float>& center, const std::vector<float>& sharpness,
         const std::vector<float>& weights, const std::vector<int>& coupling_type,
         const std::vector<int>& residue_input, const std::vector<int>& residue_system);
+DeviceNode* device_nonlinear_coupling(AccumView potential, DeviceCoord& input, int n_restype, int n_coeff,
+        float spline_offset, float spline_inv_dx, const std::vector<float>& coeff,
+        const std::vector<float>& weights, const std::vector<int>& coupling_type,
+        const std::vector<int>& residue_input, const std::vector<int>& residue_system);
 // per site: its first side-chain coverage element (n_restype in a row) and its H-bond coverage element
 DeviceNode* device_bb_sigmoid_coupling(AccumView potential, DeviceCoord& env_sc, DeviceCoord& env_hb, int n_restype,
         float scale, float center, float sharpness, float hbond_weight, const std::vector<float>& weights,
+        const std::vector<int>& site_sc, const std::vector<int>& site_hb, const std::vector<int>& site_system);
+// D1: 2D cubic B-spline E(sc_coverage, hbond_pairing) per backbone polar site (donor NH / acceptor CO)
+DeviceNode* device_bb_burial_pairing_spline(AccumView potential, DeviceCoord& env_sc, DeviceCoord& protein_hbond,
+        int n_restype, int n_cov, int n_pair, float cov_offset, float cov_inv_dx,
+        float pair_offset, float pair_inv_dx, const std::vector<float>& coeff,
+        const std::vector<float>& weights, const std::vector<int>& site_type,
         const std::vector<int>& site_sc, const std::vector<int>& site_hb, const std::vector<int>& site_system);
 
 // device_rotamer.cu
@@ -170,13 +180,17 @@ DeviceNode* device_cg_pair_short(DeviceGraph& graph, AccumView potential, const 
         float damping, int max_iter, float tol, int iteration_chunk_size);
 
 // device_cg_pair.cu
-// cg_pair.cpp's cg_pair_long, cg_bb_bead and cg_bb_sc
+// cg_pair.cpp's cg_pair_long, cg_bb_bead, cg_bb_sc, cg_residue_density and cg_density_pair
 DeviceNode* device_cg_pair_long(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig);
 DeviceNode* device_cg_bb_bead(DeviceCoord& out, DeviceCoord& pos, DeviceCoord& protein_hbond,
         const std::vector<int>& atoms, const std::vector<float>& weights,
         const std::vector<int>& donors, const std::vector<int>& acceptors);
 DeviceNode* device_cg_bb_sc(DeviceGraph& graph, DeviceCoord& out, const DeviceInteractionData& ig,
         const std::vector<int>& add2);
+DeviceNode* device_cg_residue_density(DeviceCoord& out, DeviceCoord& bead, DeviceCoord& env_cov, int n_restype,
+        const std::vector<float>& weights, const std::vector<int>& bead_idx, const std::vector<int>& cov_first,
+        const std::vector<int>& coupling_type);
+DeviceNode* device_cg_density_pair(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig);
 
 // device_martini.cu
 // martini_hybrid_position.  Per BB site: its BB and O atoms, the infer_H_O element of its O (-1 for none), its N, CA,

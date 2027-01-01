@@ -217,6 +217,44 @@ UPSIDE_HD inline float periodic_spline_mean(const float* bspline_coeff, int n_co
     return total/n_coeff;
 }
 
+//! \brief Basis weights and derivatives of a clamped uniform cubic B-spline at scalar coordinate `x`
+//!
+//! Matches `clamped_deBoor_value_and_deriv` everywhere (clamped flat for x <= 1 and x >= n_coeff-2,
+//! no off-the-end index at x == n_coeff-2), returning the 4 active knot weights `b[0..3]` and their
+//! x-derivatives `db[0..3]` starting at `starting_bin` in `[0, n_coeff-4]`.
+UPSIDE_HD inline void clamped_deBoor_basis_and_deriv(
+        int& starting_bin, float b[4], float db[4], float x, int n_coeff)
+{
+    const float max_x = float(n_coeff - 2);
+    if(x <= 1.f) {
+        starting_bin = 0;
+        b[0] = 1.f/6.f; b[1] = 2.f/3.f; b[2] = 1.f/6.f; b[3] = 0.f;
+        db[0] = 0.f;    db[1] = 0.f;    db[2] = 0.f;    db[3] = 0.f;
+        return;
+    }
+    if(x >= max_x) {
+        starting_bin = n_coeff - 4;
+        b[0] = 0.f;     b[1] = 1.f/6.f; b[2] = 2.f/3.f; b[3] = 1.f/6.f;
+        db[0] = 0.f;    db[1] = 0.f;    db[2] = 0.f;    db[3] = 0.f;
+        return;
+    }
+    int bin = int(x);
+    if(bin > n_coeff - 3) bin = n_coeff - 3;
+    float t  = x - float(bin);
+    float om = 1.f - t;
+    float t2 = t*t;
+    float t3 = t2*t;
+    starting_bin = bin - 1;
+    b[0]  = (1.f/6.f)*om*om*om;
+    b[1]  = (1.f/6.f)*(3.f*t3 - 6.f*t2 + 4.f);
+    b[2]  = (1.f/6.f)*(-3.f*t3 + 3.f*t2 + 3.f*t + 1.f);
+    b[3]  = (1.f/6.f)*t3;
+    db[0] = -0.5f*om*om;
+    db[1] =  1.5f*t2 - 2.f*t;
+    db[2] = -1.5f*t2 + t + 0.5f;
+    db[3] =  0.5f*t2;
+}
+
 #ifndef __CUDACC__  // the evaluators below work in Float4, which device files cannot instantiate
 //! \brief Evaluate 1d polynomial in B-spline basis to get value and deriv
 //!

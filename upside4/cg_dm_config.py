@@ -48,7 +48,8 @@ def _backbone(force_field: str) -> dict:
 
 
 def cg_dm_config(fasta, output, initial_structure="", chain_break_from_file="",
-                 force_field: str = "ff_3.0", pair_table=None, bb_sc_table=None, **kwargs) -> str:
+                 force_field: str = "ff_3.0", pair_table=None, bb_sc_table=None,
+                 stage_a_table=None, **kwargs) -> str:
     """Write the CG-DM config and return what `upside_config.py` printed."""
     ff = UPSIDE_HOME / "parameters" / force_field
     table = Path(pair_table) if pair_table else UPSIDE_HOME / "parameters" / "cg_dm" / "sidechain_pair.h5"
@@ -59,6 +60,7 @@ def cg_dm_config(fasta, output, initial_structure="", chain_break_from_file="",
         cg_pair_table=str(table),
         cg_pair_library=str(ff / "sidechain.h5"),
         cg_bb_sc_table=str(bb_sc_table) if bb_sc_table else "",
+        cg_stage_a_table=str(stage_a_table) if stage_a_table else "",
         **dict(_backbone(force_field), **kwargs))
 
 

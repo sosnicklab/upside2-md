@@ -94,6 +94,10 @@ def tie(node, attrs, v, p0):
         key = (node, p0.size)
         if key not in _mirror_cache: _mirror_cache[key] = cg_pair_mirror(node, p0)
         return 0.5*(v + v[_mirror_cache[key]]), 0.5
+    if node == 'cg_density_pair':
+        n_type = int(round(np.sqrt(v.size/102)))
+        p = v.reshape(n_type, n_type, 102)
+        return (0.5*(p + p.transpose(1, 0, 2))).ravel(), 0.5
     if attrs.get('number_independent_weights') == 20:
         # environment coupling: the last 20x20 parameters are the weights (after 3 per type for the sigmoid, the
         # spline coefficients for the nonlinear coupling), one per environment residue type shared by every coupling type

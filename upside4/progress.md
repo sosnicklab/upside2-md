@@ -534,3 +534,14 @@ O's thermal spread about the placement is 0.23 A on ff3.0 and scales as `sqrt(T)
     (`3.20 -> 0.00/frame`, trimmed RMSD `2.25 -> 1.33 A` 3-atom / `1.64 A` integrated-O, finite, healthy KE).
   - Submitted isolated `panel44` zero-correction `CG-DM + BB-SC` evaluation on `beagle3` (`66627993`
     `T=0.9420` running at 417 steps/s on A40, `66627994` `T=0.80`; recorded in `remote_jobs.md`). Moving to M3b.
+- **M3b Stage A zero-init spline correction + GPU ConDiv trainer (`findings.md` 4.31):**
+  - Added `/correction` loading (`py/cg_pair_config.py`) + radial-only mask & FD-verified grad projector
+    (`py/cg_correction.py`, `tests/test_cg_correction.py` 2/2 passed; caught and fixed symmetric `InteractionGraph`
+    2x factor).
+  - Implemented `clamped_deBoor_basis_and_deriv` (`src/spline.h`), `DeviceNonlinearCoupling` (burial + D2b
+    400 untied weights), D1 `bb_burial_pairing_spline`, D2 `cg_residue_density` + `cg_density_pair`, and D3
+    per-type H-bond offsets (`py/cg_stage_a.py`, `py/upside_config.py`, `tests/test_cg_stage_a.py` 2/2 passed).
+  - Built GPU ConDiv + L4 misfold replay + N2 class-balanced trainer (`upside4/train_stage_a.py`,
+    `tests/test_train_stage_a.py` 2/2 passed).
+  - Verified: 54/54 pytest, `node_fd.py` bad 0 on all nonzero Stage A nodes, `regress.py compare` 0/4,055,
+    and `beagle3` A40 parity + 2-step GPU ConDiv smoke (`66629908`, 0/1,584 failed, `STAGE_A_DONE`). Moving to M3c.

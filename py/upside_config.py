@@ -1430,6 +1430,172 @@ def write_cg_pair(fasta, pair_table, sidechain_library, damping, bb_sc_table=Non
     create_array(pg, 'sequence_id', sequence_id(number, chain_first_residue))
 
 
+def write_cg_stage_a(fasta, stage_a_table, pair_table):
+    """Write the zero-initialized Stage A many-body spline nodes (`upside4.md` 3 Pillar 2, `upside3.md` 8.3.5)
+    on top of `write_cg_pair`: `nonlinear_coupling_environment` (burial + D2b untied weights),
+    `bb_burial_pairing_spline` (D1), `cg_residue_density` + `cg_density_pair` (D2), and D3 per-type
+    `hbond_energy` offsets."""
+    import h5py
+    import cg_stage_a as sa
+
+    n_res = len(fasta)
+    state_node = 'placement_fixed_point_vector_vector'
+    onebody_node = 'placement_scalar_cg'
+    merged_node = 'placement_fixed_point_vector_only_cg'
+
+    with h5py.File(str(stage_a_table), 'r') as h5:
+        restypes = [x.decode('ascii') for x in h5['restype_order'][:]]
+        restype_order = {r: i for i, r in enumerate(restypes)}
+        n_rt = len(restypes)
+        cov_sc_param = h5['coverage_param_sc'][:].astype('f4')
+        cov_hb_param = h5['coverage_param_hb'][:].astype('f4')
+
+        bur_coeff = h5['burial/coeff'][:].astype('f4')
+        bur_offset = float(h5['burial/coeff'].attrs['offset'])
+        bur_inv_dx = float(h5['burial/coeff'].attrs['inv_dx'])
+        bur_weights = h5['burial/weights'][:].astype('f4').ravel()
+
+        d1_coeff = h5['d1_bb/coeff'][:].astype('f4')
+        d1_cov_offset = float(h5['d1_bb/coeff'].attrs['cov_offset'])
+        d1_cov_inv_dx = float(h5['d1_bb/coeff'].attrs['cov_inv_dx'])
+        d1_pair_offset = float(h5['d1_bb/coeff'].attrs['pair_offset'])
+        d1_pair_inv_dx = float(h5['d1_bb/coeff'].attrs['pair_inv_dx'])
+        d1_weights = h5['d1_bb/weights'][:].astype('f4')
+
+        d2_weights = h5['d2_density/weights'][:].astype('f4').ravel()
+        d3_restypes = [x.decode('ascii') for x in h5['d3_hbond/class_restype'][:]]
+        d3_offsets = h5['d3_hbond/offsets'][:].astype('f4')
+
+    d2_residues, d2_param = sa.d2_interaction_param(stage_a_table)
+
+    # 1. Prior-weighted side-chain positions (outside BP, no cycle)
+    write_weighted_pos(state_node, onebody_node)
+    sc_node = t.get_node(t.root.input.potential, state_node)
+    sc_res = sc_node.affine_residue[:]
+    n_sc = len(sc_res)
+
+    # 2. Canonical CB placement & side-chain coverage of each CB
+    pgrp = t.create_group(potential, 'placement_fixed_point_vector_only_CB')
+    pgrp._v_attrs.arguments = np.array([b'affine_alignment'])
+    ref_pos = np.array([
+        (-1.19280531, -0.83127186, 0.),
+        ( 0.,          0.,         0.),
+        ( 1.25222632, -0.87268266, 0.),
+        ( 0.,          0.94375626, 1.2068012),
+    ])
+    ref_pos -= ref_pos[:3].mean(axis=0, keepdims=1)
+    placement_data = np.zeros((1, 6), dtype='f4')
+    placement_data[0, 0:3] = ref_pos[3]
+    placement_data[0, 3:6] = (ref_pos[3] - ref_pos[1]) / vmag(ref_pos[3] - ref_pos[1])
+    res_seq = np.arange(n_res, dtype='i4')
+    create_array(pgrp, 'affine_residue', res_seq)
+    create_array(pgrp, 'layer_index', np.zeros(n_res, dtype='i4'))
+    create_array(pgrp, 'placement_data', placement_data)
+
+    aa_seq = np.array([restype_order[r] for r in fasta], dtype='i4')
+    cgrp = t.create_group(potential, 'environment_coverage_sc')
+    cgrp._v_attrs.arguments = np.array([b'placement_fixed_point_vector_only_CB', b'weighted_pos'])
+    cgrp._v_attrs.num_aa_types = n_rt
+    if use_intensive_memory:
+        cgrp._v_attrs.max_n_edge = n_res * 160
+    create_array(cgrp, 'index1', res_seq)
+    create_array(cgrp, 'type1', aa_seq)
+    create_array(cgrp, 'id1', res_seq)
+    create_array(cgrp, 'sequence_id1', sequence_id(res_seq, chain_first_residue))
+    create_array(cgrp, 'index2', np.arange(n_sc, dtype='i4'))
+    create_array(cgrp, 'type2', np.zeros(n_sc, dtype='i4'))
+    create_array(cgrp, 'id2', sc_res)
+    create_array(cgrp, 'sequence_id2', sequence_id(sc_res, chain_first_residue))
+    create_array(cgrp, 'interaction_param', cov_sc_param)
+    create_array(cgrp, 'aa_types', aa_seq)
+
+    # 3. Burial 1D spline with D2b untied weights (n_rt^2)
+    egrp = t.create_group(potential, 'nonlinear_coupling_environment')
+    egrp._v_attrs.arguments = np.array([b'environment_coverage_sc'])
+    egrp._v_attrs.integrator_level = 1
+    egrp._v_attrs.number_independent_weights = n_rt * n_rt
+    create_array(egrp, 'coupling_types', aa_seq)
+    create_array(egrp, 'weights', bur_weights)
+    create_array(egrp, 'coeff', bur_coeff)
+    egrp.coeff._v_attrs.spline_offset = bur_offset
+    egrp.coeff._v_attrs.spline_inv_dx = bur_inv_dx
+
+    # 4. D1: 2D spline E(sc_coverage, hbond_pairing) per donor NH / acceptor CO
+    if 'protein_hbond' not in potential:
+        raise ValueError('--cg-stage-a-table requires --hbond-energy (protein_hbond)')
+    infer_group = t.get_node('/input/potential/' + hbond_node_name)
+    d_res_id = infer_group.donors.residue[:]
+    a_res_id = infer_group.acceptors.residue[:]
+    hb_res_id = np.concatenate([d_res_id, a_res_id])
+    n_donor, n_acceptor = len(d_res_id), len(a_res_id)
+    n_bb = n_donor + n_acceptor
+
+    chb = t.create_group(potential, 'environment_coverage_hb')
+    chb._v_attrs.arguments = np.array([bstring(hbond_node_name), b'weighted_pos'])
+    chb._v_attrs.num_aa_types = n_rt
+    if use_intensive_memory:
+        chb._v_attrs.max_n_edge = n_res * 160
+    create_array(chb, 'interaction_param', cov_hb_param)
+    create_array(chb, 'aa_types', aa_seq)
+    create_array(chb, 'index1', np.arange(n_bb, dtype='i4'))
+    create_array(chb, 'type1', np.zeros(n_bb, dtype='i4'))
+    create_array(chb, 'id1', hb_res_id)
+    create_array(chb, 'sequence_id1', sequence_id(hb_res_id, chain_first_residue))
+    create_array(chb, 'index2', np.arange(n_sc, dtype='i4'))
+    create_array(chb, 'type2', np.zeros(n_sc, dtype='i4'))
+    create_array(chb, 'id2', sc_res)
+    create_array(chb, 'sequence_id2', sequence_id(sc_res, chain_first_residue))
+
+    d1grp = t.create_group(potential, 'bb_burial_pairing_spline')
+    d1grp._v_attrs.arguments = np.array([b'environment_coverage_hb', b'protein_hbond'])
+    d1grp._v_attrs.integrator_level = 1
+    d1grp._v_attrs.num_aa_types = n_rt
+    create_array(d1grp, 'coeff', d1_coeff)
+    d1grp.coeff._v_attrs.cov_offset = d1_cov_offset
+    d1grp.coeff._v_attrs.cov_inv_dx = d1_cov_inv_dx
+    d1grp.coeff._v_attrs.pair_offset = d1_pair_offset
+    d1grp.coeff._v_attrs.pair_inv_dx = d1_pair_inv_dx
+    create_array(d1grp, 'weights', d1_weights)
+    site_type = np.concatenate([np.zeros(n_donor, dtype='i4'), np.ones(n_acceptor, dtype='i4')])
+    create_array(d1grp, 'site_type', site_type)
+
+    # 5. D2: cg_residue_density + cg_density_pair (10.5 A, prior-merged beads, outside BP)
+    m_node = t.get_node(t.root.input.potential, merged_node)
+    m_res = m_node.affine_residue[:]
+    n_m = len(m_res)
+    d2_type = np.array([d2_residues.index(fasta[int(r)]) for r in m_res], dtype='i4')
+
+    rdgrp = t.create_group(potential, 'cg_residue_density')
+    rdgrp._v_attrs.arguments = np.array([bstring(merged_node), b'environment_coverage_sc'])
+    rdgrp._v_attrs.num_aa_types = n_rt
+    create_array(rdgrp, 'bead_index', np.arange(n_m, dtype='i4'))
+    create_array(rdgrp, 'residue_index', m_res.astype('i4'))
+    create_array(rdgrp, 'coupling_types', np.array([restype_order[fasta[int(r)]] for r in m_res], dtype='i4'))
+    create_array(rdgrp, 'weights', d2_weights)
+
+    d2grp = t.create_group(potential, 'cg_density_pair')
+    d2grp._v_attrs.arguments = np.array([b'cg_residue_density'])
+    d2grp._v_attrs.integrator_level = 1
+    d2pg = t.create_group(d2grp, 'pair_interaction')
+    create_array(d2pg, 'interaction_param', d2_param)
+    create_array(d2pg, 'index', np.arange(n_m, dtype='i4'))
+    create_array(d2pg, 'type', d2_type)
+    create_array(d2pg, 'id', m_res.astype('i4'))
+    create_array(d2pg, 'sequence_id', sequence_id(m_res, chain_first_residue))
+
+    # 6. D3: per-type H-bond offsets appended to hbond_energy/parameters[12:]
+    if 'hbond_energy' in potential and len(d3_restypes) > 0:
+        hbgrp = t.get_node(potential, 'hbond_energy')
+        base_p = hbgrp.parameters[:12].astype('f4')
+        full_p = np.concatenate([base_p, d3_offsets.ravel()]).astype('f4')
+        t.remove_node(hbgrp, 'parameters')
+        create_array(hbgrp, 'parameters', full_p)
+        if 'residue_class' in hbgrp:
+            t.remove_node(hbgrp, 'residue_class')
+        rclass = np.array([1 + d3_restypes.index(r) if r in d3_restypes else 0 for r in fasta], dtype='i4')
+        create_array(hbgrp, 'residue_class', rclass)
+
+
 #---------------------------------------------------------------------------
 #                           multibody interactions
 #---------------------------------------------------------------------------
@@ -2044,6 +2210,9 @@ def main():
     parser.add_argument('--cg-bb-sc-table', default=None,
             help='CG-DM side-chain to backbone spline tables (parameters/cg_dm/bb_sc.h5).  Adds cg_bb_bead '+
             'and cg_bb_sc as a 1-body input to cg_pair_short')
+    parser.add_argument('--cg-stage-a-table', default=None,
+            help='Zero-initialized Stage A many-body spline correction file (stage_a.h5): burial+D2b, D1 '+
+            'bb_burial_pairing_spline, D2 cg_density_pair, and D3 per-type H-bond offsets')
     parser.add_argument('--environment-potential', default='',
             help='Path to many-body environment potential')
     parser.add_argument('--environment-potential-type', default=1, type=int,
@@ -2288,6 +2457,8 @@ def main():
         require_rama = True     # the 1-body rotamer prior is a map over (phi, psi)
         write_cg_pair(fasta_seq, args.cg_pair_table, args.cg_pair_library, args.rotamer_solve_damping,
                       bb_sc_table=args.cg_bb_sc_table)
+        if args.cg_stage_a_table:
+            write_cg_stage_a(fasta_seq, args.cg_stage_a_table, args.cg_pair_table)
 
 
     # multibody terms

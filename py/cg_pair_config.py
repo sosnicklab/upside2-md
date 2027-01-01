@@ -159,11 +159,16 @@ def long_interaction_param(pair_table_path) -> np.ndarray:
 
     with h5py.File(str(pair_table_path), "r") as h5:
         pairs = h5["long/residue_pair"][:]
-        table = h5["long/table"][:]
+        base = h5["long/table"][:]
+        corr = h5["long/correction"][:] if "long/correction" in h5 else np.zeros_like(base)
+        if corr.shape != base.shape:
+            raise ValueError("long/correction shape %s does not match long/table shape %s"
+                             % (corr.shape, base.shape))
+        table = (base.astype("f8") + corr.astype("f8")).astype("f4")
     if table.shape[1] != N_PARAM_LONG:
         raise ValueError("long/table is %d wide but the long form stores %d" % (table.shape[1], N_PARAM_LONG))
 
-    for (first, second), row in zip(pairs, table.astype("f4")):
+    for (first, second), row in zip(pairs, table):
         if written[first, second]:
             raise ValueError("residue pair (%s, %s) has more than one table" % (residues[first], residues[second]))
         param[first, second] = row
@@ -191,7 +196,13 @@ def short_interaction_param(pair_table_path) -> np.ndarray:
     with h5py.File(str(pair_table_path), "r") as h5:
         for form, n_product in SHORT_FORMS:
             pairs = h5["short/%s/bead_pair" % form][:]
-            table = h5["short/%s/table" % form][:]
+            base = h5["short/%s/table" % form][:]
+            corr_key = "short/%s/correction" % form
+            corr = h5[corr_key][:] if corr_key in h5 else np.zeros_like(base)
+            if corr.shape != base.shape:
+                raise ValueError("%s shape %s does not match table shape %s"
+                                 % (corr_key, corr.shape, base.shape))
+            table = (base.astype("f8") + corr.astype("f8")).astype("f4")
             width = stored_row_width(n_product)
             if table.shape[1] != width:
                 raise ValueError("short/%s/table is %d wide but the %d-product form stores %d"
@@ -268,7 +279,12 @@ def bb_sc_interaction_param(bb_sc_table_path, pair_table_path) -> Tuple[np.ndarr
             raise ValueError("%s bead_order does not match %s" % (bb_sc_table_path, pair_table_path))
         residues = [x.decode("ascii") for x in h5["residue_order"][:]]
         triplets = h5["residue_bb_triplets"][:]
-        table = h5["table"][:].astype("f4")
+        base = h5["table"][:]
+        corr = h5["correction"][:] if "correction" in h5 else np.zeros_like(base)
+        if corr.shape != base.shape:
+            raise ValueError("%s correction shape %s does not match table shape %s"
+                             % (bb_sc_table_path, corr.shape, base.shape))
+        table = (base.astype("f8") + corr.astype("f8")).astype("f4")
         if table.shape[2] != N_PARAM_BB_SINGLE:
             raise ValueError("%s table is %d wide, engine expects %d"
                              % (bb_sc_table_path, table.shape[2], N_PARAM_BB_SINGLE))

@@ -72,6 +72,7 @@ def upside_config(fasta,
                   cg_pair_table='',
                   cg_pair_library='',
                   cg_bb_sc_table='',
+                  cg_stage_a_table='',
 
                   environment_potential='',
                   environment_potential_type=None,
@@ -153,6 +154,8 @@ def upside_config(fasta,
         args.append('--cg-pair-library=%s'%cg_pair_library)
     if cg_bb_sc_table:
         args.append('--cg-bb-sc-table=%s'%cg_bb_sc_table)
+    if cg_stage_a_table:
+        args.append('--cg-stage-a-table=%s'%cg_stage_a_table)
 
     if environment_potential:
         args.append('--environment-potential=%s'%environment_potential)

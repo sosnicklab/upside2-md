@@ -137,6 +137,76 @@ struct DeviceCGBBSC : public DeviceNode {
     }
 };
 
+struct DeviceCGResidueDensity : public DeviceNode {
+    DeviceCoord &out, &bead, &env_cov;
+    int n_restype;
+    DeviceArray<float> weights;
+    DeviceArray<int> bead_idx, cov_first, coupling_type;
+
+    DeviceCGResidueDensity(DeviceCoord& out_, DeviceCoord& bead_, DeviceCoord& env_cov_, int n_restype_,
+            const vector<float>& weights_, const vector<int>& bead_idx_, const vector<int>& cov_first_,
+            const vector<int>& coupling_type_):
+        out(out_), bead(bead_), env_cov(env_cov_), n_restype(n_restype_),
+        weights(weights_), bead_idx(bead_idx_), cov_first(cov_first_), coupling_type(coupling_type_) {}
+
+    void compute_value(ComputeMode /*mode*/) override {
+        VecArray b = bead.value(), c = env_cov.value();
+        float* o = out.output.ptr;
+        int w = out.row_width, nt = n_restype;
+        const float* wt = weights.ptr;
+        const int *bi = bead_idx.ptr, *cf = cov_first.ptr, *ct = coupling_type.ptr;
+        parallel_for(int(bead_idx.n), DEVICE_LAMBDA (int i) {
+            o[i*w+0] = b(0, bi[i]);
+            o[i*w+1] = b(1, bi[i]);
+            o[i*w+2] = b(2, bi[i]);
+            float n_val = 0.f;
+            int row = ct[i]*nt;
+            for(int aa=0; aa<nt; ++aa) n_val += wt[row+aa] * c(0, cf[i]+aa);
+            o[i*w+3] = n_val;
+        });
+    }
+
+    void propagate_deriv() override {
+        auto s = out.sens.view(), bs = bead.sens.view(), cs = env_cov.sens.view();
+        int w = out.row_width, wb = bead.row_width, wc = env_cov.row_width, nt = n_restype;
+        const float* wt = weights.ptr;
+        const int *bi = bead_idx.ptr, *cf = cov_first.ptr, *ct = coupling_type.ptr;
+        parallel_for(int(bead_idx.n), DEVICE_LAMBDA (int i) {
+            int b_off = bi[i]*wb;
+            bs.add(b_off+0, s.get(i*w+0));
+            bs.add(b_off+1, s.get(i*w+1));
+            bs.add(b_off+2, s.get(i*w+2));
+            float sn = s.get(i*w+3);
+            int row = ct[i]*nt;
+            for(int aa=0; aa<nt; ++aa) cs.add((cf[i]+aa)*wc, wt[row+aa]*sn);
+        });
+    }
+};
+
+struct DeviceCGDensityPair : public DeviceNode {
+    AccumView potential;
+    DeviceInteractionGraph<CGDensityPairInteraction> igraph;
+
+    DeviceCGDensityPair(DeviceGraph& graph, AccumView potential_, const DeviceInteractionData& ig):
+        potential(potential_), igraph(graph, "cg_density_pair", ig) {}
+
+    void compute_value(ComputeMode mode) override {
+        igraph.compute_edges();
+
+        auto pot = potential;
+        bool want_pot = mode == PotentialAndDerivMode;
+        const int* ne = igraph.pairlist.n_edge.ptr;
+        const float* val = igraph.edge_value.ptr;
+        float* es = igraph.edge_sensitivity.ptr;
+        int cap = igraph.max_n_edge;
+        slots_for(igraph.n_system, cap, ne, DEVICE_LAMBDA (int e) {
+            if(want_pot) pot.add(e/cap, val[e]);
+            es[e] = 1.f;
+        });
+        igraph.propagate_derivatives();
+    }
+};
+
 }
 
 DeviceNode* device_cg_pair_long(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig) {
@@ -152,4 +222,14 @@ DeviceNode* device_cg_bb_bead(DeviceCoord& out, DeviceCoord& pos, DeviceCoord& p
 DeviceNode* device_cg_bb_sc(DeviceGraph& graph, DeviceCoord& out, const DeviceInteractionData& ig,
         const vector<int>& add2) {
     return new DeviceCGBBSC(graph, out, ig, add2);
+}
+
+DeviceNode* device_cg_residue_density(DeviceCoord& out, DeviceCoord& bead, DeviceCoord& env_cov, int n_restype,
+        const vector<float>& weights, const vector<int>& bead_idx, const vector<int>& cov_first,
+        const vector<int>& coupling_type) {
+    return new DeviceCGResidueDensity(out, bead, env_cov, n_restype, weights, bead_idx, cov_first, coupling_type);
+}
+
+DeviceNode* device_cg_density_pair(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig) {
+    return new DeviceCGDensityPair(graph, potential, ig);
 }

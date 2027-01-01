@@ -274,8 +274,8 @@ struct NonlinearCoupling : public PotentialNode {
 
         for(int i: coupling_types) if(i<0 || i>=n_restype) throw string("invalid coupling type");
 
-        if (num_independent_weight != 20 and num_independent_weight != 400) 
-            throw string("the number of independent weights should be 20 or 400");
+        if (num_independent_weight != n_restype && num_independent_weight != n_restype*n_restype)
+            throw string("the number of independent weights should be n_restype or n_restype^2");
 
         if(logging(LOG_DETAILED)) {
             default_logger->add_logger<float>("nonlinear_coupling", {n_res}, [&](float* buffer) {
@@ -308,6 +308,23 @@ struct NonlinearCoupling : public PotentialNode {
         }
 
         potential = pot;
+    }
+
+    virtual DeviceNode* make_device(DeviceGraph& g, const vector<DerivComputation*>& systems) override {
+        auto& in = g.coord(input);
+        vector<int> types, first, sys;
+        for(int ns: range(g.n_system)) {
+            auto& n = static_cast<NonlinearCoupling&>(*systems[ns]);
+            if(n.get_param() != get_param() || n.spline_offset != spline_offset || n.spline_inv_dx != spline_inv_dx)
+                throw string("the device engine shares nonlinear_coupling's parameters between systems");
+            for(int nr: range(n.n_res)) {
+                types.push_back(n.coupling_types[nr]);
+                first.push_back(in.offset[ns] + nr*n_restype);
+                sys.push_back(ns);
+            }
+        }
+        return device_nonlinear_coupling(g.potential_of(*this), in, n_restype, n_coeff,
+                spline_offset, spline_inv_dx, coeff, weights, types, first, sys);
     }
 
     virtual std::vector<float> get_param() const override {
@@ -355,7 +372,7 @@ struct NonlinearCoupling : public PotentialNode {
             int ctype = coupling_types[nr];
             for(int aa: range(n_restype)) {
                 auto deriv_aa = sens[nr] * input.output(0, nr*n_restype+aa);
-                if ( num_independent_weight == 400)
+                if ( num_independent_weight == n_restype*n_restype)
                     deriv[csize+ctype*n_restype+aa] += deriv_aa;
                 else
                     for (int aa2: range(n_restype)) 
@@ -421,8 +438,8 @@ struct SigmoidCoupling : public PotentialNode {
 
         for(int i: coupling_types) if(i<0 || i>=n_restype) throw string("invalid coupling type");
 
-        if (num_independent_weight != 20 and num_independent_weight != 400) 
-            throw string("the number of independent weights should be 20 or 400");
+        if (num_independent_weight != n_restype && num_independent_weight != n_restype*n_restype)
+            throw string("the number of independent weights should be n_restype or n_restype^2");
 
         if(logging(LOG_DETAILED)) {
             default_logger->add_logger<float>("sigmoid_coupling", {n_residue}, [&](float* buffer) {
@@ -531,7 +548,7 @@ struct SigmoidCoupling : public PotentialNode {
             int ctype = coupling_types[nr];
             for(int aa: range(n_restype)) {
                 auto deriv_aa = sens[nr] * input.output(0, nr*n_restype+aa);
-                if ( num_independent_weight == 400)
+                if ( num_independent_weight == n_restype*n_restype)
                     deriv[csize+ctype*n_restype+aa] += deriv_aa;
                 else
                     for (int aa2: range(n_restype)) 
@@ -658,5 +675,157 @@ struct BackboneSigmoidCoupling : public PotentialNode {
 };
 
 static RegisterNodeType<BackboneSigmoidCoupling,2> bb_sigmoid_coupling_node("bb_sigmoid_coupling");
+
+
+//! Stage A D1 (`upside3.md` 8.3.5): 2D clamped cubic B-spline E(side-chain coverage, H-bond pairing) per
+//! backbone polar site (donor NH or acceptor CO), replacing the 1D sigmoid of a linear sum so all four
+//! burial-pairing corners are represented independently and zero-initialised cleanly.
+struct BackboneBurialPairingSpline : public PotentialNode {
+    CoordNode& env_sc;
+    CoordNode& protein_hbond;
+    int n_restype;
+    int n_bb;
+    int n_site_type;
+    int n_cov;
+    int n_pair;
+    float cov_offset, cov_inv_dx;
+    float pair_offset, pair_inv_dx;
+    vector<float> coeff;     // (n_site_type, n_cov, n_pair)
+    vector<float> weights;   // (n_restype,)
+    vector<int>   site_type; // (n_bb,)
+
+    BackboneBurialPairingSpline(hid_t grp, CoordNode& env_sc_, CoordNode& protein_hbond_):
+        PotentialNode(),
+        env_sc       (env_sc_),
+        protein_hbond(protein_hbond_),
+        n_restype    (read_attribute<int>(grp, ".", "num_aa_types")),
+        n_bb         (env_sc.n_elem / n_restype),
+        n_site_type  (get_dset_size(3, grp, "coeff")[0]),
+        n_cov        (get_dset_size(3, grp, "coeff")[1]),
+        n_pair       (get_dset_size(3, grp, "coeff")[2]),
+        cov_offset   (read_attribute<float>(grp, "coeff", "cov_offset")),
+        cov_inv_dx   (read_attribute<float>(grp, "coeff", "cov_inv_dx")),
+        pair_offset  (read_attribute<float>(grp, "coeff", "pair_offset")),
+        pair_inv_dx  (read_attribute<float>(grp, "coeff", "pair_inv_dx")),
+        coeff        (n_site_type * n_cov * n_pair),
+        weights      (n_restype),
+        site_type    (n_bb)
+    {
+        check_elem_width(env_sc, 1);
+        if(protein_hbond.elem_width < 7)
+            throw string("bb_burial_pairing_spline needs protein_hbond with pairing in column 6");
+        if(env_sc.n_elem != n_bb*n_restype || protein_hbond.n_elem != n_bb)
+            throw string("bb_burial_pairing_spline site count mismatch between env_sc and protein_hbond");
+        if(n_cov < 4 || n_pair < 4)
+            throw string("bb_burial_pairing_spline needs at least 4 knots in each axis");
+        check_size(grp, "weights",   n_restype);
+        check_size(grp, "site_type", n_bb);
+
+        traverse_dset<3,float>(grp, "coeff", [&](size_t s, size_t ic, size_t ip, float x) {
+            coeff[(s*n_cov + ic)*n_pair + ip] = x;
+        });
+        traverse_dset<1,float>(grp, "weights",   [&](size_t n, float x) {weights[n] = x;});
+        traverse_dset<1,int  >(grp, "site_type", [&](size_t n, int   x) {
+            if(x < 0 || x >= n_site_type) throw string("bb_burial_pairing_spline site_type out of range");
+            site_type[n] = x;
+        });
+    }
+
+    virtual void compute_value(ComputeMode mode) override {
+        float pot = 0.f;
+        for(int nr: range(n_bb)) {
+            float cov = 0.f;
+            for(int aa: range(n_restype)) cov += weights[aa] * env_sc.output(0, nr*n_restype + aa);
+            float pair = protein_hbond.output(6, nr);
+
+            int ic0, ip0;
+            float bc[4], dbc[4], bp[4], dbp[4];
+            clamped_deBoor_basis_and_deriv(ic0, bc, dbc, (cov  - cov_offset )*cov_inv_dx,  n_cov);
+            clamped_deBoor_basis_and_deriv(ip0, bp, dbp, (pair - pair_offset)*pair_inv_dx, n_pair);
+
+            const float* c = coeff.data() + site_type[nr]*n_cov*n_pair;
+            float e = 0.f, dc = 0.f, dp = 0.f;
+            for(int a=0; a<4; ++a) {
+                const float* row = c + (ic0 + a)*n_pair + ip0;
+                float r_val = bp[0]*row[0] + bp[1]*row[1] + bp[2]*row[2] + bp[3]*row[3];
+                float r_dp  = dbp[0]*row[0] + dbp[1]*row[1] + dbp[2]*row[2] + dbp[3]*row[3];
+                e  += bc[a]*r_val;
+                dc += dbc[a]*r_val;
+                dp += bc[a]*r_dp;
+            }
+            pot += e;
+            float d_cov  = cov_inv_dx  * dc;
+            float d_pair = pair_inv_dx * dp;
+            for(int aa: range(n_restype)) env_sc.sens(0, nr*n_restype + aa) += weights[aa] * d_cov;
+            protein_hbond.sens(6, nr) += d_pair;
+        }
+        potential = pot;
+    }
+
+    virtual DeviceNode* make_device(DeviceGraph& g, const vector<DerivComputation*>& systems) override {
+        auto &sc = g.coord(env_sc), &hb = g.coord(protein_hbond);
+        vector<int> st, first, site, sys;
+        for(int ns: range(g.n_system)) {
+            auto& n = static_cast<BackboneBurialPairingSpline&>(*systems[ns]);
+            if(n.get_param() != get_param() || n.cov_offset != cov_offset || n.cov_inv_dx != cov_inv_dx ||
+               n.pair_offset != pair_offset || n.pair_inv_dx != pair_inv_dx)
+                throw string("the device engine shares bb_burial_pairing_spline's parameters between systems");
+            for(int nr: range(n.n_bb)) {
+                st.push_back(n.site_type[nr]);
+                first.push_back(sc.offset[ns] + nr*n_restype);
+                site.push_back(hb.offset[ns] + nr);
+                sys.push_back(ns);
+            }
+        }
+        return device_bb_burial_pairing_spline(g.potential_of(*this), sc, hb, n_restype, n_cov, n_pair,
+                cov_offset, cov_inv_dx, pair_offset, pair_inv_dx, coeff, weights, st, first, site, sys);
+    }
+
+    virtual std::vector<float> get_param() const override {
+        vector<float> params(coeff.size() + weights.size());
+        copy(begin(coeff), end(coeff), begin(params));
+        copy(begin(weights), end(weights), begin(params) + coeff.size());
+        return params;
+    }
+
+    virtual void set_param(const std::vector<float>& new_param) override {
+        if(new_param.size() != coeff.size() + weights.size())
+            throw string("bb_burial_pairing_spline parameter size mismatch");
+        copy(begin(new_param), begin(new_param) + coeff.size(), begin(coeff));
+        copy(begin(new_param) + coeff.size(), end(new_param), begin(weights));
+    }
+
+#ifdef PARAM_DERIV
+    virtual std::vector<float> get_param_deriv() override {
+        size_t csize = coeff.size();
+        vector<float> deriv(csize + weights.size(), 0.f);
+        for(int nr: range(n_bb)) {
+            float cov = 0.f;
+            for(int aa: range(n_restype)) cov += weights[aa] * env_sc.output(0, nr*n_restype + aa);
+            float pair = protein_hbond.output(6, nr);
+
+            int ic0, ip0;
+            float bc[4], dbc[4], bp[4], dbp[4];
+            clamped_deBoor_basis_and_deriv(ic0, bc, dbc, (cov  - cov_offset )*cov_inv_dx,  n_cov);
+            clamped_deBoor_basis_and_deriv(ip0, bp, dbp, (pair - pair_offset)*pair_inv_dx, n_pair);
+
+            int base_st = site_type[nr]*n_cov*n_pair;
+            const float* c = coeff.data() + base_st;
+            float dc = 0.f;
+            for(int a=0; a<4; ++a) {
+                const float* row = c + (ic0 + a)*n_pair + ip0;
+                float r_val = bp[0]*row[0] + bp[1]*row[1] + bp[2]*row[2] + bp[3]*row[3];
+                dc += dbc[a]*r_val;
+                int row_off = base_st + (ic0 + a)*n_pair + ip0;
+                for(int b=0; b<4; ++b) deriv[row_off + b] += bc[a]*bp[b];
+            }
+            float d_cov = cov_inv_dx * dc;
+            for(int aa: range(n_restype)) deriv[csize + aa] += d_cov * env_sc.output(0, nr*n_restype + aa);
+        }
+        return deriv;
+    }
+#endif
+};
+static RegisterNodeType<BackboneBurialPairingSpline,2> bb_burial_pairing_spline_node("bb_burial_pairing_spline");
 
 }
