@@ -170,8 +170,13 @@ DeviceNode* device_cg_pair_short(DeviceGraph& graph, AccumView potential, const 
         float damping, int max_iter, float tol, int iteration_chunk_size);
 
 // device_cg_pair.cu
-// cg_pair.cpp's cg_pair_long, the sum of one interaction graph's edges
+// cg_pair.cpp's cg_pair_long, cg_bb_bead and cg_bb_sc
 DeviceNode* device_cg_pair_long(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig);
+DeviceNode* device_cg_bb_bead(DeviceCoord& out, DeviceCoord& pos, DeviceCoord& protein_hbond,
+        const std::vector<int>& atoms, const std::vector<float>& weights,
+        const std::vector<int>& donors, const std::vector<int>& acceptors);
+DeviceNode* device_cg_bb_sc(DeviceGraph& graph, DeviceCoord& out, const DeviceInteractionData& ig,
+        const std::vector<int>& add2);
 
 // device_martini.cu
 // martini_hybrid_position.  Per BB site: its BB and O atoms, the infer_H_O element of its O (-1 for none), its N, CA,

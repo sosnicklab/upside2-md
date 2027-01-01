@@ -469,7 +469,194 @@ UPSIDE_HD inline float long_pair_edge(Vec<6> &d1, Vec<6> &d2, float* d_param, co
 }
 
 
+constexpr static const int n_knot_radial_bb   = 24;   // (24-2) x 0.7 A = 15.4 A exact BB-SC cutoff
+constexpr static const int n_product_bb       = 4;    // K = 4 damped-azimuth bounded products
+constexpr static const int product_width_bb   = n_knot_radial_bb + n_knot_cosine + n_knot_azimuth;  // 51
+constexpr static const int n_param_bb_single  = n_knot_radial_bb + n_product_bb*product_width_bb;   // 228
+constexpr static const int n_param_bb_triplet = 3*n_param_bb_single;                                // 684
+constexpr static const int off_bb_radial      = 0;
+constexpr static const int off_bb_polar       = n_knot_radial_bb;
+constexpr static const int off_bb_azimuth     = off_bb_polar + n_knot_cosine;
+
+//! \brief Evaluate one of the three BB-type tables (h = 0, 0.5, 1) at a shared BB-SC pose
+template <bool WITH_PARAM_DERIV>
+UPSIDE_HD inline float bb_sc_single_eval(
+        float &d_coord_out, float &d_cos_out, float &d_azim_x_out, float &d_azim_y_out,
+        float* d_param, float param_weight, const float* pt,
+        float dist_coord, float cos_t, float coord_t, float azim_x, float azim_y, float phi,
+        Vec<2> envelope, bool in_core)
+{
+    const float env = envelope.x();
+    Vec<2> iso = clamped_deBoor_lane(pt, dist_coord, n_knot_radial_bb);
+    float energy = iso.x();
+    float d_coord = iso.y();
+    float d_cos = 0.f, d_azim_x = 0.f, d_azim_y = 0.f;
+
 #ifndef __CUDACC__
+    if(WITH_PARAM_DERIV) {
+        int bin; float weight[4];
+        clamped_deBoor_coeff_deriv(&bin, weight, dist_coord, n_knot_radial_bb);
+        for(int i=0; i<4; ++i) d_param[bin+i] += param_weight*weight[i];
+    }
+#endif
+
+    const float dcos_dc = cosine_coord_deriv(cos_t);
+    for(int k=0; k<n_product_bb; ++k) {
+        const float* q = pt + n_knot_radial_bb + k*product_width_bb;
+
+        Vec<2> radial = clamped_deBoor_lane(q+off_bb_radial, dist_coord, n_knot_radial_bb);
+        Vec<2> polar  = bounded_deBoor_lane(q+off_bb_polar,  coord_t,    n_knot_cosine);
+        AzimuthFactor azim = damped_azimuth(q+off_bb_azimuth, azim_x, azim_y, phi);
+
+        float angular = polar.x()*azim.value;
+        float mean_c = 0.f, mean = 0.f;
+        if(in_core) {
+            mean_c = cosine_mean(q+off_bb_polar);
+            mean = mean_c*azim.mean;
+        }
+
+        float core = env*angular + (1.f - env)*mean;
+        energy  += radial.x()*core;
+        d_coord += radial.y()*core + radial.x()*envelope.y()*(angular - mean);
+
+        float scale = radial.x()*env;
+        d_cos    += scale*polar.y()*dcos_dc*azim.value;
+        float through = scale*polar.x();
+        d_azim_x += through*azim.d_x;
+        d_azim_y += through*azim.d_y;
+
+#ifndef __CUDACC__
+        if(WITH_PARAM_DERIV) {
+            float* dq = d_param + n_knot_radial_bb + k*product_width_bb;
+            int bin; float weight[4];
+
+            clamped_deBoor_coeff_deriv(&bin, weight, dist_coord, n_knot_radial_bb);
+            for(int i=0; i<4; ++i) dq[off_bb_radial+bin+i] += param_weight*weight[i]*core;
+
+            float gauge = param_weight*radial.x()*(1.f - env);
+            bounded_deBoor_coeff_deriv(&bin, weight, coord_t, n_knot_cosine);
+            float w_scale = param_weight*scale;
+            for(int i=0; i<4; ++i) dq[off_bb_polar+bin+i] += w_scale*azim.value*weight[i];
+            if(in_core) {
+                float rest_mean = gauge*azim.mean;
+                for(int i=0; i<n_knot_cosine; ++i) dq[off_bb_polar+i] += rest_mean*cosine_mean_weight(i);
+            }
+
+            const float scale_az = n_knot_azimuth/two_pi;
+            const float flat = 1.f/n_knot_azimuth;
+            const float sin2 = azim_x*azim_x + azim_y*azim_y;
+            const float w_through = param_weight*through;
+            int index[4]; float basis[4], slope[4];
+            periodic_deBoor_basis(index, basis, slope, n_knot_azimuth, (phi + 0.5f*two_pi)*scale_az);
+            for(int i=0; i<n_knot_azimuth; ++i)
+                dq[off_bb_azimuth+i] += w_through*(1.f - sin2)*flat;
+            for(int i=0; i<4; ++i) dq[off_bb_azimuth+index[i]] += w_through*sin2*basis[i];
+            if(in_core) {
+                float rest_mean = gauge*mean_c*flat;
+                for(int i=0; i<n_knot_azimuth; ++i) dq[off_bb_azimuth+i] += rest_mean;
+            }
+        }
+#endif
+    }
+
+    d_coord_out  = d_coord;
+    d_cos_out    = d_cos;
+    d_azim_x_out = d_azim_x;
+    d_azim_y_out = d_azim_y;
+    return energy;
+}
+
+//! \brief One BB-SC edge: spherical backbone bead x1 = (bb_pos, h) against framed side-chain bead x2 = (pos, dir, normal)
+//!
+//! Each residue class carries three BB-SC tables (unpaired h=0, half-paired h=0.5, fully paired h=1) blended
+//! smoothly by the quadratic Bernstein basis w = ((1-h)^2, 2h(1-h), h^2).  The derivative dE/dh flows back into
+//! `cg_bb_bead` and on to `protein_hbond`, so burying an unpaired backbone in a hydrophobic core automatically
+//! penalizes it relative to an H-bonded backbone with no trained parameters and no secondary-structure labels.
+template <bool WITH_PARAM_DERIV>
+UPSIDE_HD inline float bb_sc_edge(Vec<4> &d1, Vec<9> &d2, float* d_param, const float* p,
+        const Vec<4> &x1, const Vec<9> &x2)
+{
+    const float inv_dx = 1.f/knot_spacing_ang;
+    Vec<3> dir = extract<3,6>(x2), nrm = extract<6,9>(x2);
+    Vec<3> side = cross(dir, nrm);
+
+    Vec<3> displace   = extract<0,3>(x1) - extract<0,3>(x2);  // vector from SC bead to BB bead
+    float  dist2      = mag2(displace);
+    float  inv_dist   = rsqrt(dist2);
+    float  dist_coord = dist2*inv_dist*inv_dx;
+    Vec<3> u          = inv_dist*displace;
+
+    float cos_t  = dot(u, dir);
+    float coord_t = cosine_coord(cos_t);
+    float azim_x = dot(u, nrm);
+    float azim_y = dot(u, side);
+    float phi    = atan2f(azim_y, azim_x);
+
+    const bool in_core = dist_coord < 1.f;
+    Vec<2> envelope = core_envelope(dist_coord);
+
+    float h = x1[3];
+    float omh = 1.f - h;
+    float w[3]  = {omh*omh, 2.f*h*omh, h*h};
+    float dw[3] = {-2.f*omh, 2.f*(1.f - 2.f*h), 2.f*h};
+
+#ifndef __CUDACC__
+    if(WITH_PARAM_DERIV) {
+        for(int i=0; i<n_param_bb_triplet; ++i) d_param[i] = 0.f;
+    }
+#endif
+
+    float energy = 0.f, d_h = 0.f;
+    float d_coord = 0.f, d_cos = 0.f, d_azim_x = 0.f, d_azim_y = 0.f;
+    for(int m=0; m<3; ++m) {
+        float dc, dt, dx, dy;
+        float e_m = bb_sc_single_eval<WITH_PARAM_DERIV>(
+                dc, dt, dx, dy,
+                WITH_PARAM_DERIV ? (d_param + m*n_param_bb_single) : nullptr, w[m],
+                p + m*n_param_bb_single,
+                dist_coord, cos_t, coord_t, azim_x, azim_y, phi, envelope, in_core);
+        energy   += w[m]*e_m;
+        d_h      += dw[m]*e_m;
+        d_coord  += w[m]*dc;
+        d_cos    += w[m]*dt;
+        d_azim_x += w[m]*dx;
+        d_azim_y += w[m]*dy;
+    }
+
+    Vec<3> sens_u = d_cos*dir + d_azim_x*nrm + d_azim_y*side;
+    Vec<3> d_displace = (d_coord*inv_dx)*u + inv_dist*(sens_u - dot(sens_u, u)*u);
+
+    store<0,3>(d1, d_displace);
+    d1[3] = d_h;
+
+    store<0,3>(d2, -d_displace);
+    store<3,6>(d2, d_cos*u + d_azim_y*cross(nrm, u));
+    store<6,9>(d2, d_azim_x*u + d_azim_y*cross(u, dir));
+
+    return energy;
+}
+
+#ifndef __CUDACC__
+template <int ND1, int ND2, float KERNEL(Vec<ND1>&, Vec<ND2>&, float*, const float*, const Vec<ND1>&, const Vec<ND2>&)>
+inline Float4 four_lanes_asym(Vec<ND1,Float4> &d1, Vec<ND2,Float4> &d2, EdgeParams<Float4> p,
+        const Vec<ND1,Float4> &x1, const Vec<ND2,Float4> &x2)
+{
+    alignas(16) float energy[4];
+    alignas(16) float sens1[ND1][4], sens2[ND2][4];
+    for(int lane=0; lane<4; ++lane) {
+        Vec<ND1> c1, s1;
+        Vec<ND2> c2, s2;
+        for(int d=0; d<ND1; ++d) c1[d] = extract_float(x1[d], lane);
+        for(int d=0; d<ND2; ++d) c2[d] = extract_float(x2[d], lane);
+        energy[lane] = KERNEL(s1,s2, nullptr, p.p[lane], c1,c2);
+        for(int d=0; d<ND1; ++d) sens1[d][lane] = s1[d];
+        for(int d=0; d<ND2; ++d) sens2[d][lane] = s2[d];
+    }
+    for(int d=0; d<ND1; ++d) d1[d] = Float4(sens1[d]);
+    for(int d=0; d<ND2; ++d) d2[d] = Float4(sens2[d]);
+    return Float4(energy);
+}
+
 //! \brief A host edge group, four edges at once, as four calls of one scalar kernel
 //!
 //! The device evaluates one edge per thread and calls the kernel directly, so this is the host's side of
@@ -506,6 +693,11 @@ UPSIDE_HD inline float long_lanes(Vec<6> &d1, Vec<6> &d2, EdgeParams<float> p,
     return long_pair_edge<false>(d1,d2, nullptr, p.p, x1,x2);
 }
 
+UPSIDE_HD inline float bb_sc_lanes(Vec<4> &d1, Vec<9> &d2, EdgeParams<float> p,
+        const Vec<4> &x1, const Vec<9> &x2) {
+    return bb_sc_edge<false>(d1,d2, nullptr, p.p, x1,x2);
+}
+
 #ifndef __CUDACC__
 inline Float4 short_lanes(Vec<9,Float4> &d1, Vec<9,Float4> &d2, EdgeParams<Float4> p,
         const Vec<9,Float4> &x1, const Vec<9,Float4> &x2) {
@@ -515,6 +707,11 @@ inline Float4 short_lanes(Vec<9,Float4> &d1, Vec<9,Float4> &d2, EdgeParams<Float
 inline Float4 long_lanes(Vec<6,Float4> &d1, Vec<6,Float4> &d2, EdgeParams<Float4> p,
         const Vec<6,Float4> &x1, const Vec<6,Float4> &x2) {
     return four_lanes<6, long_pair_edge<false>>(d1,d2, p, x1,x2);
+}
+
+inline Float4 bb_sc_lanes(Vec<4,Float4> &d1, Vec<9,Float4> &d2, EdgeParams<Float4> p,
+        const Vec<4,Float4> &x1, const Vec<9,Float4> &x2) {
+    return four_lanes_asym<4, 9, bb_sc_edge<false>>(d1,d2, p, x1,x2);
 }
 #endif
 
@@ -641,6 +838,41 @@ struct CGLongPairInteraction {
         }
         return true;
     }
+};
+
+//! The CG-DM side-chain to backbone (BB-SC) interaction: spherical backbone bead x1 = (bb_com, h)
+//! against framed side-chain rotamer bead x2 = (pos, dir, normal), out to 15.4 A, feeding into
+//! `cg_pair_short` as a 1-body energy on every rotamer state (no extra belief-propagation edges).
+struct CGBBSCInteraction {
+    constexpr static bool  symmetric = false;
+    constexpr static int   n_param = cg_pair::n_param_bb_triplet, n_dim1 = 4, n_dim2 = 9, simd_width = 1;
+
+    static float cutoff(const float* p) {
+        return (cg_pair::n_knot_radial_bb-2-1e-6)*cg_pair::knot_spacing_ang;
+    }
+
+    template <typename I>  // Int4 on the CPU, int on the device
+    UPSIDE_HD static I acceptable_id_pair(const I& id1, const I& id2) {
+        auto sequence_exclude = I(1);  // exclude i,i and i,i+-1 (MARTINI 1-3 bonded BB-BB-SC neighbors)
+        return (sequence_exclude < id1-id2) | (sequence_exclude < id2-id1);
+    }
+
+    template <typename S>
+    UPSIDE_HD static S compute_edge(Vec<n_dim1,S> &d1, Vec<n_dim2,S> &d2, EdgeParams<S> p,
+            const Vec<n_dim1,S> &x1, const Vec<n_dim2,S> &x2) {
+        return cg_pair::bb_sc_lanes(d1,d2, p, x1,x2);
+    }
+
+#ifndef __CUDACC__
+    static void param_deriv(Vec<n_param> &d_param, const float* p,
+            const Vec<n_dim1> &x1, const Vec<n_dim2> &x2) {
+        Vec<n_dim1> d1;
+        Vec<n_dim2> d2;
+        cg_pair::bb_sc_edge<true>(d1,d2, &d_param[0], p, x1,x2);
+    }
+#endif
+
+    static bool is_compatible(const float* p1, const float* p2) {return true;}
 };
 
 #endif

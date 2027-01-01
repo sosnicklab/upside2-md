@@ -77,7 +77,8 @@ def measure(engine, n_node, element_residue, count, order, pos, sequence) -> dic
     residues = np.array(sorted(which))
     chosen = bead[[which[int(r)] for r in residues]]
 
-    backbone = pos.reshape(-1, 3, 3)
+    apr = pos.shape[0] // len(sequence)
+    backbone = pos.reshape(-1, apr, 3)[:, :3, :]
     n_res = backbone.shape[0]
     separation = abs(residues[:, None] - np.arange(n_res)[None, :])
     distance = np.linalg.norm(chosen[:, None, None, :] - backbone[None, :, :, :], axis=-1).min(axis=2)

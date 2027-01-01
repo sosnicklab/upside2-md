@@ -249,3 +249,44 @@ def long_elements(fasta, residues: List[str]) -> np.ndarray:
     per rotamer state, so an ARG-ARG residue pair is one long-range edge against 36 short-range ones."""
     carries = set(residues)
     return np.array([number for number, name in enumerate(fasta) if name in carries], dtype="i4")
+
+
+N_KNOT_RADIAL_BB = 24
+N_PRODUCT_BB = 4
+PRODUCT_WIDTH_BB = N_KNOT_RADIAL_BB + N_KNOT_COSINE + N_KNOT_AZIMUTH  # 51
+N_PARAM_BB_SINGLE = N_KNOT_RADIAL_BB + N_PRODUCT_BB * PRODUCT_WIDTH_BB  # 228
+N_PARAM_BB_TRIPLET = 3 * N_PARAM_BB_SINGLE  # 684
+
+
+def bb_sc_interaction_param(bb_sc_table_path, pair_table_path) -> Tuple[np.ndarray, Dict[str, int]]:
+    """Build the `(n_bb_triplet, n_bead, 684)` interaction table for `cg_bb_sc` and the residue-to-triplet
+    index map, checking that `bead_order` and single-table width match `pair_table_path` and the engine."""
+    beads, _ = bead_order(pair_table_path)
+    with h5py.File(str(bb_sc_table_path), "r") as h5:
+        bb_beads = [x.decode("ascii") for x in h5["bead_order"][:]]
+        if bb_beads != beads:
+            raise ValueError("%s bead_order does not match %s" % (bb_sc_table_path, pair_table_path))
+        residues = [x.decode("ascii") for x in h5["residue_order"][:]]
+        triplets = h5["residue_bb_triplets"][:]
+        table = h5["table"][:].astype("f4")
+        if table.shape[2] != N_PARAM_BB_SINGLE:
+            raise ValueError("%s table is %d wide, engine expects %d"
+                             % (bb_sc_table_path, table.shape[2], N_PARAM_BB_SINGLE))
+
+    # Deduplicate (h=0, h=0.5, h=1) BB-type triplets so interaction_param stays compact (3 classes for canonical AA)
+    unique_triplets: List[Tuple[int, int, int]] = []
+    res_to_triplet: Dict[str, int] = {}
+    for res, trip in zip(residues, triplets):
+        key = (int(trip[0]), int(trip[1]), int(trip[2]))
+        if key not in unique_triplets:
+            unique_triplets.append(key)
+        res_to_triplet[res] = unique_triplets.index(key)
+
+    n_trip = len(unique_triplets)
+    n_bead = len(beads)
+    param = np.zeros((n_trip, n_bead, N_PARAM_BB_TRIPLET), dtype="f4")
+    for ti, (b0, b1, b2) in enumerate(unique_triplets):
+        param[ti, :, 0:N_PARAM_BB_SINGLE] = table[b0]
+        param[ti, :, N_PARAM_BB_SINGLE:2 * N_PARAM_BB_SINGLE] = table[b1]
+        param[ti, :, 2 * N_PARAM_BB_SINGLE:3 * N_PARAM_BB_SINGLE] = table[b2]
+    return param, res_to_triplet

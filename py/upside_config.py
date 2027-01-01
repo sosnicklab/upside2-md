@@ -1302,7 +1302,7 @@ def write_rotamer(fasta, interaction_library, damping, sc_node_name, pl_node_nam
     create_array(pg, 'sequence_id', sequence_id(sc_node.affine_residue[:], chain_first_residue))
 
 
-def write_cg_pair(fasta, pair_table, sidechain_library, damping):
+def write_cg_pair(fasta, pair_table, sidechain_library, damping, bb_sc_table=None):
     """The CG-DM side-chain pair tables (`parameters/cg_dm/sidechain_pair.h5`), which are two terms:
 
     `cg_pair_short`, one table per pair of rotamer states inside 7 A, on its own belief propagation with a
@@ -1312,7 +1312,9 @@ def write_cg_pair(fasta, pair_table, sidechain_library, damping):
 
     Belief propagation also reads the rotamer library's backbone-dependent prior as its 1-body energy, one
     scalar per state on the same elements as the states themselves, which is the weight the long-range
-    table's merged bead already assumes.
+    table's merged bead already assumes.  When `bb_sc_table` is given (`parameters/cg_dm/bb_sc.h5`), a
+    physical dry-MARTINI backbone-to-sidechain 1-body node (`cg_bb_bead` + `cg_bb_sc`) is added as a second
+    1-body input to `cg_pair_short`.
     """
     import cg_pair_config as cg
 
@@ -1336,8 +1338,58 @@ def write_cg_pair(fasta, pair_table, sidechain_library, damping):
     create_array(grp, 'layer_index',    bead_type)
     create_array(grp, 'placement_data', cg.short_onebody_energy(pair_table, sidechain_library))
 
+    short_args = [bstring(state_node), bstring(onebody_node)]
+    if bb_sc_table:
+        if 'protein_hbond' not in potential:
+            raise ValueError('--cg-bb-sc-table requires --hbond-energy (protein_hbond)')
+        n_res = len(fasta)
+        infer_group = t.get_node('/input/potential/' + hbond_node_name)
+        d_res = infer_group.donors.residue[:]
+        a_res = infer_group.acceptors.residue[:]
+        n_donor = len(d_res)
+        hb_donor = np.full(n_res, -1, dtype='i4')
+        hb_acceptor = np.full(n_res, -1, dtype='i4')
+        for idx, r in enumerate(d_res):
+            hb_donor[int(r)] = idx
+        for idx, r in enumerate(a_res):
+            hb_acceptor[int(r)] = n_donor + idx
+
+        res_idx = np.arange(n_res, dtype='i4')
+        if atoms_per_res == 4:
+            bb_atoms = np.column_stack((atom_N(res_idx), atom_CA(res_idx), atom_C(res_idx), atom_O(res_idx))).astype('i4')
+            w_row = np.array([14.0, 12.0, 12.0, 16.0], dtype='f4') / 54.0
+        else:
+            bb_atoms = np.column_stack((atom_N(res_idx), atom_CA(res_idx), atom_C(res_idx), atom_C(res_idx))).astype('i4')
+            w_row = np.array([14.0, 12.0, 12.0, 0.0], dtype='f4') / 38.0
+        bb_weights = np.tile(w_row[None, :], (n_res, 1))
+
+        bgrp = t.create_group(potential, 'cg_bb_bead')
+        bgrp._v_attrs.arguments = np.array([b'pos', b'protein_hbond'])
+        create_array(bgrp, 'bb_atoms',    bb_atoms)
+        create_array(bgrp, 'bb_weights',  bb_weights)
+        create_array(bgrp, 'hb_donor',    hb_donor)
+        create_array(bgrp, 'hb_acceptor', hb_acceptor)
+
+        bb_param, res_to_triplet = cg.bb_sc_interaction_param(bb_sc_table, pair_table)
+        bb_type1 = np.array([res_to_triplet[r] for r in fasta], dtype='i4')
+
+        cgrp = t.create_group(potential, 'cg_bb_sc')
+        cgrp._v_attrs.arguments = np.array([b'cg_bb_bead', bstring(state_node)])
+        if use_intensive_memory:
+            cgrp._v_attrs.max_n_edge = n_res * 240
+        create_array(cgrp, 'interaction_param', bb_param)
+        create_array(cgrp, 'index1',       res_idx)
+        create_array(cgrp, 'type1',        bb_type1)
+        create_array(cgrp, 'id1',          res_idx)
+        create_array(cgrp, 'sequence_id1', sequence_id(res_idx, chain_first_residue))
+        create_array(cgrp, 'index2',       np.arange(len(bead_type), dtype='i4'))
+        create_array(cgrp, 'type2',        bead_type)
+        create_array(cgrp, 'id2',          residue)
+        create_array(cgrp, 'sequence_id2', sequence_id(residue, chain_first_residue))
+        short_args.append(b'cg_bb_sc')
+
     g = t.create_group(potential, 'cg_pair_short')
-    g._v_attrs.arguments = np.array([bstring(state_node), bstring(onebody_node)])
+    g._v_attrs.arguments = np.array(short_args)
     g._v_attrs.integrator_level = 1
     g._v_attrs.max_iter = 1000
     g._v_attrs.tol      = 1e-3
@@ -1989,6 +2041,9 @@ def main():
     parser.add_argument('--cg-pair-library', default=None,
             help='the rotamer library the CG-DM beads are built on, which must be the one the tables were '+
             'derived from (parameters/<force field>/sidechain.h5).  Required by --cg-pair-table')
+    parser.add_argument('--cg-bb-sc-table', default=None,
+            help='CG-DM side-chain to backbone spline tables (parameters/cg_dm/bb_sc.h5).  Adds cg_bb_bead '+
+            'and cg_bb_sc as a 1-body input to cg_pair_short')
     parser.add_argument('--environment-potential', default='',
             help='Path to many-body environment potential')
     parser.add_argument('--environment-potential-type', default=1, type=int,
@@ -2231,7 +2286,8 @@ def main():
             parser.error('--cg-pair-table needs --cg-pair-library, the rotamer library its beads are built on.')
         require_affine = True
         require_rama = True     # the 1-body rotamer prior is a map over (phi, psi)
-        write_cg_pair(fasta_seq, args.cg_pair_table, args.cg_pair_library, args.rotamer_solve_damping)
+        write_cg_pair(fasta_seq, args.cg_pair_table, args.cg_pair_library, args.rotamer_solve_damping,
+                      bb_sc_table=args.cg_bb_sc_table)
 
 
     # multibody terms

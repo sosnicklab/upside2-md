@@ -523,3 +523,14 @@ O's thermal spread about the placement is 0.23 A on ff3.0 and scales as `sqrt(T)
     8 cores: `0 / 420` over the 1.5 kT cut, median `|W_max| = 0.229 kT`, p99 `0.736 kT`, max `0.739 kT`,
     deepest error `-0.062 kT`, min repulsive wall `+2.41 kT`, min core `+10.79 E_up`, max `|coeff| = 43.4`.
   - `tests/test_cg_bb_sc.py`: 5/5 passed. Next: CPU + CUDA `cg_bb_sc` 1-body node.
+- **M3a CPU + CUDA engine, verification & cluster `panel44` launch (`findings.md` 4.30):**
+  - Added `CGBBBead` (`cg_bb_bead`) + `CGBBSC` (`cg_bb_sc`) + `CGBBSCInteraction` in
+    `src/{cg_pair_interaction.h,cg_pair.cpp,device_nodes.h,device_cg_pair.cu}`, wired via `--cg-bb-sc-table`
+    in `py/{cg_pair_config.py,upside_config.py,run_upside.py}` and `upside4/{cg_dm_config.py,m2b_panel.py,m2b_diagnose.py}`,
+    and documented in `up.md`.
+  - Verified: `pytest` 48/48 passed; `node_fd.py` bad 0 on both 3-atom and 4-atom integrated-O configs;
+    `regress.py compare` 0 of 4,055; `device_v1.py` 0 failed on Mac host + `beagle3` A40 (`66627452`, 1,464
+    quantities across 5 configs); local ubiquitin 2,000 tu dynamics eliminated sub-3 A BB-SC clashes
+    (`3.20 -> 0.00/frame`, trimmed RMSD `2.25 -> 1.33 A` 3-atom / `1.64 A` integrated-O, finite, healthy KE).
+  - Submitted isolated `panel44` zero-correction `CG-DM + BB-SC` evaluation on `beagle3` (`66627993`
+    `T=0.9420` running at 417 steps/s on A40, `66627994` `T=0.80`; recorded in `remote_jobs.md`). Moving to M3b.

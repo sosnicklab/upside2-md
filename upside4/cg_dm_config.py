@@ -48,7 +48,7 @@ def _backbone(force_field: str) -> dict:
 
 
 def cg_dm_config(fasta, output, initial_structure="", chain_break_from_file="",
-                 force_field: str = "ff_3.0", pair_table=None, **kwargs) -> str:
+                 force_field: str = "ff_3.0", pair_table=None, bb_sc_table=None, **kwargs) -> str:
     """Write the CG-DM config and return what `upside_config.py` printed."""
     ff = UPSIDE_HOME / "parameters" / force_field
     table = Path(pair_table) if pair_table else UPSIDE_HOME / "parameters" / "cg_dm" / "sidechain_pair.h5"
@@ -58,6 +58,7 @@ def cg_dm_config(fasta, output, initial_structure="", chain_break_from_file="",
         chain_break_from_file=str(chain_break_from_file) if chain_break_from_file else "",
         cg_pair_table=str(table),
         cg_pair_library=str(ff / "sidechain.h5"),
+        cg_bb_sc_table=str(bb_sc_table) if bb_sc_table else "",
         **dict(_backbone(force_field), **kwargs))
 
 
@@ -87,12 +88,14 @@ def main():
     parser.add_argument("--force-field", default="ff_3.0")
     parser.add_argument("--pair-table", default=None,
                         help="the CG-DM tables (default parameters/cg_dm/sidechain_pair.h5)")
+    parser.add_argument("--bb-sc-table", default=None,
+                        help="optional CG-DM BB-SC tables (e.g. parameters/cg_dm/bb_sc.h5)")
     parser.add_argument("--reference", action="store_true",
                         help="write the released force field's own config instead of CG-DM's")
     args = parser.parse_args()
 
     write = reference_config if args.reference else cg_dm_config
-    extra = {} if args.reference else dict(pair_table=args.pair_table)
+    extra = {} if args.reference else dict(pair_table=args.pair_table, bb_sc_table=args.bb_sc_table)
     print(write(args.fasta, args.output, initial_structure=args.initial_structure,
                 chain_break_from_file=args.chain_break_from_file, force_field=args.force_field, **extra))
     print("temperature of the CG-DM tables: %.4f T_up (%g K)"

@@ -612,13 +612,16 @@ Claude 5's M2c session is idle / free for parallel cluster runs):**
         1. [x] `py/cg_bb_sc_dm.py` + `parameters/cg_dm/bb_sc.h5` (5 dry MARTINI BB types `P5, P4, Nda, N0, C5`
                x 84 SC states = 420 K=4 bounded tables out to 15.4 A, `0 / 420` over 1.5 kT cut, median
                `|W_max| = 0.229 kT`, max `0.739 kT`, `tests/test_cg_bb_sc.py` 5/5 passed).
-        2. [ ] CPU + CUDA `cg_bb_sc` 1-body energy node (`BackboneBead` emitting `(bb_com, h_j)` from
+        2. [x] CPU + CUDA `cg_bb_sc` 1-body energy node (`CGBBBead` emitting `(bb_com, h_j)` from
                `pos` + `protein_hbond`, and `CGBBSCInteraction` blending the residue's `(h=0, h=0.5, h=1)`
                triplet via quadratic Bernstein weights `(1-h)^2, 2h(1-h), h^2` with exact `dE/dh` pullback
                to `protein_hbond` and exact `param_deriv`), wired as a 1-body argument to `cg_pair_short`.
-        3. [ ] Verify `node_fd.py` bad 0, table-vs-engine float32 equality, `regress.py compare` 0/4,055,
-               `device_v1.py` 0 failed on Mac host + `beagle3` GPU, and isolated `panel44` zero-correction
-               evaluation on `beagle3` to measure exact TM recovery from closing the BB-SC hole alone.
+        3. [x] Verified `node_fd.py` bad 0 (both 3-atom and 4-atom integrated-O), table-vs-engine float32
+               equality (`< 5e-6`), `regress.py compare` 0/4,055, `device_v1.py` 0 failed on Mac host +
+               `beagle3` A40 GPU (`66627452`, 1,464 quantities), and local ubiquitin dynamics (sub-3 A
+               clashes 3.20 -> **0.00**, RMSD 2.25 -> 1.33 / 1.64 A). Isolated `panel44` zero-correction
+               evaluation submitted on `beagle3` (`66627993` `T=0.9420`, `66627994` `T=0.80`; score &
+               diagnose on `broadwl` once finished).
 - **Window 2 (16:00–21:00 CST):**
   - [ ] **M3b (Stage A zero-init spline correction + GPU ConDiv trainer):**
         1. Separate `/correction` loading and radial-only `param_deriv` for `cg_pair_short`, `cg_pair_long`,

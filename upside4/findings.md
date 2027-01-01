@@ -1543,3 +1543,56 @@ integrated) at `dt 0.015` and `dt 0.009`, read from t = 500:
 * **TM** is higher with the O integrated in 10 of the 12 pairs, mean +0.044 on ff3.0 and +0.056 on CG-DM.
   One seed an arm cannot separate that from sampling; the 44-domain panel (`upside3.md` 7.5 item 4) is
   what decides it.
+
+### 4.30 M3a: physical dry-MARTINI BB-SC table closes the sub-3 A clash defect (2027-01-01)
+
+M2b diagnosed the missing side-chain to backbone (`BB-SC`) interaction as the largest physical omission of
+zero-correction CG-DM (8.3 to 10x native sub-3 A SC-to-foreign-BB clashes across every domain of both
+panels, closest approach 0.42 A). M3a adds this interaction purely from dry MARTINI v2.1 with zero trained
+parameters (`py/cg_bb_sc_dm.py` -> `parameters/cg_dm/bb_sc.h5`, C++/CUDA `cg_bb_bead` + `cg_bb_sc`).
+
+**Representation and physical polarity.** Checking `dry_martini_v2.1.itp` across all 14 canonical MARTINI
+2.2 side-chain bead types shows `Na`, `Nd`, and `Nda` are identical to every side-chain bead, leaving 5
+unique backbone bead types: `P5`, `P4`, `Nda`, `N0`, and `C5`. Rather than relying on static secondary
+structure labels, each residue carries a `(h=0, h=0.5, h=1)` triplet stored in the `.h5` file (default
+`(P5, Nda, N0)`, `ALA (P4, N0, C5)`, `PRO (Nda, N0, C5)`), smoothly blended at runtime by the residue's
+continuous `protein_hbond` occupancy `h in [0, 1]` using quadratic Bernstein weights
+`((1 - h)^2, 2h(1 - h), h^2)` with exact `dE/dh` pullback to `protein_hbond`. In dry MARTINI, hydrophobic
+side chains strongly prefer H-bonded `N0` over unpaired `P5` (`TRP0-N0` minimum `-3.82 kT` vs `TRP0-P5`
+`-0.43 kT`), so burying an unpaired backbone in a hydrophobic core incurs a direct physical penalty.
+
+**Tables (`parameters/cg_dm/bb_sc.h5`).** Because the backbone bead is spherical, each `(BB type, SC state)`
+free energy is 3D in `(r, cos_theta, phi)`. Fitting `K = 4` bounded damped-azimuth products (`228` floats
+per table, `n_knot_radial = 24`, cutoff `15.4 A`, gauge fold-back and `core_envelope` matching `4.20`,
+zero `/correction` dataset beside `/table`) on a deterministic `43 x 21 x 24` ball-quadrature grid took
+57.5 s on 8 cores for all `5 x 84 = 420` tables:
+
+* **0 of 420 tables** exceed the 1.5 kT visited-shell PMF cut: median `|W_max| = 0.229 kT`, p90 `0.442`,
+  p99 `0.736`, max `0.739 kT` (`Nda-SER1`), deepest over-attraction `-0.062 kT`.
+* Min repulsive wall `+2.41 kT`, min core plateau at `r = 0.35 A` `+10.79 E_up`, max `|coeff| = 43.4`.
+
+**Engine verification.**
+
+* `tests/test_cg_bb_sc.py` + Upside 4 pytest suite: **48 passed** (including exact `stored_bb_sc_energy` vs
+  engine `cg_bb_sc` `< 5e-6` relative on both 3-atom and 4-atom integrated-O, and `param_deriv` central FD
+  median `2.88e-4`).
+* `tests/node_fd.py`: **bad 0** on every force and parameter derivative line of both 3-atom (`chig_bbsc.up`)
+  and 4-atom integrated-O (`chig_bbsc_intgo.up`) configs.
+* `tests/regress.py compare` vs `runs/m16_baseline/pre_m16.npz`: **0 of 4,055 arrays differ**.
+* `tests/device_v1.py`: **0 failed** on Mac host backend (`chig_bbsc` 288, `chig_bbsc_intgo` 312) and on a
+  real `beagle3` A40 GPU (job `66627452`, `COMPLETED 0:0` in 20 s: `chig_bbsc` 288, `chig_bbsc_intgo` 312,
+  `ubq_bbsc` 288, `ubq_bbsc_intgo` 312, legacy `1b43A02` 264; **0 of 1,464 quantities failed**).
+
+**Local ubiquitin 2,000 tu dynamics check (`T = 0.9420`, `dt = 0.015`, seed 1, `t >= 500`):**
+
+| arm | finite | bad solves | `KE/1.5kT` | `CNmax` | `Rg` (native 11.49) | trimmed RMSD | `E` | `minBB` | clashes (< 3 A) | `nbr10` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `cgdm_base` (no BB-SC) | True | 1 | 1.009 | 1.87 A | 11.13 A | 2.25 A | -44.4 | 1.75 A | **3.20** | 12.88 |
+| `cgdm_bbsc_3` (3-atom) | True | 5 | 1.023 | 1.82 A | 10.78 A | **1.33 A** | -346.6 | **3.38 A** | **0.00** | 14.03 |
+| `cgdm_bbsc_4` (integrated-O) | True | 6 | 1.015 | 1.77 A | 10.96 A | **1.64 A** | -214.4 | **3.14 A** | **0.00** | 13.55 |
+
+Sub-3 A BB-SC clashes drop to **0.00/frame** on both 3-atom and 4-atom integrated-O, while `nbr10` rises
+from 12.88 to 13.55-14.03 (extra cohesion from dry MARTINI's attractive BB-SC tail), confirming that M3b's
+burial correction (`D1` + `D2` + `D2b`) is the right next term. On `beagle3` A40, 44-system `panel44_bbsc`
+runs at **417 steps/s** (~23% slower than M2b's 544 steps/s without BB-SC); jobs `66627993` (`T=0.9420`)
+and `66627994` (`T=0.80`) are running in `remote_jobs.md` row `upside4-m3a`.

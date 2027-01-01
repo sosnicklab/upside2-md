@@ -78,16 +78,19 @@ def read_domain_list(domain_dir, domain_file, domains):
 # ---------------------------------------------------------------------------
 # configs: one CG-DM config per domain, written on a CPU
 # ---------------------------------------------------------------------------
-def write_configs(domain_dir: Path, config_dir: Path, codes, force_field: str, pair_table) -> None:
+def write_configs(domain_dir: Path, config_dir: Path, codes, force_field: str, pair_table,
+                  bb_sc_table=None, integrated_o: bool = False) -> None:
     config_dir.mkdir(parents=True, exist_ok=True)
+    apr = 4 if integrated_o else 3
     for code in codes:
         base = Path(domain_dir) / code
         cg_dm_config(base.with_suffix(".fasta"), config_dir / (code + ".up"),
                      initial_structure=base.with_suffix(".initial.npy"),
-                     force_field=force_field, pair_table=pair_table)
+                     force_field=force_field, pair_table=pair_table,
+                     bb_sc_table=bb_sc_table, integrated_o=integrated_o)
         with tb.open_file(str(config_dir / (code + ".up"))) as t:
             n_atom = t.root.input.pos.shape[0]
-        print("%-10s %4d residues" % (code, n_atom // 3), flush=True)
+        print("%-10s %4d residues" % (code, n_atom // apr), flush=True)
     print("%d configs in %s" % (len(codes), config_dir), flush=True)
 
 
@@ -176,16 +179,17 @@ def score_run(job):
     if not window.any():
         raise RuntimeError("%s has no finite frame in [%g, %g]" % (path, t_equil, t_max))
 
-    ca = pos.reshape(len(pos), -1, 3, 3)[:, :, 1]
-    if ca.shape[1] != len(reference):
-        raise RuntimeError("%s has %d residues, the native has %d" % (path, ca.shape[1], len(reference)))
+    apr = pos.shape[1] // len(reference)
+    if apr not in (3, 4) or pos.shape[1] != apr * len(reference):
+        raise RuntimeError("%s has %d atoms for %d native residues" % (path, pos.shape[1], len(reference)))
+    ca = pos.reshape(len(pos), -1, apr, 3)[:, :, 1]
     keep = np.flatnonzero(window)
     tm = np.array([tm_score(x, reference, step=2) for x in ca[keep[::TM_STRIDE]]])
     rmsd = kabsch_rmsd(ca[keep][:, TRIM:-TRIM].astype(float), reference[TRIM:-TRIM])
     rg = radius_of_gyration(ca[keep])
     # the logger already divides the kinetic energy by the degrees of freedom, so equipartition is 1.5 kT
     ke = kinetic[window] / (1.5 * thermostat[window])
-    c_to_n = np.linalg.norm(pos[alive][:, 2:-1:3] - pos[alive][:, 3::3], axis=-1)
+    c_to_n = np.linalg.norm(pos[alive][:, 2:-apr:apr] - pos[alive][:, apr::apr], axis=-1)
 
     return (code, seed, dict(
         n_res=int(ca.shape[1]), frames=int(len(time_)), window_frames=int(window.sum()),
@@ -322,6 +326,8 @@ def main():
     p.add_argument("--domain-file")
     p.add_argument("--force-field", default="ff_3.0")
     p.add_argument("--pair-table", default=None)
+    p.add_argument("--bb-sc-table", default=None)
+    p.add_argument("--integrated-o", action="store_true")
 
     p = sub.add_parser("run")
     p.add_argument("config_dir")
@@ -362,7 +368,7 @@ def main():
     if args.command == "configs":
         codes = read_domain_list(args.domain_dir, args.domain_file, args.domains)
         write_configs(Path(args.domain_dir), Path(args.config_dir), codes, args.force_field,
-                      args.pair_table)
+                      args.pair_table, bb_sc_table=args.bb_sc_table, integrated_o=args.integrated_o)
     elif args.command == "run":
         codes = args.domains or ([line.split()[0] for line in open(args.domain_file) if line.strip()]
                                  if args.domain_file
