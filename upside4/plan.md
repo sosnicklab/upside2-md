@@ -608,7 +608,7 @@ Claude 5's M2c session is idle / free for parallel cluster runs):**
 - **Window 1 (11:00–16:00 CST):**
   - [x] Audit M2c, fix `PivotSampler` legacy `.up` compatibility and `advanced_config.py` stride-4 support,
         verify `pytest` (47 passed) and `regress.py compare` (0 of 4,055), commit & push M2c.
-  - [ ] **M3a (CG-DM `BB-SC` table + CPU/CUDA 1-body node):**
+  - [x] **M3a (CG-DM `BB-SC` table + CPU/CUDA 1-body node):**
         1. [x] `py/cg_bb_sc_dm.py` + `parameters/cg_dm/bb_sc.h5` (5 dry MARTINI BB types `P5, P4, Nda, N0, C5`
                x 84 SC states = 420 K=4 bounded tables out to 15.4 A, `0 / 420` over 1.5 kT cut, median
                `|W_max| = 0.229 kT`, max `0.739 kT`, `tests/test_cg_bb_sc.py` 5/5 passed).
@@ -616,12 +616,12 @@ Claude 5's M2c session is idle / free for parallel cluster runs):**
                `pos` + `protein_hbond`, and `CGBBSCInteraction` blending the residue's `(h=0, h=0.5, h=1)`
                triplet via quadratic Bernstein weights `(1-h)^2, 2h(1-h), h^2` with exact `dE/dh` pullback
                to `protein_hbond` and exact `param_deriv`), wired as a 1-body argument to `cg_pair_short`.
-        3. [x] Verified `node_fd.py` bad 0 (both 3-atom and 4-atom integrated-O), table-vs-engine float32
-               equality (`< 5e-6`), `regress.py compare` 0/4,055, `device_v1.py` 0 failed on Mac host +
-               `beagle3` A40 GPU (`66627452`, 1,464 quantities), and local ubiquitin dynamics (sub-3 A
-               clashes 3.20 -> **0.00**, RMSD 2.25 -> 1.33 / 1.64 A). Isolated `panel44` zero-correction
-               evaluation submitted on `beagle3` (`66627993` `T=0.9420`, `66627994` `T=0.80`; score &
-               diagnose on `broadwl` once finished).
+        3. [x] Verified `node_fd.py` bad 0, `regress.py compare` 0/4,055, `device_v1.py` 0 failed on Mac host +
+               `beagle3` A40 (`66627452`, 1,464 quantities), and full 44-domain `panel44` zero-correction
+               evaluation (`66627993`, `66627994`, `66631357`; `findings.md` 4.30): `T=0.942` TM `0.365 -> 0.635`
+               (`+0.270`, `p=1e-13`), `T=0.80` TM `0.511 -> 0.663` (`+0.152`, `p=3e-11`, beta `0.716`, `100% > 0.5`),
+               sub-3 A BB-SC clashes `8.3 -> 0.0/domain`, integrated-O matches placed-O (`0.663` vs `0.663`,
+               `+0.005 Rg/Rg_nat` `p=6e-5`, zero GPU speed overhead).
 - **Window 2 (16:00–21:00 CST):**
   - [x] **M3b (Stage A zero-init spline correction + GPU ConDiv trainer):**
         1. [x] Separate `/correction` loading and radial-only trainable mask (`py/cg_pair_config.py`,
@@ -649,11 +649,15 @@ Claude 5's M2c session is idle / free for parallel cluster runs):**
                umbrella driver (`py/cg_aa_pilot.py`, `tests/test_cg_aa_pilot.py` 3/3 passed, `cg_density_pair`
                exposed vs buried verified in `ue.Upside`, `device_v1.py` 0 failed, zero engine changes).
   - [ ] **Cluster evaluation & M4 prep (running on `beagle3`):**
-        1. Score & diagnose `m3a_panel44` (`66627993` `T=0.9420`, `66627994` `T=0.80`) on `broadwl` once finished.
-        2. Monitor `m3b_pilot12` (`66630041`) and evaluate `pilot12/final_tables/` on held-out `panel44`.
+        1. [x] Scored & diagnosed all 3 `m3a_panel44` arms (`panel44_bbsc_t0942`, `panel44_bbsc_t080`,
+               `panel44_bbsc_intgo_t080`) on `broadwl` (`findings.md` 4.30).
+        2. Monitor `m3b_pilot12` (`66630041`, steps 0-4 clean, `gap` turned over at step 4, `salt_bridge` #1
+           FF-alignment correction) and evaluate `pilot12/final_tables/` on held-out `panel44`.
         3. [x] Added M4 experimental targets (`I1` IDR SAXS `Rg`, `N3` Tsuboyama `dG_fold`/`ddG`, `H5`
-               frozen-estimator mHDX-MS opening) in `py/cg_exp_targets.py` and wired opt-in hooks into
-               `upside4/train_stage_a.py` (`tests/test_cg_exp_targets.py` 2/2 passed, `< 2e-3` central FD).
+               frozen-estimator mHDX-MS opening) in `py/cg_exp_targets.py`, wired opt-in hooks into
+               `upside4/train_stage_a.py` (`tests/test_cg_exp_targets.py` 2/2 passed, `< 2e-3` central FD),
+               and added holdout-guarded dataset exporter `upside4/prep_m4_targets.py` (`4/4 passed`,
+               3 PED45 `B0` leaks caught and excluded).
 
 Per `upside4.md` 4: zero-init spline correction (Stage A, `D1-D4`) with `L4` misfold replay and `N2` class
 balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B decision. Three constraints

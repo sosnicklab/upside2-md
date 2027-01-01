@@ -105,7 +105,6 @@ def diagnose_run(job) -> tuple:
 
     domain_dir, run_dir, code, seed, stride, t_equil = job
     path = Path(run_dir) / ("%s.s%d.up" % (code, seed))
-    native = np.load(Path(domain_dir) / (code + ".initial.npy")).reshape(-1, 3)
     sequence = str(np.load(Path(domain_dir) / (code + ".native.npz"))["seq"])
 
     element_residue, count, order = node_order(path)
@@ -113,6 +112,7 @@ def diagnose_run(job) -> tuple:
     n_node = int(engine.get_value_by_name((1,), "cg_pair_short", "n_node")[0])
 
     with tb.open_file(str(path)) as h:
+        native = h.root.input.pos[:, :, 0].copy().astype("f4")
         keep = np.flatnonzero(h.root.output.time[:] >= t_equil)[::stride]
         frames = h.root.output.pos[:, 0][keep]
 

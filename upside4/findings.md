@@ -1593,9 +1593,39 @@ zero `/correction` dataset beside `/table`) on a deterministic `43 x 21 x 24` ba
 
 Sub-3 A BB-SC clashes drop to **0.00/frame** on both 3-atom and 4-atom integrated-O, while `nbr10` rises
 from 12.88 to 13.55-14.03 (extra cohesion from dry MARTINI's attractive BB-SC tail), confirming that M3b's
-burial correction (`D1` + `D2` + `D2b`) is the right next term. On `beagle3` A40, 44-system `panel44_bbsc`
-runs at **417 steps/s** (~23% slower than M2b's 544 steps/s without BB-SC); jobs `66627993` (`T=0.9420`)
-and `66627994` (`T=0.80`) are running in `remote_jobs.md` row `upside4-m3a`.
+burial correction (`D1` + `D2` + `D2b`) is the right next term.
+
+**44-domain `panel44` zero-correction evaluation (4 seeds x 10,000 tu on `beagle3`, `t = 2,000..10,000`,
+all 3 GPU jobs `66627993`, `66627994`, `66631357` COMPLETED `0:0`, all 44/44 domains finite in every seed):**
+
+| arm (`panel44`, `n = 44`) | mean TM (median) | `TM > 0.5` | mean RMSD (median) | `Rg / Rg_nat` | sub-3 A BB-SC clashes (closest) | `nbr10` ratio | `KE/1.5kT` | `CNmax` |
+|---|---|---|---|---|---|---|---|---|
+| M2b `CG-DM` (no BB-SC), `T=0.942` | 0.365 | - | 5.48 A | 0.969 | 8.3 / dom (0.42 A) | 1.14 | - | - |
+| M2b `CG-DM` (no BB-SC), `T=0.80` | 0.511 | - | 3.64 A | 0.953 | 8.3 / dom | - | - | - |
+| **M3a `CG-DM + BB-SC` (3-atom), `T=0.942`** | **0.635 (0.651)** | **84.9%** | **2.51 A (2.43)** | 0.946 | **0.0 / dom (2.60 A)** | 1.125 | 1.015-1.059 | 2.07 A |
+| **M3a `CG-DM + BB-SC` (3-atom), `T=0.80`** | **0.663 (0.676)** | **93.0%** | **2.27 A (2.18)** | 0.942 | **0.0 / dom (2.81 A)** | 1.132 | 1.013-1.053 | 2.02 A |
+| **M3a `CG-DM + BB-SC` (4-atom intgo), `T=0.80`** | **0.663 (0.665)** | **91.9%** | **2.26 A (2.25)** | 0.947 | **0.0 / dom (2.72 A)** | 1.122 | 1.016-1.061 | 1.99 A |
+| Released `ff3.0` (trained), `T=0.80` | 0.704 | - | 2.02 A | 0.967 | - | - | - | - |
+
+Paired comparisons (`upside4/m2b_panel.py compare`, 44 domains, 95% bootstrap CI, Wilcoxon `p`):
+
+* **M3a vs M2b at `T=0.942`:** `+0.270 TM` `[+0.242, +0.298]` (`p = 1e-13`), `-2.97 A RMSD` `[-3.27, -2.68]`
+  (`p = 1e-13`); beta domains jump `+0.316 TM` (`0.379 -> 0.695`), mixed `+0.308` (`0.353 -> 0.662`), helix
+  `+0.227` (`0.341 -> 0.568`).
+* **M3a vs M2b at `T=0.80`:** `+0.152 TM` `[+0.124, +0.180]` (`p = 3e-11`), `-1.37 A RMSD` `[-1.65, -1.10]`
+  (`p = 5e-12`). Sub-3 A SC-to-foreign-BB clashes fall from `8.3/domain` (closest `0.42 A`, 44/44 domains) to
+  **`0.0/domain`** (closest `2.81 A`, cleaner than native `2.40 A`).
+* **M3a zero-correction vs released `ff3.0` at `T=0.80`:** `-0.041 TM` `[-0.062, -0.020]` (`p = 3e-4`),
+  `+0.25 A RMSD` `[+0.07, +0.42]` (`p = 0.02`). Physical `BB-SC` alone closes ~79% of the M2b-to-`ff3.0` gap
+  with zero trained side-chain parameters; on beta domains (`n=9`) zero-correction M3a already reaches
+  `0.716 TM` (`100.0% > 0.5`, median RMSD `1.89 A`) vs `ff3.0`'s `0.742` (`p = 0.3`). The remaining `-0.041`
+  gap splits cleanly into the two unmodeled physical defects: over-compaction on 44/44 domains (`Rg/Rg_nat`
+  `0.942` vs `0.967`, `p = 1e-13`; `nbr10` ratio `1.132`) and high-charge domains (`charged > 27%`: `-0.048 TM`,
+  `+0.36 A`, `p = 0.01`; like-charge contacts `2.09x` native vs `charged < 27%` `+0.13 A`, `p = 0.5`).
+* **Integrated carbonyl O vs placed carbonyl O on 44 domains (`upside3.md` 7.5 item 4, `T=0.80`):**
+  `+0.000 TM` `[-0.012, +0.012]` (`p = 0.8`), `-0.01 A RMSD` (`p = 0.7`), zero GPU speed overhead (`1,687 s`
+  vs `1,683 s` per 44-system seed), reduced over-compaction (`Rg/Rg_nat` `0.947` vs `0.942`, `+0.005 [+0.003, +0.007]`,
+  `p = 6e-5`), tighter `CNmax` (`1.99` vs `2.02 A`), and fewer bad solves (`2,277` vs `2,494`).
 
 ### 4.31 M3b: Stage A zero-init spline correction layer and ConDiv + L4 + N2 GPU trainer (2027-01-01)
 

@@ -554,3 +554,7 @@ O's thermal spread about the placement is 0.23 A on ff3.0 and scales as `sqrt(T)
   - Added exact Boltzmann/DiffTRe gradients for `I1` (IDR SAXS `Rg`), `N3` (Tsuboyama `dG_fold`/`ddG`), and
     `H5` (frozen-estimator mHDX-MS opening `dG_op`) and wired them as opt-in flags into `train_stage_a.py`.
   - Verified `< 2e-3` central FD through `ue.Upside` + 1-step `run_step` isolation (`tests/test_cg_exp_targets.py` 2/2, `tests/test_train_stage_a.py` 2/2).
+  - Added holdout-guarded `upside4/prep_m4_targets.py` (`tests/test_prep_m4_targets.py` 4/4 passed; caught 3 `B0` leaks in `idp_ped45.pt`) and `upside4/stage_a_report.py` (`1/1 passed`).
+- **M3a 44-domain `panel44` results (`findings.md` 4.30, all 3 GPU jobs `66627993`, `66627994`, `66631357` + 6 `broadwl` jobs COMPLETED `0:0`):**
+  - Zero-correction `CG-DM + BB-SC` jumped `panel44` mean TM `0.365 -> 0.635` (`+0.270`, `p=1e-13`) at `T=0.942` and `0.511 -> 0.663` (`+0.152`, `p=3e-11`, beta `0.716`) at `T=0.80`, dropping sub-3 A BB-SC clashes `8.3 -> 0.0/domain` and closing ~79% of the gap to trained `ff3.0` (`0.704`).
+  - Integrated carbonyl O (`panel44_bbsc_intgo_t080`) matched placed-O (`0.663` vs `0.663` TM, `2.26` vs `2.27 A` RMSD) with zero GPU overhead and `+0.005 Rg/Rg_nat` (`p=6e-5`). Fixed stride-4 native load in `upside4/m2b_diagnose.py`.
