@@ -5,8 +5,14 @@
 // residue to the other residue's rotamer energies.  A system's residue pairs are found through a dense lookup of
 // its pairs of residues, so they are numbered in (residue 1, residue 2) order, and each residue's messages are
 // multiplied in the CPU's order: its pairs 33, then 36, then 66, each in that order.
+//
+// A kernel whose `log_domain` is true runs the same schedule on log-probabilities, as rotamer.cpp's
+// `NodeHolder<true>` does and for the same reason: CG-DM's pair energies reach thousands of E_up, where a linear
+// float32 message is zero in every entry (`upside4/findings.md` 4.25, 4.26).  Every product becomes a sum, every
+// sum a logsumexp shifted by its own largest entry, and every normalisation a shift.
 #include "device_interaction_graph.h"
 #include "bead_interaction.h"
+#include "cg_pair_interaction.h"
 
 using namespace std;
 
@@ -17,11 +23,43 @@ UPSIDE_HD inline int class_n_rot(int c) {return c==0 ? 1 : c==1 ? 3 : 6;}
 UPSIDE_HD inline int pair_c1(int p) {return p==2 ? 2 : 1;}
 UPSIDE_HD inline int pair_c2(int p) {return p==0 ? 1 : 2;}
 
+// the largest of n, keeping a NaN as std::max(x, mx) does
+UPSIDE_HD inline float running_max(const float* x, int n) {
+    float mx = x[0];
+    for(int i=1; i<n; ++i) mx = x[i] < mx ? mx : x[i];
+    return mx;
+}
+
+// log of the sum of the exponentials of n values, shifted by their own largest, which is the only shift that
+// cannot lose the row: a row of large negative numbers comes back as a number rather than as zero
+UPSIDE_HD inline float logsumexp(const float* x, int n) {
+    float mx = running_max(x, n);
+    float s = 0.f;
+    for(int i=0; i<n; ++i) s += expf(x[i]-mx);
+    return mx + logf(s);
+}
+
 // The messages of an edge from the old node beliefs and messages (EdgeHolder::update_beliefs): into node 1, P
-// applied to node 2's cavity; into node 2, P's transpose applied to node 1's
-template <int NA, int NB>
+// applied to node 2's cavity; into node 2, P's transpose applied to node 1's.  On a log-domain kernel the
+// beliefs, the messages and P are logarithms, so the product is a sum and the sum a logsumexp.
+template <bool LOG, int NA, int NB>
 UPSIDE_HD inline void edge_messages(const float* P, const float* b1, const float* b2, const float* m_old, float* m) {
     float v1[NA], v2[NB];
+    if(LOG) {
+        for(int i=0; i<NA; ++i) v1[i] = b1[i] - m_old[i];
+        for(int j=0; j<NB; ++j) v2[j] = b2[j] - m_old[NA+j];
+        for(int i=0; i<NA; ++i) {
+            float t[NB];
+            for(int j=0; j<NB; ++j) t[j] = P[i*NB+j] + v2[j];
+            m[i] = logsumexp(t, NB);
+        }
+        for(int j=0; j<NB; ++j) {
+            float t[NA];
+            for(int i=0; i<NA; ++i) t[i] = P[i*NB+j] + v1[i];
+            m[NA+j] = logsumexp(t, NA);
+        }
+        return;
+    }
     for(int i=0; i<NA; ++i) v1[i] = b1[i] * rcp(1e-30f + m_old[i]);
     for(int j=0; j<NB; ++j) v2[j] = b2[j] * rcp(1e-30f + m_old[NA+j]);
     for(int i=0; i<NA; ++i) {float z = 0.f; for(int j=0; j<NB; ++j) z += P[i*NB+j]*v2[j]; m[i]    = z;}
@@ -32,6 +70,7 @@ UPSIDE_HD inline void edge_messages(const float* P, const float* b1, const float
 // beliefs and messages are double buffers, the second at stride elements after the first.
 struct BPView {
     const float* prob[2];  float* belief[2];  float* marginal[2];  const int* start[2];  size_t belief_stride[2];
+    float* log_marginal[2];  float* edge_log_marginal[n_pair];  // a log-domain kernel's, for its free energy
     const float* P[n_pair];  float* msg[n_pair];  float* edge_marginal[n_pair];  size_t msg_stride[n_pair];
     const int* node1[n_pair];  const int* node2[n_pair];  const int* n_edge[n_pair];  int cap[n_pair];
     const int* inc_start;  const int* inc_pair;  const int* inc_slot;  int n_node1;  // class 1's BP nodes come first
@@ -67,20 +106,21 @@ template <int k> UPSIDE_DEVICE inline void bp_copy_prob(const BPView& v, int ns,
     v.belief[k][pn*v.belief_stride[k] + a*nr+i] = v.prob[k][a*nr+i];
 }
 
-template <int p> UPSIDE_DEVICE inline void bp_messages(const BPView& v, int ns, int pn, int pe, int e) {
+template <bool LOG, int p> UPSIDE_DEVICE inline void bp_messages(const BPView& v, int ns, int pn, int pe, int e) {
     typedef PairT<p> T;
     const float* b1 = v.belief[T::k1] + (1-pn)*v.belief_stride[T::k1];
     const float* b2 = v.belief[T::k2] + (1-pn)*v.belief_stride[T::k2];
     const float* m_old = v.msg[p] + (1-pe)*v.msg_stride[p];
     float*       m_cur = v.msg[p] +    pe *v.msg_stride[p];
     size_t s = size_t(ns)*v.cap[p] + e;
-    edge_messages<T::n1,T::n2>(v.P[p] + s*T::n1*T::n2, b1 + v.node1[p][s]*T::n1, b2 + v.node2[p][s]*T::n2,
+    edge_messages<LOG,T::n1,T::n2>(v.P[p] + s*T::n1*T::n2, b1 + v.node1[p][s]*T::n1, b2 + v.node2[p][s]*T::n2,
             m_old + s*(T::n1+T::n2), m_cur + s*(T::n1+T::n2));
 }
 
 // node i's belief: its probability times each of its messages in turn, normalised after each, as the CPU's edge
-// loop forms it in place
-template <int k> UPSIDE_DEVICE inline void bp_products(const BPView& v, int ns, int pn, int pe, int i) {
+// loop forms it in place.  In logarithms the product is a sum and the normalisation a shift, which is what keeps
+// the belief a number when the energies are thousands of E_up; either way the constant cancels in the cavities.
+template <bool LOG, int k> UPSIDE_DEVICE inline void bp_products(const BPView& v, int ns, int pn, int pe, int i) {
     constexpr int nr = NR<k>::n;
     float* cur = v.belief[k] + pn*v.belief_stride[k];
     int node = v.start[k][ns]+i;
@@ -91,18 +131,31 @@ template <int k> UPSIDE_DEVICE inline void bp_products(const BPView& v, int ns, 
         int p = v.inc_pair[j]>>1, side = v.inc_pair[j]&1;
         int n1 = class_n_rot(pair_c1(p)), n2 = class_n_rot(pair_c2(p));
         const float* m = v.msg[p] + pe*v.msg_stride[p] + size_t(v.inc_slot[j])*(n1+n2) + (side ? n1 : 0);
-        float s = 0.f;
-        for(int r=0; r<nr; ++r) {b[r] = m[r]*b[r]; s += b[r];}
-        float scale = rcp(s);
-        for(int r=0; r<nr; ++r) b[r] *= scale;
+        if(LOG) {
+            for(int r=0; r<nr; ++r) b[r] += m[r];
+            float mx = running_max(b, nr);
+            for(int r=0; r<nr; ++r) b[r] -= mx;
+        } else {
+            float s = 0.f;
+            for(int r=0; r<nr; ++r) {b[r] = m[r]*b[r]; s += b[r];}
+            float scale = rcp(s);
+            for(int r=0; r<nr; ++r) b[r] *= scale;
+        }
     }
     for(int r=0; r<nr; ++r) cur[node*nr+r] = b[r];
 }
 
-// each half of a message to unit L1 norm (the CPU's scale is approximate; it cancels in the normalised beliefs)
-template <int p> UPSIDE_DEVICE inline void bp_normalize(const BPView& v, int ns, int pe, int e) {
+// each half of a message to unit L1 norm, or in logarithms to a largest entry of zero (the CPU's scale is
+// approximate; it cancels in the normalised beliefs)
+template <bool LOG, int p> UPSIDE_DEVICE inline void bp_normalize(const BPView& v, int ns, int pe, int e) {
     typedef PairT<p> T;
     float* m = v.msg[p] + pe*v.msg_stride[p] + (size_t(ns)*v.cap[p]+e)*(T::n1+T::n2);
+    if(LOG) {
+        float mx1 = running_max(m, T::n1), mx2 = running_max(m+T::n1, T::n2);
+        for(int i=0; i<T::n1; ++i) m[i] -= mx1;
+        for(int j=0; j<T::n2; ++j) m[T::n1+j] -= mx2;
+        return;
+    }
     float s1 = 0.f, s2 = 0.f;
     for(int i=0; i<T::n1; ++i) s1 += m[i];
     for(int j=0; j<T::n2; ++j) s2 += m[T::n1+j];
@@ -112,18 +165,25 @@ template <int p> UPSIDE_DEVICE inline void bp_normalize(const BPView& v, int ns,
 }
 
 // NodeHolder::standardize_belief_update
-template <int k> UPSIDE_DEVICE inline void bp_standardize(const BPView& v, int ns, int pn, float damping, int i) {
+template <bool LOG, int k> UPSIDE_DEVICE inline void bp_standardize(const BPView& v, int ns, int pn, float damping,
+        int i) {
     constexpr int nr = NR<k>::n;
     int node = v.start[k][ns]+i;
     float* b = v.belief[k] + pn*v.belief_stride[k] + node*nr;
     const float* old = v.belief[k] + (1-pn)*v.belief_stride[k] + node*nr;
-    float mx = b[0];
-    for(int r=1; r<nr; ++r) mx = b[r] < mx ? mx : b[r];  // std::max(b[r], mx), which keeps a NaN
+    float mx = running_max(b, nr);   // std::max(b[r], mx), which keeps a NaN
+    if(LOG) {
+        // the same fixed point as damping the probabilities, and a damped log-belief cannot underflow
+        if(damping != 0.f) for(int r=0; r<nr; ++r) b[r] = (1.f-damping)*(b[r]-mx) + damping*old[r];
+        else               for(int r=0; r<nr; ++r) b[r] -= mx;
+        return;
+    }
     float scale = rcp(mx);
     if(damping != 0.f) for(int r=0; r<nr; ++r) b[r] = (1.f-damping)*scale*b[r] + damping*old[r];
     else               for(int r=0; r<nr; ++r) b[r] = scale*b[r];  // zero damping keeps nothing, not even NaN
 }
 
+template <bool LOG>
 UPSIDE_DEVICE inline void bp_new_beliefs(const BPView& v, int ns, int& pn, int pe, float damping,
         bool swap_for_initial) {
     int n0 = bp_n_node<0>(v, ns), n1 = bp_n_node<1>(v, ns);
@@ -132,21 +192,21 @@ UPSIDE_DEVICE inline void bp_new_beliefs(const BPView& v, int ns, int& pn, int p
     block_for_parts<5>({n0*NR<0>::n, n1*NR<1>::n, e0, e1, e2}, [&](int part, int i) {
         if     (part==0) bp_copy_prob<0>(v, ns, pn, i);
         else if(part==1) bp_copy_prob<1>(v, ns, pn, i);
-        else if(part==2) bp_messages<0>(v, ns, pn, pe, i);
-        else if(part==3) bp_messages<1>(v, ns, pn, pe, i);
-        else             bp_messages<2>(v, ns, pn, pe, i);
+        else if(part==2) bp_messages<LOG,0>(v, ns, pn, pe, i);
+        else if(part==3) bp_messages<LOG,1>(v, ns, pn, pe, i);
+        else             bp_messages<LOG,2>(v, ns, pn, pe, i);
     });
     block_for_parts<2>({n0, n1}, [&](int part, int i) {
-        if(part==0) bp_products<0>(v, ns, pn, pe, i);
-        else        bp_products<1>(v, ns, pn, pe, i);
+        if(part==0) bp_products<LOG,0>(v, ns, pn, pe, i);
+        else        bp_products<LOG,1>(v, ns, pn, pe, i);
     });
     int pn_standardize = swap_for_initial ? 1-pn : pn;  // the first cavities then come from the probabilities
     block_for_parts<5>({e0, e1, e2, n0, n1}, [&](int part, int i) {
-        if     (part==0) bp_normalize<0>(v, ns, pe, i);
-        else if(part==1) bp_normalize<1>(v, ns, pe, i);
-        else if(part==2) bp_normalize<2>(v, ns, pe, i);
-        else if(part==3) bp_standardize<0>(v, ns, pn_standardize, damping, i);
-        else             bp_standardize<1>(v, ns, pn_standardize, damping, i);
+        if     (part==0) bp_normalize<LOG,0>(v, ns, pe, i);
+        else if(part==1) bp_normalize<LOG,1>(v, ns, pe, i);
+        else if(part==2) bp_normalize<LOG,2>(v, ns, pe, i);
+        else if(part==3) bp_standardize<LOG,0>(v, ns, pn_standardize, damping, i);
+        else             bp_standardize<LOG,1>(v, ns, pn_standardize, damping, i);
     });
     pn = pn_standardize;
 }
@@ -164,10 +224,19 @@ UPSIDE_DEVICE inline float bp_deviation(const BPView& v, int ns, int pn) {
     return n0+n1 ? d : 0.f;
 }
 
-template <int k> UPSIDE_DEVICE inline void bp_node_marginals(const BPView& v, int ns, int pn, int i) {
+template <bool LOG, int k> UPSIDE_DEVICE inline void bp_node_marginals(const BPView& v, int ns, int pn, int i) {
     constexpr int nr = NR<k>::n;
     int node = v.start[k][ns]+i;
     const float* b = v.belief[k] + pn*v.belief_stride[k] + node*nr;
+    if(LOG) {
+        float lse = logsumexp(b, nr);
+        for(int r=0; r<nr; ++r) {
+            float l = b[r] - lse;
+            v.log_marginal[k][node*nr+r] = l;
+            v.marginal[k][node*nr+r] = expf(l);
+        }
+        return;
+    }
     float s = 0.f;
     for(int r=0; r<nr; ++r) s += b[r];
     float scale = rcp(s);
@@ -175,15 +244,28 @@ template <int k> UPSIDE_DEVICE inline void bp_node_marginals(const BPView& v, in
 }
 
 // EdgeHolder::calculate_marginals
-template <int p> UPSIDE_DEVICE inline void bp_edge_marginals(const BPView& v, int ns, int pe, int e) {
+template <bool LOG, int p> UPSIDE_DEVICE inline void bp_edge_marginals(const BPView& v, int ns, int pe, int e) {
     typedef PairT<p> T;
     size_t s = size_t(ns)*v.cap[p] + e;
-    const float* b1 = v.marginal[T::k1] + v.node1[p][s]*T::n1;
-    const float* b2 = v.marginal[T::k2] + v.node2[p][s]*T::n2;
     const float* m  = v.msg[p] + pe*v.msg_stride[p] + s*(T::n1+T::n2);
     const float* P  = v.P[p] + s*T::n1*T::n2;
     float* marg = v.edge_marginal[p] + s*T::n1*T::n2;
     float bc1[T::n1], bc2[T::n2];
+    if(LOG) {
+        const float* l1 = v.log_marginal[T::k1] + v.node1[p][s]*T::n1;
+        const float* l2 = v.log_marginal[T::k2] + v.node2[p][s]*T::n2;
+        for(int i=0; i<T::n1; ++i) bc1[i] = l1[i] - m[i];
+        for(int j=0; j<T::n2; ++j) bc2[j] = l2[j] - m[T::n1+j];
+        float l[T::n1*T::n2];
+        for(int i=0; i<T::n1; ++i)
+            for(int j=0; j<T::n2; ++j) l[i*T::n2+j] = P[i*T::n2+j] + bc1[i] + bc2[j];
+        float lse = logsumexp(l, T::n1*T::n2);
+        float* log_marg = v.edge_log_marginal[p] + s*T::n1*T::n2;
+        for(int i=0; i<T::n1*T::n2; ++i) {log_marg[i] = l[i] - lse; marg[i] = expf(log_marg[i]);}
+        return;
+    }
+    const float* b1 = v.marginal[T::k1] + v.node1[p][s]*T::n1;
+    const float* b2 = v.marginal[T::k2] + v.node2[p][s]*T::n2;
     for(int i=0; i<T::n1; ++i) bc1[i] = b1[i] * rcp(1e-30f + m[i]);
     for(int j=0; j<T::n2; ++j) bc2[j] = b2[j] * rcp(1e-30f + m[T::n1+j]);
     float sum = 0.f;
@@ -194,49 +276,53 @@ template <int p> UPSIDE_DEVICE inline void bp_edge_marginals(const BPView& v, in
 }
 
 // RotamerSidechain::solve_for_marginals for system ns
-UPSIDE_DEVICE inline void bp_solve(const BPView& v, int ns) {
+template <bool LOG> UPSIDE_DEVICE inline void bp_solve(const BPView& v, int ns) {
     int pn = 0, pe = 0;  // the buffers holding the current beliefs and messages
     int n0 = bp_n_node<0>(v, ns), n1 = bp_n_node<1>(v, ns);
     int e0 = v.n_edge[0][ns], e1 = v.n_edge[1][ns], e2 = v.n_edge[2][ns];
 
-    // the old beliefs start as the probabilities, the old messages as 1
+    // the old beliefs start as the probabilities, the old messages as 1, which is 0 in logarithms
     block_for_parts<5>({n0*NR<0>::n, n1*NR<1>::n, e0*(3+3), e1*(3+6), e2*(6+6)}, [&](int part, int i) {
         if(part==0) bp_copy_prob<0>(v, ns, 1-pn, i);
         else if(part==1) bp_copy_prob<1>(v, ns, 1-pn, i);
         else {
             int p = part-2, w = class_n_rot(pair_c1(p)) + class_n_rot(pair_c2(p));
-            v.msg[p][(1-pe)*v.msg_stride[p] + size_t(ns)*v.cap[p]*w + i] = 1.f;
+            v.msg[p][(1-pe)*v.msg_stride[p] + size_t(ns)*v.cap[p]*w + i] = LOG ? 0.f : 1.f;
         }
     });
 
-    bp_new_beliefs(v, ns, pn, pe, 0.f, true);
+    bp_new_beliefs<LOG>(v, ns, pn, pe, 0.f, true);
     float max_deviation = 1e10f;
     for(int iter=0; max_deviation>v.tol && iter<v.max_iter; iter+=v.chunk) {
         for(int j=0; j<v.chunk; ++j) {
             pn = 1-pn;
             pe = 1-pe;
-            bp_new_beliefs(v, ns, pn, pe, v.damping, false);
+            bp_new_beliefs<LOG>(v, ns, pn, pe, v.damping, false);
         }
         // the damped update moves each belief by (1-damping) times the residual of the undamped update
         max_deviation = bp_deviation(v, ns, pn) / (1.f-v.damping);
     }
 
     block_for_parts<2>({n0, n1}, [&](int part, int i) {
-        if(part==0) bp_node_marginals<0>(v, ns, pn, i);
-        else        bp_node_marginals<1>(v, ns, pn, i);
+        if(part==0) bp_node_marginals<LOG,0>(v, ns, pn, i);
+        else        bp_node_marginals<LOG,1>(v, ns, pn, i);
     });
     block_for_parts<3>({e0, e1, e2}, [&](int part, int i) {
-        if     (part==0) bp_edge_marginals<0>(v, ns, pe, i);
-        else if(part==1) bp_edge_marginals<1>(v, ns, pe, i);
-        else             bp_edge_marginals<2>(v, ns, pe, i);
+        if     (part==0) bp_edge_marginals<LOG,0>(v, ns, pe, i);
+        else if(part==1) bp_edge_marginals<LOG,1>(v, ns, pe, i);
+        else             bp_edge_marginals<LOG,2>(v, ns, pe, i);
     });
 }
 
 
+//! The solver over a bead kernel BT, the device's RotamerSidechain<BT>: ff2.1's `PosQuadSplineInteraction` and
+//! CG-DM's `CGShortPairInteraction` differ only in the edge the graph evaluates, since both carry one table per
+//! ordered pair of bead types and the schedule above reads nothing else.
+template <typename BT>
 struct DeviceRotamer : public DeviceNode {
     AccumView potential;
     int n_system;
-    DeviceInteractionGraph<PosQuadSplineInteraction> igraph;
+    DeviceInteractionGraph<BT> igraph;
     int n_onebody;
     VecArray onebody_value[4];
     AccumView onebody_sens[4];
@@ -250,6 +336,7 @@ struct DeviceRotamer : public DeviceNode {
     int n_node[3];
     DeviceAccum node_energy[3];      // per node and rotamer
     DeviceArray<float> node_prob[3], node_offset[3], node_belief[3], node_marginal[3];
+    DeviceArray<float> node_log_marginal[3];   // only a log-domain kernel's, which needs it for its free energy
     DeviceArray<int> node_system[3];
 
     int cap[n_pair];                 // residue pairs per system
@@ -257,23 +344,24 @@ struct DeviceRotamer : public DeviceNode {
     DeviceArray<int> n_edge[n_pair], node1[n_pair], node2[n_pair];
     DeviceAccum edge_energy[n_pair];
     DeviceArray<float> edge_prob[n_pair], edge_offset[n_pair], edge_msg[n_pair], edge_marg[n_pair];
+    DeviceArray<float> edge_log_marg[n_pair];
     int overflow_code;
 
     DeviceArray<int> inc_count, inc_start, inc_pair, inc_slot;  // the BP nodes' edges (class 1's nodes first)
     DeviceArray<int> pair_kind, pair_target, pair_dim;  // per bead edge slot, for its sensitivity
 
-    DeviceRotamer(DeviceGraph& graph, AccumView potential_, const DeviceInteractionData& ig,
+    DeviceRotamer(DeviceGraph& graph, const string& name, AccumView potential_, const DeviceInteractionData& ig,
             const vector<DeviceCoord*>& onebody, const vector<int>& bead_n_rot, const vector<int>& bead_residue,
             const vector<int>& bead_rot_, const vector<int>& n_residue, float damping_, int max_iter_, float tol_,
             int chunk_):
-        potential(potential_), n_system(graph.n_system), igraph(graph, "rotamer", ig), n_onebody(onebody.size()),
+        potential(potential_), n_system(graph.n_system), igraph(graph, name, ig), n_onebody(onebody.size()),
         damping(damping_), tol(tol_), max_iter(max_iter_), chunk(chunk_),
-        overflow_code(graph.add_check("rotamer's residue pairs exceed their capacity"))
+        overflow_code(graph.add_check(name + "'s residue pairs exceed their capacity"))
     {
-        if(n_onebody > 4) throw string("the device rotamer node takes at most 4 1-body energies");
+        if(n_onebody > 4) throw string("the device " + name + " node takes at most 4 1-body energies");
         for(int i=0; i<n_onebody; ++i) {
             if(onebody[i]->offset != ig.pos1->offset)
-                throw string("rotamer's 1-body energies need one element per bead in every system");
+                throw string(name + "'s 1-body energies need one element per bead in every system");
             onebody_value[i] = onebody[i]->value();
             onebody_sens[i]  = onebody[i]->sens.view();
             onebody_width[i] = onebody[i]->row_width;
@@ -295,6 +383,7 @@ struct DeviceRotamer : public DeviceNode {
             node_offset[c] = DeviceArray<float>(n_node[c]);
             node_belief[c] = DeviceArray<float>(2*size_t(n_node[c])*nr);
             node_marginal[c] = DeviceArray<float>(size_t(n_node[c])*nr);
+            if(BT::log_domain) node_log_marginal[c] = DeviceArray<float>(size_t(n_node[c])*nr);
             node_system[c] = DeviceArray<int>(sys);
         }
 
@@ -306,7 +395,7 @@ struct DeviceRotamer : public DeviceNode {
                 int nr = bead_n_rot[bead];
                 int c = nr==1 ? 0 : nr==3 ? 1 : nr==6 ? 2 : -1;
                 if(c<0 || bead_residue[bead]<0 || bead_residue[bead]>=n_residue[3*ns+c] || bead_rot_[bead]>=nr)
-                    throw string("invalid rotamer id for the device rotamer node");
+                    throw string("invalid rotamer id for the device " + name + " node");
                 cls.push_back(c);
                 node.push_back(h_start[c][ns] + bead_residue[bead]);
             }
@@ -338,6 +427,7 @@ struct DeviceRotamer : public DeviceNode {
             edge_offset[p] = DeviceArray<float>(size_t(n_system)*cap[p]);
             edge_msg[p] = DeviceArray<float>(2*size_t(n_system)*cap[p]*(class_n_rot(c1)+class_n_rot(c2)));
             edge_marg[p] = DeviceArray<float>(size_t(n_system)*cap[p]*w);
+            if(BT::log_domain) edge_log_marg[p] = DeviceArray<float>(size_t(n_system)*cap[p]*w);
             n_inc += 2*n_system*cap[p];
         }
         inc_count = DeviceArray<int>(n_node[1]+n_node[2]);
@@ -352,7 +442,8 @@ struct DeviceRotamer : public DeviceNode {
     void compute_value(ComputeMode mode) override;
 };
 
-void DeviceRotamer::compute_value(ComputeMode mode) {
+template <typename BT>
+void DeviceRotamer<BT>::compute_value(ComputeMode mode) {
     bool want_pot = mode == PotentialAndDerivMode;
     auto pot = potential;
     int nsys = n_system;
@@ -451,7 +542,9 @@ void DeviceRotamer::compute_value(ComputeMode mode) {
         });
     }
 
-    // energies to probabilities, each node's and pair's lowest energy taken out as its offset
+    // energies to probabilities, each node's and pair's lowest energy taken out as its offset; a log-domain
+    // kernel keeps the shifted energies themselves, which are the logarithms of those probabilities
+    constexpr bool LOG = BT::log_domain;
     for(int c=0; c<3; ++c) {
         int nr = class_n_rot(c);
         auto en = node_energy[c].view();
@@ -459,7 +552,10 @@ void DeviceRotamer::compute_value(ComputeMode mode) {
         parallel_for(n_node[c], DEVICE_LAMBDA (int i) {
             float e_offset = en.get(i*nr);
             for(int d=1; d<nr; ++d) {float x = en.get(i*nr+d); e_offset = x < e_offset ? x : e_offset;}
-            for(int d=0; d<nr; ++d) pr[i*nr+d] = expf(e_offset-en.get(i*nr+d));
+            for(int d=0; d<nr; ++d) {
+                float shifted = e_offset-en.get(i*nr+d);
+                pr[i*nr+d] = LOG ? shifted : expf(shifted);
+            }
             off[i] = e_offset;
         });
     }
@@ -471,7 +567,10 @@ void DeviceRotamer::compute_value(ComputeMode mode) {
         slots_for(nsys, cp, ne, DEVICE_LAMBDA (int s) {
             float e_offset = en.get(size_t(s)*w);
             for(int d=1; d<w; ++d) {float x = en.get(size_t(s)*w+d); e_offset = x < e_offset ? x : e_offset;}
-            for(int d=0; d<w; ++d) pr[size_t(s)*w+d] = expf(e_offset-en.get(size_t(s)*w+d));
+            for(int d=0; d<w; ++d) {
+                float shifted = e_offset-en.get(size_t(s)*w+d);
+                pr[size_t(s)*w+d] = LOG ? shifted : expf(shifted);
+            }
             off[s] = e_offset;
         });
     }
@@ -527,16 +626,18 @@ void DeviceRotamer::compute_value(ComputeMode mode) {
     for(int k=0; k<2; ++k) {
         int c = k+1, nr = class_n_rot(c);
         v.prob[k] = node_prob[c].ptr; v.belief[k] = node_belief[c].ptr; v.marginal[k] = node_marginal[c].ptr;
+        v.log_marginal[k] = node_log_marginal[c].ptr;
         v.start[k] = start[c].ptr; v.belief_stride[k] = size_t(n_node[c])*nr;
     }
     for(int p=0; p<n_pair; ++p) {
         v.P[p] = edge_prob[p].ptr; v.msg[p] = edge_msg[p].ptr; v.edge_marginal[p] = edge_marg[p].ptr;
+        v.edge_log_marginal[p] = edge_log_marg[p].ptr;
         v.msg_stride[p] = size_t(nsys)*cap[p]*(class_n_rot(pair_c1(p))+class_n_rot(pair_c2(p)));
         v.node1[p] = node1[p].ptr; v.node2[p] = node2[p].ptr; v.n_edge[p] = n_edge[p].ptr; v.cap[p] = cap[p];
     }
     v.inc_start = inc_start.ptr; v.inc_pair = inc_pair.ptr; v.inc_slot = inc_slot.ptr; v.n_node1 = nn1;
     v.damping = damping; v.tol = tol; v.max_iter = max_iter; v.chunk = chunk;
-    per_system(nsys, DEVICE_LAMBDA (int ns) {bp_solve(v, ns);});
+    per_system(nsys, DEVICE_LAMBDA (int ns) {bp_solve<LOG>(v, ns);});
 
     // the energy from the marginals: the nodes' free energies, the 11 pairs' energies (added above) and the BP
     // pairs' free energies
@@ -544,14 +645,25 @@ void DeviceRotamer::compute_value(ComputeMode mode) {
         for(int c=0; c<3; ++c) {
             int nr = class_n_rot(c);
             const float *pr = node_prob[c].ptr, *off = node_offset[c].ptr, *mg = node_marginal[c].ptr;
+            const float *lmg = node_log_marginal[c].ptr;
             const int* sys = node_system[c].ptr;
             bool one = c==0;
             parallel_for(n_node[c], DEVICE_LAMBDA (int i) {
+                float en = off[i];
+                // free energy is average energy - entropy
+                if(LOG) {
+                    // both logarithms are already there, so the zero of a rotamer the graph has ruled out is
+                    // the exact limit q log q -> 0 rather than a number standing in for one
+                    for(int r=0; r<nr; ++r) {
+                        float q = one ? 1.f : mg[i*nr+r];
+                        if(q != 0.f) en += q * ((one ? 0.f : lmg[i*nr+r]) - pr[i*nr+r]);
+                    }
+                    pot.add(sys[i], en);
+                    return;
+                }
                 float b[6], s = 0.f;
                 for(int r=0; r<nr; ++r) {b[r] = one ? 1.f : mg[i*nr+r]; s += b[r];}
                 float scale = rcp(s);
-                float en = off[i];
-                // free energy is average energy - entropy
                 for(int r=0; r<nr; ++r) {
                     float br_ = b[r]*scale;
                     en += br_ * logf((1e-30f+br_)*rcp(1e-30f+pr[i*nr+r]));
@@ -562,16 +674,30 @@ void DeviceRotamer::compute_value(ComputeMode mode) {
         for(int p=0; p<n_pair; ++p) {
             int c1 = pair_c1(p), c2 = pair_c2(p), n1 = class_n_rot(c1), n2 = class_n_rot(c2), cp = cap[p];
             const float *pr = edge_prob[p].ptr, *off = edge_offset[p].ptr, *mg = edge_marg[p].ptr;
+            const float *lmg = edge_log_marg[p].ptr;
             const float *m1 = node_marginal[c1].ptr, *m2 = node_marginal[c2].ptr;
+            const float *l1 = node_log_marginal[c1].ptr, *l2 = node_log_marginal[c2].ptr;
             const int *nd1 = node1[p].ptr, *nd2 = node2[p].ptr, *ne = n_edge[p].ptr;
             slots_for(nsys, cp, ne, DEVICE_LAMBDA (int s) {
                 int ns = s/cp;
-                const float *b1 = m1 + nd1[s]*n1, *b2 = m2 + nd2[s]*n2;
                 float en = off[s];
+                // the average potential energy plus the mutual information
+                if(LOG) {
+                    const float *lb1 = l1 + nd1[s]*n1, *lb2 = l2 + nd2[s]*n2;
+                    for(int i=0; i<n1; ++i)
+                        for(int j=0; j<n2; ++j) {
+                            float q = mg[size_t(s)*n1*n2+i*n2+j];
+                            if(q == 0.f) continue;   // the exact limit q log q -> 0
+                            en += q * (lmg[size_t(s)*n1*n2+i*n2+j] - pr[size_t(s)*n1*n2+i*n2+j] - lb1[i] - lb2[j]);
+                        }
+                    pot.add(ns, en);
+                    return;
+                }
+                const float *b1 = m1 + nd1[s]*n1, *b2 = m2 + nd2[s]*n2;
                 for(int i=0; i<n1; ++i)
                     for(int j=0; j<n2; ++j) {
                         float q = mg[size_t(s)*n1*n2+i*n2+j];
-                        // the average potential energy plus the mutual information; 1e-30f keeps exact zeros finite
+                        // 1e-30f keeps exact zeros finite
                         en += q * logf((1e-30f+q) * rcp(1e-30f+pr[size_t(s)*n1*n2+i*n2+j]*b1[i]*b2[j]));
                     }
                 pot.add(ns, en);
@@ -613,6 +739,14 @@ DeviceNode* device_rotamer(DeviceGraph& graph, AccumView potential, const Device
         const vector<DeviceCoord*>& onebody, const vector<int>& bead_n_rot, const vector<int>& bead_residue,
         const vector<int>& bead_rot, const vector<int>& n_residue, float damping, int max_iter, float tol,
         int iteration_chunk_size) {
-    return new DeviceRotamer(graph, potential, ig, onebody, bead_n_rot, bead_residue, bead_rot, n_residue, damping,
-            max_iter, tol, iteration_chunk_size);
+    return new DeviceRotamer<PosQuadSplineInteraction>(graph, "rotamer", potential, ig, onebody, bead_n_rot,
+            bead_residue, bead_rot, n_residue, damping, max_iter, tol, iteration_chunk_size);
+}
+
+DeviceNode* device_cg_pair_short(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig,
+        const vector<DeviceCoord*>& onebody, const vector<int>& bead_n_rot, const vector<int>& bead_residue,
+        const vector<int>& bead_rot, const vector<int>& n_residue, float damping, int max_iter, float tol,
+        int iteration_chunk_size) {
+    return new DeviceRotamer<CGShortPairInteraction>(graph, "cg_pair_short", potential, ig, onebody, bead_n_rot,
+            bead_residue, bead_rot, n_residue, damping, max_iter, tol, iteration_chunk_size);
 }

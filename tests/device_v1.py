@@ -8,15 +8,19 @@
 #
 # Rounding: the device differs from the CPU in the rounding of every operation, and a quantity that is a small
 # difference of large ones (a spring's energy near its rest length) amplifies that.  So each quantity's error, its
-# RMS difference relative to the CPU's RMS, is set beside its rounding scale: the RMS, over N_MOVE moves, of the same
-# measure between the CPU at the frame and at the frame with every coordinate moved by ULPS (default 4) units in the
-# last place, in a random direction.  One move is a noisy estimate where a quantity is a small sum of large terms:
-# chig_rama's native potential, 0.316 E_up from terms of ~5, moved by 1e-6 to 5e-5 E_up over six moves on the
-# broadwl build, and by exactly 0 on the one move the test drew (10-29).  One coordinate ulp is too small a scale:
+# RMS difference relative to the CPU's RMS, is set beside its rounding scale: the RMS, over MOVES (default 4) moves,
+# of the same measure between the CPU at the frame and at the frame with every coordinate moved by ULPS (default 4)
+# units in the last place, in a random direction.  One move is a noisy estimate where a quantity is a small sum of
+# large terms: chig_rama's native potential, 0.316 E_up from terms of ~5, moved by 1e-6 to 5e-5 E_up over six moves on
+# the broadwl build, and by exactly 0 on the one move the test drew (10-29).  One coordinate ulp is too small a scale:
 # the device's omega dihedrals differ from the CPU's by one ulp of pi, about 2.5 coordinate ulps, which moves chig's
 # native omega-spring energy (0.0044 E_up, each omega 0.01 rad from rest) by 2.7e-5 relative, 1e-7 E_up (K80, 10-29;
-# findings 11g).  A quantity passes if its error is at most TOL (default 1e-5) or at most ULP_FACTOR (default 10)
-# times its rounding scale.
+# findings 11g).  Four moves are also too few where a last-bit move flips a branch of the energy rather than its last
+# bits: at a pose where a bead's direction lies on the line to its partner, the cosine clamp's derivative is
+# one-sided (bead_interaction.h, the convention cg_pair_interaction.h follows), and the branch the gradient takes is
+# decided by the last bit of a cosine, which a 4-ulp move flips on 15% to 97% of the draws (upside4/findings.md 4.23).
+# Such a frame needs --moves to estimate its scale rather than a wider tolerance.  A quantity passes if its error is at
+# most TOL (default 1e-5) or at most ULP_FACTOR (default 10) times its rounding scale.
 #
 # A rigid frame's quaternion (affine_alignment's last 4 columns) is compared up to its sign: q and -q are one rotation,
 # every consumer of the frame is even in q, and the CPU's eigensolver, which iterates four residues together, can end
@@ -32,14 +36,14 @@
 #
 # Prints each config's worst quantity and every failure, and exits 1 if any fails.  A config with a node that has no
 # device implementation is reported as skipped (the engine names the nodes on stderr).
-# usage: device_v1.py [--tol TOL] [--ulps N] [--ulp-factor F] [--frames FRAMES.npz] [--batch] CONFIG [CONFIG ...]
+# usage: device_v1.py [--tol TOL] [--ulps N] [--moves N] [--ulp-factor F] [--frames FRAMES.npz] [--batch]
+#        CONFIG [CONFIG ...]
 import sys, os
 import numpy as np
 import tables as tb
 
 upside_path = os.environ['UPSIDE_HOME']
 ACCUM_RANGE = 2.**26  # device.h's accum_limit
-N_MOVE = 4
 sys.path.insert(0, upside_path + '/py')
 import upside_engine as ue
 
@@ -80,7 +84,7 @@ def node_names(config):
     with tb.open_file(config) as t:
         return [g._v_name for g in t.root.input.potential]
 
-def compare(dev, cpu, nodes, x, f, n_ulp, rng, results):
+def compare(dev, cpu, nodes, x, f, n_ulp, n_move, rng, results):
     """Each system's quantities at x (one frame per system, frame number f) from the device engine against the
     system's CPU engine, appended to results[ns] as (name, error, rounding scale)"""
     pot, deriv = dev.evaluate(x)
@@ -90,7 +94,7 @@ def compare(dev, cpu, nodes, x, f, n_ulp, rng, results):
             d[n+'/output'] = dev.get_output(ns, n)
             d[n+'/sens'] = dev.get_sens(ns, n)
         ref = cpu_record(cpu[ns], nodes, x[ns])
-        moved = [cpu_record(cpu[ns], nodes, ulp_moved(x[ns], n_ulp, rng)) for i in range(N_MOVE)]
+        moved = [cpu_record(cpu[ns], nodes, ulp_moved(x[ns], n_ulp, rng)) for i in range(n_move)]
         if max(abs(ref['potential'][0]), np.abs(ref['deriv']).max()) >= ACCUM_RANGE:
             shown = not (np.isfinite(d['potential'][0]) and np.all(np.isfinite(d['deriv'])))
             print('    frame%d/system%d: CPU potential %.3g, largest derivative %.3g, past the device range; '
@@ -116,7 +120,7 @@ def report(config, results, tol, ulp_factor):
     for name, err, scale in failed: print('    FAIL %s error %.3e rounding scale %.3e' % (name, err, scale))
     return not failed
 
-def check(config, tol, n_ulp, ulp_factor, given_frames):
+def check(config, tol, n_ulp, n_move, ulp_factor, given_frames):
     """A config as two systems of one device engine, at frames f and f+1"""
     nodes = node_names(config)
     cpu = [ue.Upside(config), ue.Upside(config)]
@@ -129,11 +133,11 @@ def check(config, tol, n_ulp, ulp_factor, given_frames):
     rng = np.random.default_rng(2)
     results = []  # both systems' quantities in one list, in the order they are computed
     for f in range(len(fr)):
-        compare(dev, cpu, nodes, [fr[f], fr[(f+1)%len(fr)]], f, n_ulp, rng, [results, results])
+        compare(dev, cpu, nodes, [fr[f], fr[(f+1)%len(fr)]], f, n_ulp, n_move, rng, [results, results])
     del dev
     return report(config, results, tol, ulp_factor)
 
-def check_batch(configs, tol, n_ulp, ulp_factor, given_frames):
+def check_batch(configs, tol, n_ulp, n_move, ulp_factor, given_frames):
     """The configs as one device engine, a system each, every system at its config's frame f"""
     nodes = node_names(configs[0])
     if any(node_names(c) != nodes for c in configs): raise ValueError('--batch needs configs of the same nodes')
@@ -148,13 +152,13 @@ def check_batch(configs, tol, n_ulp, ulp_factor, given_frames):
     rng = np.random.default_rng(2)
     results = [[] for c in configs]
     for f in range(len(fr[0])):
-        compare(dev, cpu, nodes, [x[f] for x in fr], f, n_ulp, rng, results)
+        compare(dev, cpu, nodes, [x[f] for x in fr], f, n_ulp, n_move, rng, results)
     del dev
     return all([report(c, r, tol, ulp_factor) for c, r in zip(configs, results)])
 
 def main():
     args = sys.argv[1:]
-    tol, n_ulp, ulp_factor, given_frames, batch = 1e-5, 4, 10., None, False
+    tol, n_ulp, n_move, ulp_factor, given_frames, batch = 1e-5, 4, 4, 10., None, False
     while args[0].startswith('--'):
         if args[0] == '--batch':
             batch = True
@@ -162,13 +166,14 @@ def main():
             continue
         if args[0] == '--tol': tol = float(args[1])
         elif args[0] == '--ulps': n_ulp = int(args[1])
+        elif args[0] == '--moves': n_move = int(args[1])
         elif args[0] == '--ulp-factor': ulp_factor = float(args[1])
         elif args[0] == '--frames': given_frames = np.load(args[1])
         else: raise ValueError('unknown option ' + args[0])
         args = args[2:]
     print(ue.device_description())
-    if batch: ok = [check_batch(args, tol, n_ulp, ulp_factor, given_frames)]
-    else:     ok = [check(c, tol, n_ulp, ulp_factor, given_frames) for c in args]
+    if batch: ok = [check_batch(args, tol, n_ulp, n_move, ulp_factor, given_frames)]
+    else:     ok = [check(c, tol, n_ulp, n_move, ulp_factor, given_frames) for c in args]
     sys.exit(0 if all(ok) else 1)
 
 if __name__ == '__main__':

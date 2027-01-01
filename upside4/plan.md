@@ -109,9 +109,13 @@ labels on 90 force-labelled proteins, and atomistic springs capping dt at 3 fs. 
          `TRP-TRP` reads 2.19-2.28 kT on all 36 state pairs equally and `PHE-TRP` 3.60 is the force field's
          worst row; and the `ARG-ARG` false well, which the repair moved rather than removed (item 2 of the
          Revised Decision below, `findings.md` 4.19).
-- [ ] **M1.6** The engine side: `src/` reads the short table, the long table and the correction. F4b's
-      eight products with both azimuths and the 17.5 A long-range pair list are both new to the C++, and
-      the long-range pair list's cost has not been measured.
+- [ ] **M1.6** The engine side: `src/` reads the short table, the long table and the correction. Steps
+      1, 2 and 3 are done, so both tables run on the CPU and on a GPU, the 17.5 A list is measured at
+      11 to 13% of the pair cost, and sixteen systems evaluate 11 to 21 times faster on an A40 than on a
+      core. What is left is the correction, which neither node reads yet: it is exactly zero in the shipped file, so nothing in the
+      numbers above depends on how it enters, but adding it to the base at write time would put one
+      parameter set where the design has two and M3 would then train the sum. How it enters is M3's
+      decision and is taken there.
       1. **The energy the kernel must evaluate is `stored_table_energy`, exactly** (`findings.md` 4.20):
          `E = B(r).c_iso + sum_k (B(r).c_k_rad) prod_t (D_t.c_k_t)`, with `B` the cardinal cubic basis at
          `clip(r/0.7, 1, count-2)`, which is the engine's `clamped_deBoor` already. **Neither `tanh` nor
@@ -175,7 +179,10 @@ labels on 90 force-labelled proteins, and atomistic springs capping dt at 3 fs. 
            flat and orientation-free, and that core plateau is positive on all 3,570 tables (minimum
            10.567 E_up).
          * `m_k` is a fixed weight vector against the stored angular coefficients, constant per bead pair
-           and product, so it is computed once at load and never per edge.
+           and product. It is formed inside the kernel rather than precomputed at load (piece 3a): the
+           graph has no per-type-pair load hook, a value derived from `interaction_param` would be
+           silently stale after `set_param` during M3 training, and `1 - env` is exactly zero at and
+           beyond the first knot, so in a normal run the means are never formed at all.
          * It goes into `stored_table_energy` and `form_energy` in `py/cg_pair_forms.py` as well as the
            kernel, so the gate measures what the simulation feels; a kernel-only version would be a clamp
            making the engine disagree with its own file.
@@ -188,16 +195,270 @@ labels on 90 force-labelled proteins, and atomistic springs capping dt at 3 fs. 
       5. **The long-range term is a second node, not a second table in the first.** One F0b table per
          *residue* pair on the prior-merged residue bead, 17.5 A, outside belief propagation, against the
          short table's per-rotamer-state pair at 7 A inside it. Its radial count is 27 against the short
-         table's 12. The 17.5 A pair list is the one real unknown in M1.6 and its cost has to be measured
-         before the design is fixed.
+         table's 12. The 17.5 A pair list was the one real unknown in M1.6; measured in piece 3b it is
+         11 to 13% of the pair cost, so the design stands.
       6. **How it is verified**, in this order: a table-versus-engine equality test that evaluates the
          installed `.h5` through `stored_table_energy` and through the new node at the same poses and
          requires agreement to float32 rounding, which is the spline-table rule stated as a test;
          `tests/node_fd.py` on each new node; then `tests/regress.py compare`, which must show no array
          moving, since nothing in ff2.1 or ff3.0 reads these nodes.
+         * The worktree had never been built and its `.venv` lacked `tables`, `scipy` and `prody`, so the
+           harness could not run at all. Both are fixed, and the **pre-M1.6 baseline is recorded**:
+           `runs/m16_baseline/pre_m16.npz`, 4,055 arrays over the 28 fixtures in
+           `runs/m16_baseline/fixtures`, taken while the only source change was additive. Rebuild with
+           `python tests/fixtures.py <dir>` then `python tests/regress.py dump <work> <out.npz> <dir>/*.up`.
+
+      **Step 3's source is written and runs on the host backend** (2026-12-31). The device engine now
+      carries both CG-DM nodes, and the way it does is the point: there is **one scalar kernel**, and the
+      two engines differ only in how they reach it. `compute_edge` became a template over the lane type,
+      `float` for the device's one edge per thread and `Float4` for the host's four, with
+      `cg_pair::four_lanes` turning a host group into four calls of the same function. The solver itself
+      needed no second copy either: `DeviceRotamer` in `src/device_rotamer.cu` is now a template over the
+      bead kernel, instantiated for `PosQuadSplineInteraction` and `CGShortPairInteraction`, since the
+      schedule reads nothing from the kernel beyond the edge. The long-range node is its own small
+      `DeviceNode` in the new `src/device_cg_pair.cu`: it sums the graph's edges into the system's
+      potential, sets every edge's sensitivity to one and propagates, which is the CPU node line for
+      line. `rotamer.cpp`'s `RotamerDeviceNode` trait gained the CG specialisation and `CGLongPair` a
+      `make_device`; both `.cu` files are in `DEVICE_SRC` of both CMake lists.
+      * **One portability defect found and fixed before it reached nvcc.** The cosine gauge weights were
+        a namespace-scope `constexpr float[15]` read inside the kernel. Device code may use a
+        namespace-scope constant of builtin scalar type by value but **not one of array type** (CUDA C++
+        Programming Guide, const-qualified variables), and the gauge is part of the energy in the core,
+        so the device evaluates it. They are now the local table of a `cosine_mean_weight(j)` function,
+        which both engines compile. The numbers are the same vector and the same test holds them against
+        `py/cg_pair_forms.py`.
+      * **Verified on the host backend**, which is the device code compiled as C++ and run serially, so
+        it exercises the device node shapes and index arithmetic but not nvcc's codegen:
+        `tests/device_v1.py` on `chig_cg.up` **0 of 156 failed**, and on the 10 device-capable fixtures of
+        `runs/m16_baseline/fixtures` **0 failed** of 384 quantities each, ff2.1's own rotamer configs
+        included, so templating the solver moved nothing there. `tests/regress.py compare` against
+        `runs/m16_baseline/pre_m16.npz` **0 of 4,055**, twice (after the lane template, after the gauge
+        function), and the table-versus-engine equality tests return the same worst differences to the
+        digit (short 5.879e-06, long 2.381e-07). `tests/node_fd.py` on `chig_cg.up` is bad 0 on both
+        nodes' forces and both parameter derivatives.
+      * **The pole and core poses are a test of their own** (`tests/device_v1.py --frames`, the generator
+        is in the session scratchpad): five two-element configs, three short and two long, each at
+        separations of 0.10, 0.35, 0.70, 3.50 A and out to the cutoff, with both bead directions on the
+        line between them so each polar cosine sits within 2e-7 of +/-1. **0 failed** on all five. Four of
+        them need `--moves 60` rather than the default 4, and the reason is physics, not tolerance: at
+        exactly the pole the cosine clamp's derivative is one-sided (`findings.md` 4.23), the two engines'
+        placement outputs differ in the last bits, and they land on opposite branches. The CPU does the
+        same to itself: under a 4-ulp move of the atom coordinates its own gradient at that pose moves by
+        a median of 196% of its RMS. `--moves` only samples the test's existing rounding scale better; the
+        pass rule is unchanged, and the default stays 4.
+      **Step 3 is done** (2026-12-31): the nvcc build and the GPU run. The tree is
+      `/project/trsosnic/yinhan/upside4` (`env_upside4.sh`, `build_gpu.sh`, CUDA 11.5 on the midway2
+      login node, `obj_c2` installed as `obj`), the job `66515066` on beagle3, and the record is
+      `remote_jobs.md` line `upside4-cgdm-gpu`. It compiled with no error and no new warning, and on an
+      A40 every config passed: `chig_cg` and `ubq_cg` **0 failed**, the five pole-and-core configs **0
+      failed** with `--moves 60`, and ff2.1's `1ubq`, `1ubq_rotamer`, `chig` and `chig_springs` **0
+      failed**, which is the templated solver on a real GPU.
+      * **Speed**, one whole evaluation (energy and derivative), one CPU core of the node against its
+        GPU: ubiquitin (68 residues, 288 beads) 1.049 ms against 1.137 ms at one system and 16.9 ms
+        against 1.54 ms at sixteen (**10.9x**); the 319-residue protein 3.14 ms against 1.41 ms
+        (**2.24x**) and 50.4 ms against 2.37 ms (**21.3x**). One small system does not fill an A40, which
+        is the expected shape: the win is in holding many systems, which is how a REMD ladder runs.
+      * **One real defect came out of the GPU run, and it is the solver's, not the port's**
+        (`findings.md` 4.24). At `ubq_cg`'s 1.0 A-noise frame the potential is NaN on both engines: bead
+        overlaps the noise creates put 9 of 332 rotamer-pair edges above the 87.3 E_up spread where
+        `expf` underflows, 170 combinations have a probability of exactly zero, and one residue's belief
+        then has nothing to normalize. ff2.1's trained tables have no such core, so this is the CG-DM
+        energy scale meeting a float32 solver. No guard was added. M2 has to measure whether dynamics
+        ever reaches it; the fix, if it does, is the scaling the code's own FIXME names, and it is a
+        deliberate departure since it moves ff2.1 bitwise.
+
+      **Step 2 piece 3b is done** (2026-12-31), which closes Step 2: the long-range node, `cg_pair_long`
+      in the new `src/cg_pair.cpp`, a plain sum over residue pairs out to 17.5 A on the bead a residue's
+      rotamer states merge to at their Dunbrack priors, outside belief propagation. Its bead is 6-dim
+      (position, direction) on the existing `placement_fixed_point_vector_only`, since the long form has
+      no azimuth and so needs no normal; the group name carries a `_cg` suffix, which the node type
+      matches as a prefix, to keep it apart from ff2.1's placement of its own side-chain bead. Both terms
+      are now written by one `write_cg_pair`, and both sit at the integrator's slow level: the attribute
+      defaults to the fast one, which would have put the 17.5 A tail on a shorter timestep than the 7 A
+      table.
+      * **The 17.5 A pair list is cheap, which is what item 5 left to measure.** On ubiquitin it is
+        **0.100 ms** for 1,490 residue pairs against 0.746 ms for the short term's 3,192 state pairs; on
+        a 319-residue protein (183 of them carrying a bead) **0.340 ms** for 5,105 pairs against 2.233 ms
+        for 8,857. The long term is **11 to 13%** of the pair cost at both sizes. The 17.5 A sphere holds
+        15.6 times the volume of the 7 A one, but it is searched over one bead per residue rather than
+        4.1 rotamer states, and each edge is one product of four spline evaluations with no solver, so
+        the long range costs a fraction of the short.
+      * Verified: **table versus engine** worst **5.05e-07** over 6 pair/order combinations x 18 poses,
+        including a mirrored block, both poles, 0.35 and 0.10 A inside the core and 17.49 A at the cutoff
+        edge; **`tests/node_fd.py`** on the config carrying both terms, force and both parameter
+        derivatives **bad 0** on both frames and for both nodes; **`param_deriv` against the float64
+        derivative of `stored_table_energy`** worst **1.45e-06** over 5 pairs x 6 radii;
+        **`tests/regress.py compare`** against `runs/m16_baseline/pre_m16.npz` **0 of 4,055**; the CG-DM
+        suite 19 tests, two of them new and holding the config's dense tables and the engine's widths
+        against the file. A 20-unit dynamics run of ubiquitin with both terms keeps Rg at 11 A and
+        `avg_kinetic_energy/1.5kT` at 0.996.
+      * `max_n_edge` needs no attribute on either node: its default of `n_elem^2/2` is above the
+        complete graph on both, so no conformation can overflow the pair list.
+
+      **A spline read past the end of the long block, found in review and fixed** (2026-12-31).
+      `deBoor_lane` takes its bin from the integer part of its coordinate, so at the very top of a
+      table's domain (`cos = +1`, coordinate 13.0 of 15 coefficients) it reads a fourth coefficient that
+      is not there. Where a cosine table has another table after it the fourth weight is zero and only
+      the read is wrong; `polar_b` **ends the long block**, so there it read past the parameter array and
+      `deBoor_coeff_deriv` wrote past `Vec<84>`. AddressSanitizer on a standalone call of the kernel
+      reports `heap-buffer-overflow ... 0 bytes after 336-byte region` at the pole and nothing one ulp
+      away from it.
+      * Fixed with `bounded_deBoor_lane` and `bounded_deBoor_coeff_deriv` in `src/spline.h`, which hold
+        the bin at the last one and carry the position within it to 1. That is the same cubic on four
+        coefficients that exist: a bin's right end gives the basis `(0, 1, 4, 1)/6` and the slope the
+        next bin would have given at its left end. Below the top the bin is the one `deBoor_lane` picks
+        and the arithmetic is identical. Both CG kernels use it for every cosine table.
+      * **The fix changes no number.** The same pose through the pre-fix kernel, compiled without the
+        sanitizer so the read is not trapped, gives a bit-identical energy: the fourth weight is exactly
+        zero, so what was read never entered the arithmetic. What it was is an illegal access, which on
+        CUDA faults rather than passing silently.
+      * Checked at an exact `cos_polar_b = +1` on the **last** residue pair, which is the last block of
+        the allocation: energy against `stored_table_energy` to **3.7e-08** and `param_deriv` to
+        **5.3e-07** at five radii, all under AddressSanitizer. The engine cannot be steered onto the
+        exact pole (its frames round, reaching 0.999999523), so this check calls the kernel directly;
+        through the engine the same pair agrees to 4.3e-08 with `node_fd` force **bad 0**.
+      * ff2.1's `PosQuadSplineInteraction` has the same reader but puts its two angular tables first and
+        its two radial tables last, so its off-the-end read lands on the next table inside the same block
+        and never leaves the allocation. Nothing to fix there, and `regress.py compare` stays 0 of 4,055.
+      * One consequence to record: moving the azimuth work behind the form test changed the short node's
+        energy on ubiquitin by one float32 ulp (-102.186974 to -102.186981), through FMA contraction,
+        since dropping the known-zero azimuth terms changes the fused chain of the terms before them.
+        The bounds fix alone reproduces the original bitwise, which is how the two were separated. No
+        baseline is broken: the CG nodes are not in the regression record, the table-versus-engine worst
+        case is unchanged at 5.987e-06, and `node_fd` is bad 0 either way.
+
+      **Step 2 piece 3a is done** (2026-12-31): the short-range node, `src/cg_pair_interaction.h` and
+      `RegisterRotamerSidechain<CGShortPairInteraction> cg_pair_short`, written by
+      `write_cg_pair_short` in `py/upside_config.py` from the pure construction in `py/cg_pair_config.py`.
+      F0b and F4b pairs share the one existing belief-propagation solver and its `EdgeHolder`, which they
+      can because CG-DM's residues have 3 or 6 rotamer states, counts `calculate_n_elem` already carries.
+      * **One graph, one 661-wide block, dispatched per edge.** F4b-ness is a property of a *pair*, not
+        of a bead, so the beads cannot be split into two type spaces and two dense graphs would walk
+        every edge twice. Slot 0 of a block holds the product count, 1 or 8, so an F0b edge evaluates one
+        product and reads no twist or azimuth table and its padded slots are never touched. The slot is a
+        count, not a coefficient: its parameter derivative is zero and `int(p[0] + 0.5f)` survives
+        `node_fd`'s largest step (0.202). Measured on ubiquitin, the dispatch is worth 31%: **0.738 ms**
+        against **1.074 ms** for the same energy with every F0b block rewritten as an equal-valued
+        8-product block. An F0b edge also skips the third frame axis and both `atan2f` calls, worth a
+        further 3.4% on the CPU and more on a GPU, where the arctangent is dearer.
+      * **One scalar kernel for both engines**, called four times per `Float4` group, rather than a
+        four-lane kernel. The azimuth table is periodic, so the four coefficients a point reads wrap and
+        cannot be loaded as four consecutive floats; sixteen of a full edge's forty-nine spline
+        evaluations and both `atan2f` calls are scalar whatever else is done; and the product count
+        differs from edge to edge, which a four-lane kernel could only dispatch on when all four edges
+        happened to agree. Bitwise CPU/GPU parity in Step 3 follows from there being one kernel.
+      * Verified, in the order item 6 sets out:
+        - **Table versus engine**, 10 pair/order combinations x 17 poses: worst relative difference
+          **5.99e-06**. Three of the ten read a mirrored block, and the poses include both poles at once
+          (`cos_polar_a = +1`, `cos_polar_b = -1`) at 3.50, 0.70 and 0.35 A, and off-axis core poses at
+          0.35 and 0.10 A.
+        - **`tests/node_fd.py`** on `chig_cg.up`: force **bad 0** on both frames (median 3.2e-04 and
+          3.6e-04), parameter derivative **bad 0** for `cg_pair_short` [4,664,016] and for the placement
+          node [756]. Its 200-slot sample of 4.66 M parameters is mostly dead on a 10-residue protein, so
+          it was repeated on a cut-down two-type table where every live slot is differenced: **bad 0** on
+          4 pairs x 4 poses, 1,158 live slots of 2,644 at a core pose.
+        - **`param_deriv` against the float64 derivative of `stored_table_energy`**, which is the only
+          check free of the engine's float32 noise and the only one that reaches the `1 - env` term:
+          worst **1.53e-06** over 6 pairs x 5 poses (0.35, 0.50, 0.69, 2.6 and 4.5 A), both forms, three
+          mirrored blocks.
+        - **`tests/regress.py compare`** against `runs/m16_baseline/pre_m16.npz`: **0 of 4,055 arrays
+          differ**, none only in either record.
+      * Cost and mix on ubiquitin (288 elements, `cg_pair_short` alone): 2,652 edges, **792 F4b (29.9%)**
+        and 1,860 F0b, **0.738 ms** per energy evaluation with the solver, 0.28 us per edge.
+      * `src/rotamer.cpp` gained a `RotamerDeviceNode<BT>` trait because `device_rotamer.cu` names
+        `PosQuadSplineInteraction` outright; the CG type returns `nullptr` from `make_device` until Step 3
+        gives it a kernel. Legacy behaviour is unchanged, which the regression record shows.
+      * A NaN seen while timing was chased to its cause rather than left: forcing every block to 8
+        products to measure the dispatch zeroes each F0b pair's angular factor, leaving the bare
+        isotropic table at up to 1,243 E_up on one edge, which overflows the solver. The padded edge
+        itself is finite and reproduces the isotropic table to 3.0e-06, so the kernel is clean and the
+        honest timing is the equal-energy one quoted above.
+
+      **Step 2 piece 2 is done** (2026-12-31): `placement_fixed_point_vector_vector`, the 9-dim
+      `(point, vector, vector)` instantiation of the existing `PlacementNode` template, plus
+      `max_pos_dim` 8 to 9 in `src/device_placement.cu` so the device path can carry it. The frame is
+      `frame_from_bead` in `py/sidechain_cg.py`, fixed in the backbone frame, so it adds no degree of
+      freedom and the two vectors rotate without translating.
+      * Values checked against the existing 6-dim node on the same affine: dims 0:6 **bitwise equal**, a
+        variant whose third slot repeats the first vector has dims 6:9 **bitwise equal** to its own 3:6,
+        and `|w|` and `w.v` are preserved to 1.9e-6, which is what separates a rotated VECTOR from a
+        translated POINT at that slot.
+      * The pullback could not be reached by `tests/node_fd.py`, which differences a potential leaf and
+        so sees a CoordNode only through a consumer, and nothing consumes this one until piece 3. Rather
+        than argue from the template's symmetry, a throwaway `cg_place_probe` potential
+        (`E = sum w[d] x[d]`, sensitivity the constant `w`) was registered to force the chain through:
+        **force bad 0 and parameter derivative [774 = 86 x 9] bad 0 on both frames**, which covers the
+        second VECTOR's torque into `affine_alignment` and on to N, CA and C. The probe is removed.
+      * `tests/regress.py compare` against `runs/m16_baseline/pre_m16.npz`: **0 of 4,055 arrays differ**,
+        none only in either record. The one `bad 1` that `node_fd` reports on
+        `rotamer param placement_fixed_point_vector_only` is pre-existing, reproduced on the untouched
+        fixture, and is a marginal finite-difference noise case in ff2.1 code.
+      * The permanent writer for this node belongs with piece 3's config writing; piece 2's configs were
+        built ad hoc in the check.
+
+      **Step 2 piece 1 is done** (2026-12-31): `periodic_deBoor_value_and_deriv` and
+      `periodic_spline_mean` in `src/spline.h`, and `damped_azimuth` with `core_envelope` in the new
+      `src/cg_pair_interaction.h`. Checked against `py/cg_pair_forms.py`: value to 2.5e-7 and mean to
+      2.7e-8, both float32 rounding; the analytic gradient matches central differences to 1e-5 away from
+      the pole; at the exact pole the factor is the table's mean and the gradient is exactly `0, 0`, with
+      the finite difference falling as `O(h)` (10.00x and 9.92x per decade, reaching 0 at `h = 1e-4`),
+      which is what confirms the analytic zero rather than hiding a divergence.
 
 ### M2: zero-correction evaluation (BU5) and the carbonyl O
-- [ ] CG-DM at `dE_theta = 0` on `panel44` and `mdCATH89`; integrated carbonyl O checked per `upside3.md` 7.5.
+
+**What the CG-DM config carries, and what it deliberately does not.** M2 measures what `E_CG_ref` is worth
+on its own, so no trained side-chain parameter goes into it. Every backbone term is the released ff3.0 one
+and is identical in anything M2 compares, so it cancels from the comparison; every side-chain term is
+CG-DM's or is off.
+
+| term | M2's CG-DM config | why |
+|---|---|---|
+| bonded springs (bond 48, angle 175, omega 30) | as released | geometry, not a fitted energy |
+| Ramachandran (`parameters/ff_3.0/rama.dat`, `sheet`, `common/rama_reference.pkl`) | as released | the NDRD baseline of `upside4.md` 3 is not built yet, so ff3.0's trained basin depths are the one trained backbone input M2 carries |
+| backbone sterics (`--backbone`: N, CA, C, CB) | as released | fixed radii |
+| backbone H-bond (`parameters/ff_3.0/hbond.h5`) | as released | trained strength, same in both arms of any comparison |
+| side-chain pair | `cg_pair_short` + `cg_pair_long` | the CG-DM base itself |
+| side-chain 1-body | Dunbrack `rotamer_prob`, aligned to `cg_pair_short`'s `bead_order` | `rotamer_prob` is bitwise identical in `ff_2.1` and `ff_3.0`, so it is the published library rather than a trained parameter, and belief propagation without it would make every rotamer equally likely a priori, which is also what the long-range table's prior-merged bead assumes |
+| side-chain to backbone (`hbond_coverage`, `hbond_coverage_hydrophobe`) | **off** | both are trained ff2.1 tables indexed by ff2.1's own bead types, and they are many-body corrections Stage A owns. CG-DM has no BB-SC table yet, so side-chain to backbone nonbonded energy is **zero** in M2. Expect over-packing, since only N, CA, C, CB hold two backbones apart and nothing stops a backbone crossing a neighbour's side-chain bead. Measuring that cost is the point; the repair is a CG-DM BB-SC table, which is M1 work |
+| burial and environment (`environment.h5`, `bb_env.dat`) | **off** | trained against ff2.1's own pair term, and its burial dependence double counts what the explicit 17.5 A tail now carries. Stage A's `D1`/`D2` reintroduce burial zero-initialized |
+
+- [x] the 1-body Dunbrack prior: `cg_pair_config.short_onebody_energy` and a `placement_scalar_cg` node on
+      `cg_pair_short`, in `short_elements` order, checked by `node_fd.py` and against `-log p` directly.
+- [x] `py/run_upside.py` passes `cg_pair_table` and `cg_pair_library` through, so a panel script can build
+      a CG-DM config the same way it builds an ff3.0 one.
+- [x] a 2-protein end-to-end smoke test (chignolin, ubiquitin) on CPU and GPU before any panel
+      (`upside4/m2_smoke.py`): ubiquitin holds its fold on the Mac over 20,000 tu, `TM 0.608` over the run
+      against ff3.0's `0.764` on the same seed, and the same config goes NaN 18 steps in on the cluster,
+      which is `findings.md` 4.24 and 4.25 reached by ordinary dynamics rather than by a noise frame.
+- [x] **the log-domain solver, which the panels waited on** (user 12-31, done 12-31): `logsumexp` shifted
+      by the row maximum, on both engines, scoped by the compile-time trait `log_domain` so ff2.1's
+      `PosQuadSplineInteraction` keeps its linear solver. `findings.md` 4.26 holds the measurements.
+      * **ff2.1 is bitwise untouched**: `tests/regress.py compare` against `runs/m16_baseline/pre_m16.npz`
+        **0 of 4,055**, re-measured after the device port and again after the comment pass.
+      * **Exact where the answer is known**: on a one-edge THR-TRP graph the potential is float64 `-log Z`
+        to **6.0e-05** at rotamer-pair spreads from 27 to 3,462 E_up, and the marginals to 2.7e-05, where
+        the linear solver is 8.5 to 69 E_up out. New test `tests/test_rotamer_log_domain.py`, 6 cases; the
+        CG-DM suite is 36 tests and passes in either collection order.
+      * **`tests/node_fd.py`** on `chig_cg.up`: **bad 0** on all 28 lines, both CG nodes' forces and all
+        four parameter derivatives.
+      * **`tests/device_v1.py`**: on the Mac host backend **0 failed** on `chig_cg` and `ubq_cg` (264
+        quantities each, the 1.0 A-noise frame included, which the linear solver returned NaN on), on the
+        10 device-capable fixtures of `runs/m16_baseline/fixtures`, and on the five pole-and-core configs
+        with `--moves 60`. On an **A40** (`beagle3`, job `66529085`) the same eleven configs, **0 failed**
+        on every one, ff2.1's `1ubq`, `1ubq_rotamer`, `chig` and `chig_springs` included.
+      * **The run that died 18 steps in now runs**: ubiquitin's CG-DM config, `T = 0.9420`, `dt = 0.015`,
+        20,000 tu, three seeds on the Mac and seed 1 again on the A40, **223 frames finite with 0 bad
+        solves every time** and **no rotamer-pair probability underflowed on any frame**, against 20 to 34
+        per frame under the linear solver. The same three seeds with the linear solver put back: one
+        **goes NaN at frame 98 on the Mac with 750,046 bad solves**, the other two finish. `TM` over the
+        run is 0.472, 0.340, 0.497 and 0.394 in log against 0.608 and 0.380 for the two linear runs that
+        finish, so the fix sits inside the seed scatter rather than below it. The log solver carries
+        within-edge spreads of 62,989 to 107,151 E_up at bead approaches of 0.09 to 0.18 A, where every
+        linear run reports its largest finite spread as the float32 ceiling of 103.3.
+      * **Cost**: `cg_pair_short` is 1.556 ms against 0.575 ms on ubiquitin, 2.7x the node and 2.2x the
+        whole trajectory. No guard, clamp or floor was added, and no tolerance was moved.
+- [ ] CG-DM at `dE_theta = 0` on `panel44` and `mdCATH89`, against ff3.0's `TM 0.704` / `0.760`.
+- [ ] integrated carbonyl O per `upside3.md` 7.5.
 
 ### M3-M5
 Per `upside4.md` 4: zero-init spline correction (Stage A, `D1-D4`) with `L4` misfold replay and `N2` class

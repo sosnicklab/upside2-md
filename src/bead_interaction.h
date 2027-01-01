@@ -155,6 +155,9 @@ namespace {
         // first group is donors; second group is acceptors
 
         constexpr static bool  symmetric = true;
+        //! The trained side-chain tables have no repulsive core steep enough to underflow a linear-probability
+        //! float32 belief propagation, so this kernel keeps that solver (`rotamer.cpp`, `NodeHolder<false>`).
+        constexpr static bool  log_domain = false;
         constexpr static int   n_knot = N_KNOT_SC_SC, n_knot_angular=N_KNOT_ANGULAR;
         constexpr static int   n_param=2*n_knot_angular+2*n_knot, n_dim1=6, n_dim2=6, simd_width=1;
         constexpr static float inv_dx = 1.f/KNOT_SPACING, inv_dtheta = (n_knot_angular-3)/2.f;

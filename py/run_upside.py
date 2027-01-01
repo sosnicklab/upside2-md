@@ -66,6 +66,9 @@ def upside_config(fasta,
                   rotamer_placement='',
                   rotamer_interaction='',
 
+                  cg_pair_table='',
+                  cg_pair_library='',
+
                   environment_potential='',
                   environment_potential_type=None,
                   environment_weights_number=None,
@@ -133,6 +136,11 @@ def upside_config(fasta,
         args.append('--rotamer-interaction=%s'%rotamer_interaction)
     if fix_rotamer:
         args.append('--fix-rotamer=%s'%fix_rotamer)
+
+    if cg_pair_table:
+        args.append('--cg-pair-table=%s'%cg_pair_table)
+    if cg_pair_library:
+        args.append('--cg-pair-library=%s'%cg_pair_library)
 
     if environment_potential:
         args.append('--environment-potential=%s'%environment_potential)

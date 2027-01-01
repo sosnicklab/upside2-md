@@ -30,6 +30,7 @@ set (ENGINE_SRC
     environment.cpp
     hbond.cpp 
     rotamer.cpp
+    cg_pair.cpp
     placement.cpp
     rama_map_pot.cpp
     coord_operator.cpp
@@ -64,6 +65,7 @@ set(DEVICE_SRC
     device_placement.cu
     device_environment.cu
     device_rotamer.cu
+    device_cg_pair.cu
     device_martini.cu)
 option(UPSIDE_CUDA "compile the device files for NVIDIA GPUs" OFF)
 if(UPSIDE_CUDA)

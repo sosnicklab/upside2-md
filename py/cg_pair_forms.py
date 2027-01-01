@@ -413,7 +413,7 @@ def product_mean(form: str, product: List[torch.Tensor]) -> torch.Tensor:
     bound = torch.tanh if FORM_BOUNDS_ANGULAR[form] else (lambda x: x)
     mean = torch.ones((), dtype=product[0].dtype)
     for name, free in zip(angular_names(form), product[1:]):
-        mean = mean * (ANGULAR_MEAN_WEIGHT[name] @ bound(free))
+        mean = mean * (ANGULAR_MEAN_WEIGHT[name].to(free.device) @ bound(free))
     return mean
 
 

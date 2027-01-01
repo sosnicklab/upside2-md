@@ -25,9 +25,10 @@ def single_term_config(config, term, path):
         pot = t.root.input.potential
         for node in potential_leaves(t):
             if node != term: t.remove_node(pot, node, recursive=True)
-        if 'rotamer' in pot:
-            pot.rotamer._v_attrs.tol = 1e-5
-            pot.rotamer._v_attrs.max_iter = 20000
+        for g in pot:  # every belief-propagation solver, so its early stop does not enter the differences
+            if 'tol' in g._v_attrs._v_attrnamesuser and 'max_iter' in g._v_attrs._v_attrnamesuser:
+                g._v_attrs.tol = 1e-5
+                g._v_attrs.max_iter = 20000
         attrs = dict((g._v_name, dict((k, g._v_attrs[k]) for k in g._v_attrs._v_attrnamesuser)) for g in pot)
     upstream, todo = {}, [term]
     while todo:
@@ -37,7 +38,48 @@ def single_term_config(config, term, path):
         todo.extend(a.decode() for a in attrs[node]['arguments'])
     return upstream
 
-def tie(node, attrs, v):
+_mirror_cache = {}
+
+def cg_pair_mirror(node, p0):
+    # The slot every slot of a cg_pair node must equal: entry [b,a] is [a,b] with each product's two polar
+    # tables, and its two azimuths where it has them, exchanged.  A homotypic short-range pair may carry
+    # that exchange either on the same product or on its partner (CGShortPairInteraction::is_compatible),
+    # and which branch a diagonal block takes is read off the block itself, since only one holds.  The
+    # long-range form is one product with no azimuth, so it has no crossed branch.
+    n_radial, n_cosine, n_azimuth = 12, 15, 12
+    if node == 'cg_pair_short':
+        width, n_product, offset = 661, 8, 1 + n_radial
+    else:
+        width, n_product, offset, n_radial, n_azimuth = 84, 1, 27, 27, 0
+    product = n_radial + (3 if n_azimuth else 2)*n_cosine + 2*n_azimuth
+
+    within = np.arange(width)
+    for k in range(n_product):
+        polar_a = offset + k*product + n_radial
+        polar_b = polar_a + n_cosine
+        pairs = [(polar_a, polar_b, n_cosine)]
+        if n_azimuth:
+            pairs.append((polar_b + 2*n_cosine, polar_b + 2*n_cosine + n_azimuth, n_azimuth))
+        for first, second, w in pairs:
+            within[first:first+w], within[second:second+w] = np.arange(second, second+w), np.arange(first, first+w)
+    crossed = within.copy()
+    for k in range(n_product if n_product > 1 else 0):
+        base, partner = offset + k*product, offset + (k^1)*product
+        crossed[base:base+product] = within[base:base+product] - base + partner
+
+    n_type = int(round(np.sqrt(p0.size/width)))
+    p = p0.reshape(n_type, n_type, width)
+    index = np.arange(p0.size).reshape(n_type, n_type, width)
+    mirror = index.transpose(1,0,2)[:,:,within].copy()
+    for i in range(n_type):
+        if not np.array_equal(p[i,i], p[i,i][within]):
+            if not np.array_equal(p[i,i], p[i,i][crossed]):
+                raise ValueError('%s type %d has a table that is neither exchange nor pair symmetric'
+                                 % (node, i))
+            mirror[i,i] = index[i,i][crossed]
+    return mirror.ravel()
+
+def tie(node, attrs, v, p0):
     # A tied parameter set reports in every slot the derivative with respect to the shared parameter, so a
     # direction is made tied and the analytic derivative is divided by the tie multiplicity.
     if node == 'rotamer':
@@ -46,6 +88,12 @@ def tie(node, attrs, v):
         p = v.reshape(n_type, n_type, 54)
         q = p.transpose(1,0,2)[:,:,np.r_[15:30, 0:15, 30:54]]
         return (0.5*(p+q)).ravel(), 0.5
+    if node in ('cg_pair_short', 'cg_pair_long'):
+        # the mirror is a property of the force field, not of a direction, and costs more to build than a
+        # direction does to project, so it is built once per parameter set
+        key = (node, p0.size)
+        if key not in _mirror_cache: _mirror_cache[key] = cg_pair_mirror(node, p0)
+        return 0.5*(v + v[_mirror_cache[key]]), 0.5
     if attrs.get('number_independent_weights') == 20:
         # environment coupling: the last 20x20 parameters are the weights (after 3 per type for the sigmoid, the
         # spline coefficients for the nonlinear coupling), one per environment residue type shared by every coupling type
@@ -117,7 +165,7 @@ def check_term(config, term, path, frames):
             except RuntimeError:
                 print('  %-56s not implemented' % ('%s frame %d param %s [%d]' % (term, i, node, n_param)))
                 continue
-            scale = tie(node, attrs, an)[1]
+            scale = tie(node, attrs, an, p0)[1]
             w = np.minimum(np.abs(p0), 1.) + 1e-2   # step scale; capped so coordinates move at most ~0.2 A
             def energy_at_param(dp):
                 p = (p0+dp).astype('f4')
@@ -126,9 +174,14 @@ def check_term(config, term, path, frames):
                 engine.set_param(p0.astype('f4'), node)
                 return e, p.astype('f8')-p0
             slots = range(n_param) if n_param <= 200 else rng.choice(n_param, 200, replace=False)
-            dirs  = [('param %d' % k, tie(node, attrs, w*np.eye(1, n_param, k)[0])[0]) for k in slots]
-            dirs += [('random %d' % j, tie(node, attrs, w*v/np.sqrt(np.sum(v*v)))[0])
-                     for j, v in enumerate(rng.normal(size=(20, n_param)))]
+            # a generator, since a node whose table covers every pair of bead types has millions of
+            # parameters and the directions would not fit in memory all at once
+            def directions():
+                for k in slots:
+                    yield 'param %d' % k, tie(node, attrs, w*np.eye(1, n_param, k)[0], p0)[0]
+                for j, v in enumerate(rng.normal(size=(20, n_param))):
+                    yield 'random %d' % j, tie(node, attrs, w*v/np.sqrt(np.sum(v*v)), p0)[0]
+            dirs = directions()
             compare('%s frame %d param %s [%d]' % (term, i, node, n_param), scale*an, energy_at_param, dirs, e0,
                     lambda a, ulp: float(np.clip(1e3*ulp/(abs(a)+1e-12), 2e-3, 0.2)))
     del engine

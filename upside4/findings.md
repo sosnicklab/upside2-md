@@ -1030,5 +1030,275 @@ that core plateau is positive everywhere, minimum 10.567 E_up on GLU0-LYS1, so t
 
 `m_k` is a product of per-table means, each a fixed weight vector against the stored angular coefficients
 (`mean_weight` for a cosine table, `1/count` for an azimuth one, which is why the azimuth's damping was
-built to make that mean exact at every polar angle, 4.17). It is a constant per bead pair and product, so
-the engine computes it once at load, not per edge.
+built to make that mean exact at every polar angle, 4.17). It is a constant per bead pair and product,
+and the engine forms it in the kernel rather than at load: the interaction graph has no per-type-pair
+load hook, a value derived from `interaction_param` would go stale under `set_param` in M3 training, and
+`1 - env` is exactly zero at and beyond the first knot, so a run that never puts two beads inside 0.7 A
+never computes a mean.
+
+### 4.21 A parameter test can pass by being dead, and how to tell (2026-12-31)
+
+`tests/node_fd.py` samples 200 slots of a node's parameters at random. On `cg_pair_short` that is 200 of
+4,664,016, of which a 10-residue protein makes perhaps 1% live, so it reported **`median err 0.0e+00`
+with `bad 0`**: more than half its rows were zero on both sides. That is a vacuous pass, and a zero
+median is the signature of one. Two things fix it, and both were needed here.
+
+* **Cut the parameter space, not the test.** The same two-element config with `interaction_param` cut to
+  a 2 x 2 x 661 table holding one pair's block and its mirror differences *every* live slot, and runs
+  far faster besides, since `set_param` revalidates the whole table on each call.
+* **Difference the reference form in float64, not the engine in float32.** The engine's own finite
+  difference carries float32 energy noise that swamps a small derivative: at a core pose the median
+  relative mismatch is a few percent, all of it under the stencil's noise bound and so unflagged, which
+  proves nothing either way. Differencing `stored_table_energy` in float64 at the pose the engine
+  reports gives a clean number, and the two agree to **1.53e-06** over 6 pairs x 5 radii. This is also
+  the only check that reaches the `1 - env` term of 4.20, since no pair in a real protein sits inside
+  0.7 A.
+
+### 4.22 A spline reads one coefficient past the end at the top of its domain (2026-12-31)
+
+`deBoor_lane` and `deBoor_coeff_deriv` take the bin from `int(x)`. A table of `n` coefficients covers
+`[1, n-2]`, and at `x = n-2` exactly the bin is one too far: the four coefficients read are
+`n-3 .. n`, and the last of those does not exist. The fourth weight there is exactly zero, so the value
+is right and the read is merely wrong, which is why this survived every numerical test.
+
+A cosine of `+1` reaches that point exactly, and `cos_polar_a` and `cos_polar_b` are cosines of a line
+against a unit vector, so any pose with a bead on the line hits it. Where the table has another table
+after it the read stays inside the block. **`polar_b` ends the long-range block**, so there it read past
+the parameter array itself, and the parameter derivative *wrote* past `Vec<84>`.
+
+The reproducer is a standalone call of the kernel under AddressSanitizer, which is the only tool that
+sees it (the pre-fix and post-fix energies are bit-identical):
+
+```
+clang++ -std=c++11 -O0 -g -fsanitize=address -Drestrict=__restrict__ -I src -I /opt/homebrew/include \
+    -o pole_kernel pole_kernel.cpp     # heap-buffer-overflow, 0 bytes after the 336-byte block
+```
+
+`bounded_deBoor_lane` and `bounded_deBoor_coeff_deriv` hold the bin at the last one and carry the
+position within it to 1, which is the same cubic on four coefficients that exist: the basis at a bin's
+right end is `(0, 1, 4, 1)/6`, what the next bin gives at its left end, and the slope matches too. Below
+the top nothing changes, bit for bit.
+
+Two things this says for the rest of the engine. ff2.1's `PosQuadSplineInteraction` has the same reader
+but orders its block angular, angular, radial, radial, so its off-the-end read lands on the next table
+and never leaves the allocation: nothing to fix, and nothing that would have shown up as a wrong number
+if it had been. And a CPU test cannot find this class of defect at all, because a zero weight hides it;
+the CUDA port is where it would have become a fault, so the sanitizer run belongs in the check list for
+any new kernel, not the finite-difference test.
+
+### 4.23 At a pole the cosine clamp's derivative is one-sided, and two engines take different branches (2026-12-31)
+
+`cosine_coord` holds its argument in `[-1, 1]` and `cosine_coord_deriv` returns zero outside, which is
+ff2.1's convention (`src/bead_interaction.h:76`, "a cosine `angular_coord` holds at +/-1 does not enter
+the energy") and the right one: outside the domain the clamped spline is flat, so a nonzero slope there
+would disagree with the energy it belongs to. The energy is continuous across `|cos| = 1`; the gradient
+is not.
+
+`cos = u . d` of two unit vectors can only leave `[-1, 1]` by rounding, and rounding is enough. A bead
+whose direction lies on the line to its partner sits within an ulp of the boundary, and the branch taken
+is decided by the last bit. Measured on a two-element ARG-ARG long-range config at 0.70 A with both
+directions on the line: the CPU engine's placement output gives `cos_a = 0.99999976`, the device
+engine's `cos_a = 1.0000001`, from bead positions that differ in their last bits (the eigensolver and
+the placement arithmetic are not bitwise equal between the two, which is known and allowed). The CPU
+therefore reports a direction sensitivity of 3.3e-2 E_up and the device exactly zero, and since the
+radial force nearly vanishes at that knot, the whole atom derivative differs.
+
+This is not an engine defect and the kernel is unchanged. The evidence that it is the pose and not the
+port: at that frame the **CPU against itself**, with the atom coordinates moved by 4 units in the last
+place, moves its own derivative by a median of 196% of its RMS over 60 draws, 97% of them above 50%. At
+the other poses tried (0.10, 0.35, 3.50 A and the oblique ones) the same measure stays at 1e-4 or below.
+
+What it changes is how `tests/device_v1.py` must be run at such a pose. Its yardstick is already the
+right one, the RMS of the same last-bit move on the CPU, but four draws cannot see a branch that flips
+on 15% of them. The option added is `--moves N`, the number of draws in that estimate; the pass rule
+(error at most `TOL`, or at most `ULP_FACTOR` times the rounding scale) and the default of 4 are
+unchanged, and raising the tolerance instead would have hidden a real difference behind a number.
+
+A second rule for the CUDA port came out of the same file. Device code may read a namespace-scope
+constant of a builtin scalar type by value, but **not one of array type** (CUDA C++ Programming Guide,
+const-qualified variables), and `--expt-relaxed-constexpr` is not in this project's `CMAKE_CUDA_FLAGS`.
+The cosine gauge weights were such an array and are read inside the kernel wherever the core envelope
+bites, so they are now the local table of a `cosine_mean_weight(j)` function. Any constant vector a new
+kernel needs has to be written that way.
+
+### 4.24 The solver has no dynamic range for the CG-DM core, and a stressed frame reaches NaN (2026-12-31)
+
+Found while checking CPU-versus-GPU parity: `tests/device_v1.py` on `ubq_cg.up` reports `potential nan`
+at its third frame, the one with 1.0 A of Gaussian noise on every atom. Both engines give NaN, and the
+CPU gives it alone, so this is not the port. The node is `cg_pair_short`, and one residue of 68 carries
+it.
+
+The mechanism, measured at that frame through the solver's own `edge_energy` log:
+
+* 332 rotamer-pair edges. **9 have a within-edge energy spread above 87.3 E_up**, the point where
+  `expf(-x)` reaches the smallest normal float32, the largest 117.4 E_up. **170 rotamer-pair
+  combinations have a probability of exactly zero.**
+* The spreads come from bead overlaps the noise creates: at that frame an ILE bead sits 0.73 A from a
+  GLU bead, inside the 0.7 A core whose plateau runs from 10.6 to 1,243 E_up (`findings.md` 4.20).
+* `EdgeHolder::update_beliefs` (`src/rotamer.cpp:505`) multiplies a node's belief by one edge's message
+  and normalizes immediately, `cur_node_belief *= rcp(sum(cur_node_belief))`, with the comment "node
+  normalization is needed for avoid NaN. FIXME investigate edge scalings that could obviate this". The
+  normalization survives a long product but not a single message that is zero in every entry, which a
+  partner concentrated on one rotamer and an all-zero row of the probability matrix produce. Then
+  `0 * rcp(0)` is NaN, and `max_keep_nan` carries it out, as it is meant to.
+
+How often: on ubiquitin, 1 of 8 random frames at 0.6 A of noise and above, never at the native frame.
+It is the energy scale that does it, not the port or the architecture: ff2.1's trained side-chain
+tables have no such core, so the same solver never underflows on them.
+
+**No guard was added and none should be.** The fix, if M2 shows a real run reaching it, is the FIXME's:
+carry the edge probabilities with their own scale, or the beliefs in logs, so that no product underflows
+before it is normalized. That changes ff2.1 bitwise, so it is a deliberate departure to be decided and
+verified as one, not a tolerance to widen. What M2 must measure first is whether dynamics at T near 0.85
+ever puts two beads inside 1.5 A; the test frames that do it here are 1 A of noise on every atom, which
+is not a state the model visits.
+
+One overlap is not the only road in (user, 2026-12-31). Two partners that each give one residue more than
+87.3 E_up on *different* rotamers are enough: in linear float32 the two messages arrive as `(1, 0, 0)` and
+`(0, 1, 0)`, whose product is zero in every entry, so a pose with no single impossible contact still
+reaches `0 * rcp(0)`. That raises the chance a real trajectory finds it, and CG-AA (`DES-Amber`) will have
+steeper cores than CG-DM, so the same arithmetic gets worse rather than better with the next parent force
+field. The permanent form of the fix is therefore **log-domain belief propagation** (`logsumexp` shifted by
+the row maximum), **scoped to `CGShortPairInteraction`** so ff2.1's `PosQuadSplineInteraction` keeps its
+linear solver and stays bitwise unchanged at 0 of 4,055 diffs. Decide it on M2's measurement, either
+because dynamics hits it or before a full 44-protein panel is spent, not on this one noise frame.
+
+### 4.25 Ordinary dynamics reaches the solver's NaN, and which build survives is decided by rounding (2026-12-31)
+
+M2's two-protein check, which exists to answer what `findings.md` 4.24 left open. The question was whether a
+real run ever gets there. It does, and sooner than the noise frames suggested.
+
+* **Ubiquitin's native basin is already inside the underflow regime.** At the native structure, CG-DM's
+  short-range solver has **21 rotamer-pair combinations of probability exactly zero**, and the largest
+  within-edge spread that is still finite is **103.3 E_up**, which is where float32 runs out entirely
+  (87.3 is where its normals end; the subnormals carry the rest). Over 20,000 tu, every saved frame has
+  between 20 and 30 such combinations, and on 12 of 1,428 residue-frames a residue loses a rotamer
+  outright, the worst being **2 of its 3**. The overlaps that do it are long-range pairs of long side
+  chains in particular rotamer states (ARG-ARG at `|i - j| = 30`, closest approach 0.20 A), not sequence
+  neighbours: a clash the table is right to forbid and belief propagation is meant to route around.
+* **On the cluster the run dies 18 steps from the native structure.** `ubq_cgdm.up` at `T = 0.9420`,
+  `dt = 0.015`: frame 1 at `t = 0.13` is healthy (potential -102.28, `KE/1.5kT` 0.790, `CNmax` 1.60 A),
+  frame 2 at `t = 0.27` is NaN, and the first 100 tu carry 6,652 bad solves. The same file and seed run
+  clean on the Mac for 30 tu and for 20,000 tu, with no bad solve.
+* **The two builds agree on everything but the answer.** On the Mac's own 223 frames the cluster engine
+  returns a non-finite potential on **37 of 223** and the Mac engine on **none**, deterministically, the
+  same at one OpenMP thread and at four. Their inputs agree to float32 rounding: `node_energy` to 3.4e-6
+  relative, `edge_energy` to at most 2e-3 E_up on values of 80 E_up, with the same 50 infinite entries and
+  the same count of killed rotamers frame by frame. Flush-to-zero was ruled out: subnormals survive a
+  multiply after `libupside.so` is loaded and the library pulls in no `crtfastmath.o`, so the CUDA link
+  line did not undo the fix `src/CMakeLists_Other.txt:15` documents.
+* ff3.0's own config is healthy on the same node, as 4.24 said it would be.
+
+So the defect is in the representation, not in a platform: messages of `exp(-82)` are 300 times the
+smallest normal float32, two of them multiply to zero, and `EdgeHolder::update_beliefs` then normalizes a
+belief that has nothing left in it. Which build crosses the cliff on which frame is rounding. **The fix is
+the log-domain solver** (`logsumexp` shifted by the row maximum), scoped to `CGShortPairInteraction` so
+ff2.1's `PosQuadSplineInteraction` keeps its linear solver and stays bitwise unchanged. The panels wait on
+it; no guard and no tolerance was touched.
+
+### 4.26 Belief propagation in logarithms, and what it costs (2026-12-31)
+
+The fix 4.24 and 4.25 called for, scoped by a compile-time trait: `CGShortPairInteraction::log_domain` is
+true and `PosQuadSplineInteraction::log_domain` is false, so ff2.1 and ff3.0 keep the linear solver and
+`tests/regress.py compare` stays at **0 of 4,055**. `NodeHolder` and `EdgeHolder` are templates on that
+trait (`src/rotamer.cpp`), and the device solver is the same schedule over the same trait
+(`src/device_rotamer.cu`).
+
+**What changes in the log representation.** `prob` holds `offset - energy` rather than
+`exp(offset - energy)`. A belief is a sum of logarithms shifted so its largest entry is 0, a message is a
+`logsumexp` shifted by its own row maximum, and damping is applied to the shifted log-beliefs, which has
+the linear solver's fixed point because the shift cancels in every cavity. A marginal is
+`exp(belief - logsumexp(belief))`, kept in its own array since the shifted belief is still needed for the
+entropy; the Bethe free energy is then `sum q (log q - log p)` with both logarithms carried, so a rotamer
+pair of probability exactly zero contributes exactly zero, which is the limit `q log q -> 0` and not a
+surrogate for it. No `1e-30f` and no other floor appears anywhere in the log path.
+
+**The row maximum is the whole trick, and a global shift would not do.** Shifting the joint matrix
+`l[i][j] = log p[i][j] + c1[i] + c2[j]` by one constant halves the exponentials but puts the rows back at
+`-inf` wherever the node's own cavity is small, which is the `0 * rcp(0)` of 4.24 in another form. Each row
+is shifted by its own maximum.
+
+**Exact where the exact answer is known.** Two residues, THR and TRP, hold 3 and 6 rotamers: one edge, on
+which belief propagation is exact, so the node's potential is `-log Z` over the 18 rotamer pairs. Scaling
+the isotropic radial table opens the spread of those 18 energies from 27 to 3,462 E_up, 34 times the range
+a float32 probability has. Measured against float64 `-log Z` of the solver's own reported energies, at bead
+separation 4.0 A:
+
+| table scaling | spread of the 18 (E_up) | engine | `-log Z` | difference | largest marginal error | pairs whose probability underflowed |
+|---|---|---|---|---|---|---|
+| 1 | 27.0 | 0.748883 | 0.748888 | 4.3e-06 | 2.7e-05 | 0 |
+| 5 | 160.1 | -24.974258 | -24.974242 | 1.6e-05 | 9.0e-06 | 0 |
+| 10 | 333.7 | -62.439445 | -62.439506 | 6.0e-05 | 9.5e-06 | 0 |
+| 20 | 681.3 | -143.859787 | -143.859788 | 1.1e-06 | 1.2e-08 | 0 |
+| 40 | 1,376.4 | -306.739166 | -306.739167 | 1.1e-06 | 2.7e-24 | 0 |
+| 100 | 3,461.8 | -795.377258 | -795.377259 | 1.1e-06 | 1.8e-58 | 0 |
+
+The linear solver put in its place on the same poses is wrong by **8.5, 68.8, 29.3 and 66.9 E_up** at
+scalings 5, 10, 20 and 40, with 5 to 17 of the 18 pairs underflowed; at 100 it lands close again by
+accident, since all but one pair are gone and the survivor carries the distribution. The test is
+`tests/test_rotamer_log_domain.py`, which also reads the two headers and asserts that only the CG kernel
+asks for the log solver.
+
+**It agrees with the linear solver where the linear solver still works.** Both converged to `tol = 1e-6`
+at one iteration per chunk, the `cg_pair_short` potential and its force on the regression frames:
+
+| frame | linear | log | difference | force, relative | pair combinations underflowed, linear |
+|---|---|---|---|---|---|
+| `chig_cg` native | -2.6206336 | -2.6206338 | 2.4e-07 | 1.7e-07 | 1 |
+| `chig_cg` 0.2 A noise | -4.8651619 | -4.8651609 | 9.5e-07 | 3.1e-08 | 1 |
+| `chig_cg` 1.0 A noise | 30.7967396 | 30.7967720 | 3.2e-05 | 5.9e-08 | 10 |
+| `ubq_cg` native | -6.2317543 | -6.2317719 | 1.8e-05 | 3.3e-07 | 21 |
+| `ubq_cg` 0.2 A noise | 34.3976440 | 34.3976479 | 3.8e-06 | 1.4e-07 | 30 |
+| `ubq_cg` 1.0 A noise | 470.8912354 | 471.5948792 | 7.0e-01 | 5.6e-08 | 62 |
+
+In the log build **no combination underflows on any of them**, and the within-edge spreads the linear
+build could not see are 136.6, 154.9 and 3,659.6 E_up on chignolin and 1,688.3, 6,260.1 and 31,234.5 E_up
+on ubiquitin.
+
+**What it costs.** On ubiquitin, `cg_pair_short` alone: **1.556 ms** against the linear solver's 0.575 ms
+at the shipped `tol = 1e-3`, which is **2.7x** the node. Per belief-propagation sweep it is 33 us against
+4.85 us, **6.9x**, and the log solver takes about 32 sweeps where the linear one takes 25, because the
+deviation test on log-beliefs is the stricter measure. A whole 20,000 tu trajectory of ubiquitin runs
+**1,949 s against 878 s**, 2.2x, which is the price of the node being a fifth of the step.
+
+**Where the float32 resolution now sits.** Converged at `tol` 1e-3 and 1e-4 the solver reports no bad solve
+on any of the six frames; at 1e-5 one frame does not converge and at 1e-6 two do, because a log-belief of
+magnitude 1e4 has an ulp of 1e-3 and the deviation cannot fall below it. The shipped configs use 1e-3 and
+the energies are stable to 2e-5 from 1e-4 downwards, so the floor is far from the working point. That is a
+measurement of the representation, not a tolerance that was widened to pass anything.
+
+**The run that could not survive a step now survives 20,000 tu.** Ubiquitin's CG-DM config at
+`T = 0.9420`, `dt = 0.015`, 20,000 tu, the file that went NaN 0.27 tu in on the cluster. Three seeds on
+the Mac and seed 1 again on an A40, against the same three seeds with the linear solver put back:
+
+| solver | where | seed | frames | KE/1.5kT | CNmax | Rg (native 11.5) | TM last / mean | bad solves | pairs of probability zero | wall |
+|---|---|---|---|---|---|---|---|---|---|---|
+| linear | Mac | 1 | 223 | 0.92-1.21 | 1.93 A | 11.2 A | 0.633 / 0.608 | 0 | 20 to 30 every frame | 878 s |
+| linear | Mac | 2 | **98, then NaN** | 0.89-1.21 | 1.86 A | 11.0 A | 0.580 / 0.625 | **750,046** | up to 32, every frame | 571 s |
+| linear | Mac | 3 | 223 | 0.85-1.23 | 1.84 A | 10.7 A | 0.166 / 0.380 | 0 | up to 34, every frame | 939 s |
+| linear | cluster | 1 | **NaN at frame 2** | | | | | 6,652 in 100 tu | | |
+| log | Mac | 1 | 223 | 0.853-1.146 | 1.88 A | 10.3 A | 0.355 / 0.472 | 0 | **0 on all 223** | 1,949 s |
+| log | Mac | 2 | 223 | 0.911-1.197 | 1.93 A | 11.1 A | 0.203 / 0.340 | 0 | **0 on all 223** | 1,945 s |
+| log | Mac | 3 | 223 | 0.905-1.184 | 1.86 A | 11.1 A | 0.323 / 0.497 | 0 | **0 on all 223** | 1,964 s |
+| log | A40 | 1 | 223 | 0.873-1.177 | 1.87 A | 10.7 A | 0.304 / 0.394 | 0 | **0 on all 223** | 1,010 s |
+
+**One of the three linear runs does not reach the end on the Mac either**, and the one that does not
+carries 750,046 bad solves before it goes. No log run loses a rotamer on any of 15,164 residue-frames,
+where the linear runs lose one on 56 of 6,664 and on 103 of 15,164. The spreads the log solver carries are
+far past anything a linear float32 could hold: **70,456, 104,374, 62,989 and 107,151 E_up** within one
+edge, at closest bead approaches of 0.09 to 0.18 A, while every linear run reports its largest finite
+spread as exactly **103.3 E_up**, which is the ceiling rather than a measurement.
+
+**The TM numbers are seed scatter, not a change of quality.** Over the run the log solver gives 0.472,
+0.340, 0.497 and 0.394 and the two linear runs that finish give 0.608 and 0.380: the same spread, and the
+0.608 of `findings.md` 4.25 is the top of it rather than a level the fix dropped away from. Two log runs of
+the same seed on two engines differ by 0.08, so a 20,000 tu CG-DM trajectory at this temperature is chaotic
+at that scale and no single seed separates physics from rounding. CG-DM at zero correction is not expected
+to hold the fold, which is what M2's panels are for.
+
+**The CUDA build gains 72 warnings, and they are the branch being eliminated.** nvcc reports
+`#128-D loop is not reachable` 36 times at `edge_messages`'s first linear loop and `#177-D variable
+declared but never referenced` for `bp_new_beliefs`'s three edge counts, in the instantiation where the
+other representation is dead. 664 warnings before, 736 after, no error and no new kind anywhere else. They
+are the compiler confirming that `if(LOG)` resolves at compile time, which is what scopes the change to
+one kernel; nothing was restructured to silence a diagnostic.

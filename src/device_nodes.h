@@ -158,6 +158,15 @@ DeviceNode* device_rotamer(DeviceGraph& graph, AccumView potential, const Device
         const std::vector<DeviceCoord*>& onebody, const std::vector<int>& bead_n_rot,
         const std::vector<int>& bead_residue, const std::vector<int>& bead_rot, const std::vector<int>& n_residue,
         float damping, int max_iter, float tol, int iteration_chunk_size);
+// the same solver over CG-DM's short-range bead pair kernel (cg_pair.cpp's cg_pair_short)
+DeviceNode* device_cg_pair_short(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig,
+        const std::vector<DeviceCoord*>& onebody, const std::vector<int>& bead_n_rot,
+        const std::vector<int>& bead_residue, const std::vector<int>& bead_rot, const std::vector<int>& n_residue,
+        float damping, int max_iter, float tol, int iteration_chunk_size);
+
+// device_cg_pair.cu
+// cg_pair.cpp's cg_pair_long, the sum of one interaction graph's edges
+DeviceNode* device_cg_pair_long(DeviceGraph& graph, AccumView potential, const DeviceInteractionData& ig);
 
 // device_martini.cu
 // martini_hybrid_position.  Per BB site: its BB and O atoms, the infer_H_O element of its O (-1 for none), its N, CA,

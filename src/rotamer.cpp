@@ -1,4 +1,5 @@
 #include "bead_interaction.h"
+#include "cg_pair_interaction.h"
 #include "interaction_graph.h"
 #include <vector>
 #include <string>
@@ -209,6 +210,19 @@ struct EdgeLocator {
 };
 
 
+//! A residue's rotamer probabilities, beliefs and messages, in probabilities or in their logarithms.
+//!
+//! `LOG` is the bead kernel's `log_domain`.  In the linear representation, which ff2.1 and ff3.0 use, `prob`
+//! holds `exp(offset - energy)`, a belief is a product of probabilities scaled so its largest entry is 1, and
+//! a marginal is a belief divided by its sum, written back over the belief.  In the logarithmic one `prob`
+//! holds `offset - energy` itself, a belief is a sum shifted so its largest entry is 0, and the marginal is
+//! `exp(belief - logsumexp(belief))` in its own array, since the shifted belief is still needed for the
+//! entropy.  `marginal_at` reads whichever of the two a marginal lives in.
+//!
+//! CG-DM needs the second because its repulsive core reaches 1,243 E_up (`upside4/findings.md` 4.20): at the
+//! 87 E_up spread ubiquitin's native basin already carries, every entry of a linear float32 message is zero
+//! and the belief it multiplies has nothing left to normalize (`upside4/findings.md` 4.24, 4.25, 4.26).
+template <bool LOG>
 struct NodeHolder {
     const int n_rot;
     const int n_elem;
@@ -217,6 +231,7 @@ struct NodeHolder {
 
     VecArrayStorage cur_belief;
     VecArrayStorage old_belief;
+    VecArrayStorage marginal;
 
     unique_ptr<float[]> energy_offset;
 
@@ -226,11 +241,12 @@ struct NodeHolder {
         prob         (n_rot,n_elem),
         cur_belief   (n_rot,n_elem),
         old_belief   (n_rot,n_elem),
+        marginal     (LOG ? n_rot_ : 1, LOG ? n_elem_ : 1),
 
         energy_offset(new_aligned<float>(n_elem,4))
         {
-            fill(cur_belief, 1.f);
-            fill(old_belief, 1.f);
+            fill(cur_belief, LOG ? 0.f : 1.f);
+            fill(old_belief, LOG ? 0.f : 1.f);
             reset();
         }
 
@@ -239,18 +255,15 @@ struct NodeHolder {
 
     void convert_energy_to_prob() {
         // prob array should initially contain energy
-        // prob array is not normalized at the end (one of the entries will be 1.),
+        // prob array is not normalized at the end (one of the entries will be 1., or 0. in logarithms),
         //   but should be sanely scaled to resist underflow/overflow
-        // It might be more effective to l1 normalize the probabilities at the end,
-        //   but then I would need an extra logf to add to the offset if we are in energy mode
-
         for(int ne: range(n_elem)) {
             auto e_offset = prob(0,ne);
             for(int d=1; d<n_rot; ++d)
                 e_offset = min(e_offset, prob(d,ne));
 
-            for(int d=0; d<n_rot; ++d)
-                prob(d,ne) = expf(e_offset-prob(d,ne));
+            if(LOG) for(int d=0; d<n_rot; ++d) prob(d,ne) =      e_offset-prob(d,ne);
+            else    for(int d=0; d<n_rot; ++d) prob(d,ne) = expf(e_offset-prob(d,ne));
 
             energy_offset[ne] = e_offset;
         }
@@ -261,13 +274,24 @@ struct NodeHolder {
             if(damping != 0.f) {
                 for(int ne: range(n_elem)) {
                     auto b = load_vec<N_ROT>(cur_belief, ne);
-                    b = (1.f-damping)*rcp(max(b))*b + damping*load_vec<N_ROT>(old_belief, ne);
+                    if(LOG) {
+                        float mx = max(b);
+                        auto o = load_vec<N_ROT>(old_belief, ne);
+                        for(int d: range(N_ROT)) b[d] = (1.f-damping)*(b[d]-mx) + damping*o[d];
+                    } else {
+                        b = (1.f-damping)*rcp(max(b))*b + damping*load_vec<N_ROT>(old_belief, ne);
+                    }
                     store_vec(cur_belief, ne, b);
                 }
             } else {  // zero damping should not keep any info, even NaN from previous iteration
                 for(int ne: range(n_elem)) {
                     auto b = load_vec<N_ROT>(cur_belief, ne);
-                    b = rcp(max(b))*b;
+                    if(LOG) {
+                        float mx = max(b);
+                        for(int d: range(N_ROT)) b[d] -= mx;
+                    } else {
+                        b = rcp(max(b))*b;
+                    }
                     store_vec(cur_belief, ne, b);
                 }
             }
@@ -284,15 +308,33 @@ struct NodeHolder {
 
     template<int N_ROT>
         void calculate_marginals() {
-            // marginals are stored in the same array in cur_belief but l1 normalized
             for(int nn: range(n_elem)) {
                 auto b = load_vec<N_ROT>(cur_belief,nn);
-                store_vec(cur_belief,nn, b*rcp(sum(b)));
+                if(LOG) {
+                    float mx = max(b);
+                    float sm = 0.f;
+                    for(int d: range(N_ROT)) sm += expf(b[d]-mx);
+                    float lse = mx + logf(sm);
+                    for(int d: range(N_ROT)) {b[d] -= lse; marginal(d,nn) = expf(b[d]);}
+                    store_vec(cur_belief,nn, b);
+                } else {
+                    store_vec(cur_belief,nn, b*rcp(sum(b)));
+                }
             }
         }
 
+    float marginal_at(int d, int ne) const { return LOG ? marginal(d,ne) : cur_belief(d,ne); }
+
     template <int N_ROT>
         float node_free_energy(int nn) {
+            if(LOG) {
+                float en = energy_offset[nn];
+                for(int no: range(N_ROT)) {
+                    float q = marginal(no,nn);
+                    if(q != 0.f) en += q * (cur_belief(no,nn) - prob(no,nn));
+                }
+                return en;
+            }
             auto b = load_vec<N_ROT>(cur_belief,nn);
             b *= rcp(sum(b));
             auto pr = load_vec<N_ROT>(prob,nn);
@@ -306,13 +348,23 @@ struct NodeHolder {
     // add to split the potential and entropy
     template <int N_ROT, int EType>
         float node_entropy(int nn) {
+            if(LOG) {
+                float en = 0.f;
+                if (EType == 0) {
+                    en = energy_offset[nn];
+                    for(int no: range(N_ROT)) {float q = marginal(no,nn); if(q != 0.f) en -= q * prob(no,nn);}
+                } else {
+                    for(int no: range(N_ROT)) {float q = marginal(no,nn); if(q != 0.f) en += q * cur_belief(no,nn);}
+                }
+                return en;
+            }
             auto b = load_vec<N_ROT>(cur_belief,nn);
             b *= rcp(sum(b));
             auto pr = load_vec<N_ROT>(prob,nn);
 
             float en = 0;
             if (EType == 0) {
-                // average energy 
+                // average energy
                 en = energy_offset[nn];
                 for(int no: range(N_ROT)) en -= b[no] * logf( 1e-30f+pr[no] );
             }
@@ -326,11 +378,12 @@ struct NodeHolder {
 
 constexpr static int simd_width = 4;
 
+template <bool LOG>
 struct EdgeHolder {
     public:
         int n_rot1, n_rot2;  // should have rot1 < rot2
-        NodeHolder &nodes1;
-        NodeHolder &nodes2;
+        NodeHolder<LOG> &nodes1;
+        NodeHolder<LOG> &nodes2;
 
     public:
         struct EdgeLoc {int edge_num, dim, ne;};
@@ -339,7 +392,7 @@ struct EdgeHolder {
         VecArrayStorage cur_belief;
         VecArrayStorage old_belief;
         VecArrayStorage marginal;
-
+        VecArrayStorage log_marginal;
         unique_ptr<float[]> energy_offset;
 
         unique_ptr<int[]> edge_indices1;
@@ -348,13 +401,14 @@ struct EdgeHolder {
         EdgeLocator nodes_to_edge;
         vector<EdgeLoc> edge_loc;
 
-        EdgeHolder(NodeHolder &nodes1_, NodeHolder &nodes2_, int max_n_edge):
+        EdgeHolder(NodeHolder<LOG> &nodes1_, NodeHolder<LOG> &nodes2_, int max_n_edge):
             n_rot1(nodes1_.n_rot), n_rot2(nodes2_.n_rot),
             nodes1(nodes1_), nodes2(nodes2_),
             prob      (n_rot1*ru(n_rot2),     max_n_edge+3),
             cur_belief(ru(n_rot1)+ru(n_rot2), max_n_edge+3),
             old_belief(ru(n_rot1)+ru(n_rot2), max_n_edge+3),
             marginal(n_rot1*n_rot2,           max_n_edge+3), // the +1 ensures we can write past the end
+            log_marginal(LOG ? n_rot1*n_rot2 : 1, LOG ? max_n_edge+3 : 1),
 
             energy_offset(new_aligned<float>(max_n_edge+3,4)),
 
@@ -365,7 +419,8 @@ struct EdgeHolder {
         {
 
             edge_loc.reserve(n_rot1*n_rot2*max_n_edge);
-            fill(cur_belief, 1.f);  // never updated for edges with a 1-rotamer node, whose marginal is then 1
+            // never updated for edges with a 1-rotamer node, whose marginal is then 1
+            fill(cur_belief, LOG ? 0.f : 1.f);
             fill(old_belief, 0.f);
             fill_n(edge_indices1, round_up(max_n_edge,simd_width), 0);
             fill_n(edge_indices2, round_up(max_n_edge,simd_width), 0);
@@ -420,14 +475,50 @@ struct EdgeHolder {
 
                 for(int i: range(n_rot1))
                     for(int j: range(n_rot2))
-                        prob(i*ru(n_rot2)+j,ne) = expf(e_offset-prob(i*ru(n_rot2)+j,ne));
+                        prob(i*ru(n_rot2)+j,ne) = LOG ? e_offset-prob(i*ru(n_rot2)+j,ne)
+                                                  : expf(e_offset-prob(i*ru(n_rot2)+j,ne));
 
                 energy_offset[ne] = e_offset;
             }
         }
 
+        template <int N_ROT1, int N_ROT2>
+        void initialize_messages() {
+            const int w1 = ru(N_ROT1), ws = w1 + ru(N_ROT2);
+            const float one = LOG ? 0.f : 1.f;
+            for(int ne: range(nodes_to_edge.n_edge))
+                for(int d: range(ws))
+                    old_belief(d,ne) = (d<N_ROT1 || (w1<=d && d<w1+N_ROT2)) ? one : 0.f;
+        }
+
+        template<int N_ROT1, int N_ROT2>
+        void calculate_log_marginals() {
+            const int o2 = ru(N_ROT1);
+            for(int ne: range(nodes_to_edge.n_edge)) {
+                // the cavity of each node, its log-marginal without this edge's own log-message; an additive
+                // constant in either cancels in the normalization below, so their shifts do not enter
+                float c1[N_ROT1], c2[N_ROT2];
+                for(int i: range(N_ROT1)) c1[i] = nodes1.cur_belief(i,edge_indices1[ne]) - cur_belief(i,   ne);
+                for(int j: range(N_ROT2)) c2[j] = nodes2.cur_belief(j,edge_indices2[ne]) - cur_belief(o2+j,ne);
+
+                float l[N_ROT1*N_ROT2];
+                for(int i: range(N_ROT1))
+                    for(int j: range(N_ROT2)) l[i*N_ROT2+j] = prob(i*ru(N_ROT2)+j,ne) + c1[i] + c2[j];
+                float mx = l[0];
+                for(int k: range(1,N_ROT1*N_ROT2)) mx = max_keep_nan(l[k], mx);
+                float sm = 0.f;
+                for(int k: range(N_ROT1*N_ROT2)) sm += expf(l[k]-mx);
+                float lse = mx + logf(sm);
+                for(int k: range(N_ROT1*N_ROT2)) {
+                    log_marginal(k,ne) = l[k] - lse;
+                    marginal(k,ne) = expf(l[k] - lse);
+                }
+            }
+        }
+
         template<int N_ROT1, int N_ROT2>
         void calculate_marginals() {
+            if(LOG) {calculate_log_marginals<N_ROT1,N_ROT2>(); return;}
             // FIXME ASSERT(n_rot1 == N_ROT1)
             // FIXME ASSERT(n_rot2 == N_ROT2)  // kind of clunky but should improve performance by loop unrolling
 
@@ -454,6 +545,20 @@ struct EdgeHolder {
 
         template<int N_ROT1, int N_ROT2>
         float edge_free_energy(int ne) {
+            if(LOG) {
+                // q (log q - log p - log q1 - log q2), every logarithm carried rather than taken; a rotamer
+                // pair of probability exactly zero contributes exactly zero, the limit of q log q
+                float en = energy_offset[ne];
+                for(int no1: range(N_ROT1))
+                    for(int no2: range(N_ROT2)) {
+                        float q = marginal(no1*N_ROT2+no2, ne);
+                        if(q != 0.f)
+                            en += q * (log_marginal(no1*N_ROT2+no2, ne) - prob(no1*ru(N_ROT2)+no2, ne)
+                                       - nodes1.cur_belief(no1,edge_indices1[ne])
+                                       - nodes2.cur_belief(no2,edge_indices2[ne]));
+                    }
+                return en;
+            }
             auto b1 = load_vec<N_ROT1>(nodes1.cur_belief, edge_indices1[ne]);  // really marginal
             auto b2 = load_vec<N_ROT2>(nodes2.cur_belief, edge_indices2[ne]);
 
@@ -477,6 +582,19 @@ struct EdgeHolder {
         // add to split the potential and entropy
         template<int N_ROT1, int N_ROT2, int EType>
         float edge_entropy(int ne) {
+            if(LOG) {
+                float en = (EType == 0) ? energy_offset[ne] : 0.f;
+                for(int no1: range(N_ROT1))
+                    for(int no2: range(N_ROT2)) {
+                        float q = marginal(no1*N_ROT2+no2, ne);
+                        if(q == 0.f) continue;
+                        if (EType == 0) en -= q * prob(no1*ru(N_ROT2)+no2, ne);
+                        else            en += q * (log_marginal(no1*N_ROT2+no2, ne)
+                                                   - nodes1.cur_belief(no1,edge_indices1[ne])
+                                                   - nodes2.cur_belief(no2,edge_indices2[ne]));
+                    }
+                return en;
+            }
             auto b1 = load_vec<N_ROT1>(nodes1.cur_belief, edge_indices1[ne]);  // really marginal
             auto b2 = load_vec<N_ROT2>(nodes2.cur_belief, edge_indices2[ne]);
 
@@ -488,7 +606,7 @@ struct EdgeHolder {
                 for(int no2: range(N_ROT2)) {
                     int i = no1*N_ROT2 + no2;
                     if (EType == 0) {
-                        // average potential energy 
+                        // average potential energy
                         en -= p[i] * logf( 1e-30f+pr[no1*ru(N_ROT2)+no2] );
                     }
                     else {
@@ -501,8 +619,74 @@ struct EdgeHolder {
             return en;
         }
 
+
+        //! \brief One sweep of belief propagation on logarithms
+        //!
+        //! The same messages as `update_beliefs`, with every product a sum and every sum a `logsumexp`
+        //! shifted by its own largest term.  The shift is taken **per row** of the rotamer-pair matrix, not
+        //! once for the whole edge: a row's message entry is then the logarithm of a sum whose largest term
+        //! is 1, so it is finite for every rotamer and no rotamer can be lost the way a linear message loses
+        //! one when its whole row falls below the smallest float32 (`upside4/findings.md` 4.24).
+        //!
+        //! Each message and each belief is shifted so its largest entry is 0.  Those shifts are a gauge: a
+        //! cavity subtracts a message that the next `logsumexp` re-shifts, and the marginals normalize, so
+        //! the fixed point is the linear solver's and only the representation differs.
+        template <int N_ROT1, int N_ROT2>
+            void update_log_beliefs() {
+                const int o2 = ru(N_ROT1);   // where a message's second half starts
+                const int n_edge = nodes_to_edge.n_edge;
+
+                for(int ne=0; ne<n_edge; ++ne) {
+                    const int i1 = edge_indices1[ne], i2 = edge_indices2[ne];
+
+                    // the cavity each node sends this edge: its belief without this edge's own message
+                    float v1[N_ROT1], v2[N_ROT2];
+                    for(int i: range(N_ROT1)) v1[i] = nodes1.old_belief(i,i1) - old_belief(i,   ne);
+                    for(int j: range(N_ROT2)) v2[j] = nodes2.old_belief(j,i2) - old_belief(o2+j,ne);
+
+                    float m1[N_ROT1], m2[N_ROT2];
+                    for(int i: range(N_ROT1)) {
+                        float t[N_ROT2];
+                        for(int j: range(N_ROT2)) t[j] = prob(i*ru(N_ROT2)+j,ne) + v2[j];
+                        float mx = t[0];
+                        for(int j: range(1,N_ROT2)) mx = max_keep_nan(t[j], mx);
+                        float sm = 0.f;
+                        for(int j: range(N_ROT2)) sm += expf(t[j]-mx);
+                        m1[i] = mx + logf(sm);
+                    }
+                    for(int j: range(N_ROT2)) {
+                        float t[N_ROT1];
+                        for(int i: range(N_ROT1)) t[i] = prob(i*ru(N_ROT2)+j,ne) + v1[i];
+                        float mx = t[0];
+                        for(int i: range(1,N_ROT1)) mx = max_keep_nan(t[i], mx);
+                        float sm = 0.f;
+                        for(int i: range(N_ROT1)) sm += expf(t[i]-mx);
+                        m2[j] = mx + logf(sm);
+                    }
+
+                    // each message to a largest entry of 0, as the linear sweep scales each to unit L1 norm
+                    float mx1 = m1[0], mx2 = m2[0];
+                    for(int i: range(1,N_ROT1)) mx1 = max_keep_nan(m1[i], mx1);
+                    for(int j: range(1,N_ROT2)) mx2 = max_keep_nan(m2[j], mx2);
+                    for(int i: range(N_ROT1)) cur_belief(i,   ne) = m1[i] -= mx1;
+                    for(int j: range(N_ROT2)) cur_belief(o2+j,ne) = m2[j] -= mx2;
+
+                    // the belief takes this message and is shifted back, so a long chain of them cannot
+                    // drift out of the precision a float has left
+                    float b1[N_ROT1], b2[N_ROT2];
+                    for(int i: range(N_ROT1)) b1[i] = nodes1.cur_belief(i,i1) + m1[i];
+                    for(int j: range(N_ROT2)) b2[j] = nodes2.cur_belief(j,i2) + m2[j];
+                    float bx1 = b1[0], bx2 = b2[0];
+                    for(int i: range(1,N_ROT1)) bx1 = max_keep_nan(b1[i], bx1);
+                    for(int j: range(1,N_ROT2)) bx2 = max_keep_nan(b2[j], bx2);
+                    for(int i: range(N_ROT1)) nodes1.cur_belief(i,i1) = b1[i] - bx1;
+                    for(int j: range(N_ROT2)) nodes2.cur_belief(j,i2) = b2[j] - bx2;
+                }
+            }
+
         template <int N_ROT1, int N_ROT2>
             void update_beliefs() {
+                if(LOG) {update_log_beliefs<N_ROT1,N_ROT2>(); return;}
                 constexpr const int w1 = (N_ROT1+3)/4;
                 constexpr const int w2 = (N_ROT2+3)/4;
                 constexpr const int ws = w1+w2;
@@ -574,6 +758,45 @@ struct EdgeHolder {
 };
 
 
+//! The solver's device implementation is one template over the bead kernel (`DeviceRotamer` in
+//! `device_rotamer.cu`), instantiated there once per kernel, so a bead type has a device node only where
+//! that file instantiates it.  A bead type without one gives no device node, which `deriv_engine.h`
+//! reads as "this node has no device implementation".
+template <typename BT>
+struct RotamerDeviceNode {
+    constexpr static bool exists = false;
+    static DeviceNode* make(DeviceGraph&, AccumView, const DeviceInteractionData&,
+            const vector<DeviceCoord*>&, const vector<int>&, const vector<int>&, const vector<int>&,
+            const vector<int>&, float, int, float, int) {
+        return nullptr;
+    }
+};
+
+template <>
+struct RotamerDeviceNode<PosQuadSplineInteraction> {
+    constexpr static bool exists = true;
+    static DeviceNode* make(DeviceGraph& g, AccumView potential, const DeviceInteractionData& ig,
+            const vector<DeviceCoord*>& onebody, const vector<int>& bead_n_rot,
+            const vector<int>& bead_residue, const vector<int>& bead_rot, const vector<int>& n_residue,
+            float damping, int max_iter, float tol, int iteration_chunk_size) {
+        return device_rotamer(g, potential, ig, onebody, bead_n_rot, bead_residue, bead_rot, n_residue,
+                damping, max_iter, tol, iteration_chunk_size);
+    }
+};
+
+template <>
+struct RotamerDeviceNode<CGShortPairInteraction> {
+    constexpr static bool exists = true;
+    static DeviceNode* make(DeviceGraph& g, AccumView potential, const DeviceInteractionData& ig,
+            const vector<DeviceCoord*>& onebody, const vector<int>& bead_n_rot,
+            const vector<int>& bead_residue, const vector<int>& bead_rot, const vector<int>& n_residue,
+            float damping, int max_iter, float tol, int iteration_chunk_size) {
+        return device_cg_pair_short(g, potential, ig, onebody, bead_n_rot, bead_residue, bead_rot, n_residue,
+                damping, max_iter, tol, iteration_chunk_size);
+    }
+};
+
+
 template <typename BT>
 array<int,UPPER_ROT> calculate_n_elem(InteractionGraph<BT> &igraph) {
     array<int,UPPER_ROT> result; // 0-rot is included
@@ -606,11 +829,14 @@ struct RotamerSidechain: public PotentialNode {
     int n_elem_sum;
     int max_n_edge;
 
-    NodeHolder* node_holders_matrix[UPPER_ROT];
-    NodeHolder  nodes1, nodes3, nodes6; // FIXME initialize these with sane max_n_edge
+    typedef NodeHolder<BT::log_domain> Nodes;
+    typedef EdgeHolder<BT::log_domain> Edges;
 
-    EdgeHolder* edge_holders_matrix[UPPER_ROT][UPPER_ROT];
-    EdgeHolder edges11, edges13, edges16, edges33, edges36, edges66; // FIXME initialize these with sane max_n_edge
+    Nodes* node_holders_matrix[UPPER_ROT];
+    Nodes  nodes1, nodes3, nodes6; // FIXME initialize these with sane max_n_edge
+
+    Edges* edge_holders_matrix[UPPER_ROT][UPPER_ROT];
+    Edges edges11, edges13, edges16, edges33, edges36, edges66; // FIXME initialize these with sane max_n_edge
 
 
     float damping;
@@ -725,13 +951,15 @@ struct RotamerSidechain: public PotentialNode {
 
             int nn = 0; // global node counter
             vector<int> node_starts(7,0);
-            for(const NodeHolder& nodes: {cref(nodes1), cref(nodes3), cref(nodes6)}) {
+            for(const Nodes& nodes: {cref(nodes1), cref(nodes3), cref(nodes6)}) {
                 int n_rot = nodes.n_rot;
                 node_starts[n_rot] = nn;
+                // the solver stores the rotamer's probability, or in the log representation its logarithm
                 for(int ne=0; ne<nodes.n_elem; ++ne, ++nn)  // increment both global and local counters
                     for(int nr=0; nr<6; ++nr)
                         node_energy[nn*6+nr] = (nr<n_rot)
-                            ? nodes.energy_offset[ne] - logf(nodes.prob(nr,ne))
+                            ? nodes.energy_offset[ne] - (BT::log_domain ? nodes.prob(nr,ne)
+                                                                         : logf(nodes.prob(nr,ne)))
                             : 1e5f;
             }
             return node_energy;
@@ -751,11 +979,11 @@ struct RotamerSidechain: public PotentialNode {
                 
                 vector<float> node_marginal(n_node*6,0.f);
                 int nn=0;
-                for(const NodeHolder& nodes: {cref(nodes1), cref(nodes3), cref(nodes6)}) {
+                for(const Nodes& nodes: {cref(nodes1), cref(nodes3), cref(nodes6)}) {
                     int n_rot = nodes.n_rot;
                     for(int ne=0; ne<nodes.n_elem; ++ne, ++nn)  // increment both global and local counters
                         for(int nr=0; nr<6; ++nr)
-                            node_marginal[nn*6+nr] = (nr<n_rot) ? nodes.cur_belief(nr,ne) : 0.f;
+                            node_marginal[nn*6+nr] = (nr<n_rot) ? nodes.marginal_at(nr,ne) : 0.f;
                 }
 
                 for(int i1=0; i1<n_node; ++i1)
@@ -768,7 +996,7 @@ struct RotamerSidechain: public PotentialNode {
                                         : node_marginal[i1*6+nr1] * node_marginal[i2*6+nr2];
             }
 
-            for(const EdgeHolder& edges: {cref(edges11), cref(edges33), cref(edges36), cref(edges66)}) {
+            for(const Edges& edges: {cref(edges11), cref(edges33), cref(edges36), cref(edges66)}) {
                 int n_rot1 = edges.n_rot1;
                 int n_rot2 = edges.n_rot2;
 
@@ -782,7 +1010,9 @@ struct RotamerSidechain: public PotentialNode {
                                 edge_value[((i2*n_node + i1)*6 + nr2)*6 + nr1] =
                                     do_marginal
                                         ? edges.marginal(nr1*n_rot2 + nr2, ne)
-                                        : edges.energy_offset[ne] - logf(edges.prob(nr1*ru(n_rot2) + nr2, ne));
+                                        : edges.energy_offset[ne]
+                                            - (BT::log_domain ? edges.prob(nr1*ru(n_rot2) + nr2, ne)
+                                                              : logf(edges.prob(nr1*ru(n_rot2) + nr2, ne)));
                 }
             }
 
@@ -876,24 +1106,24 @@ struct RotamerSidechain: public PotentialNode {
         // marginals must already have been solved
         // since edges1x were folded into the node energies, they should not be accumulated here
         float en = 0.f;
-        for(int nn: range(nodes1 .n_elem)) en += nodes1 .node_free_energy<1>  (nn);
-        for(int nn: range(nodes3 .n_elem)) en += nodes3 .node_free_energy<3>  (nn);
-        for(int nn: range(nodes6 .n_elem)) en += nodes6 .node_free_energy<6>  (nn);
+        for(int nn: range(nodes1 .n_elem)) en += nodes1 .template node_free_energy<1>  (nn);
+        for(int nn: range(nodes3 .n_elem)) en += nodes3 .template node_free_energy<3>  (nn);
+        for(int nn: range(nodes6 .n_elem)) en += nodes6 .template node_free_energy<6>  (nn);
         for(int ne: range(edges11.nodes_to_edge.n_edge)) en += edges11.energy_offset[ne];
-        for(int ne: range(edges33.nodes_to_edge.n_edge)) en += edges33.edge_free_energy<3,3>(ne);
-        for(int ne: range(edges36.nodes_to_edge.n_edge)) en += edges36.edge_free_energy<3,6>(ne);
-        for(int ne: range(edges66.nodes_to_edge.n_edge)) en += edges66.edge_free_energy<6,6>(ne);
+        for(int ne: range(edges33.nodes_to_edge.n_edge)) en += edges33.template edge_free_energy<3,3>(ne);
+        for(int ne: range(edges36.nodes_to_edge.n_edge)) en += edges36.template edge_free_energy<3,6>(ne);
+        for(int ne: range(edges66.nodes_to_edge.n_edge)) en += edges66.template edge_free_energy<6,6>(ne);
         return en;
     }
 
     // a 1xN edge was moved into its second node's energy, so half of its expected pair energy goes back to its
     // first node, as every other edge is split between its two residues
     template <int N_ROT2>
-    void split_moved_edge(vector<float>& e1, vector<float>& e2, EdgeHolder& edges, NodeHolder& nodes2) {
+    void split_moved_edge(vector<float>& e1, vector<float>& e2, Edges& edges, Nodes& nodes2) {
         for(int ne: range(edges.nodes_to_edge.n_edge)) {
             int nr = edges.edge_indices2[ne];
             float en = 0.f;
-            for(int no: range(N_ROT2)) en += nodes2.cur_belief(no,nr) * edges.prob(no,ne);
+            for(int no: range(N_ROT2)) en += nodes2.marginal_at(no,nr) * edges.prob(no,ne);
             e1[edges.edge_indices1[ne]] += 0.5*en;
             e2[nr]                      -= 0.5*en;
         }
@@ -904,9 +1134,9 @@ struct RotamerSidechain: public PotentialNode {
         vector<float> e3(nodes3.n_elem, 0.f);
         vector<float> e6(nodes6.n_elem, 0.f);
 
-        for(int nn: range(nodes1 .n_elem)) {float en = nodes1.node_free_energy<1>(nn); e1[nn] += en;}
-        for(int nn: range(nodes3 .n_elem)) {float en = nodes3.node_free_energy<3>(nn); e3[nn] += en;}
-        for(int nn: range(nodes6 .n_elem)) {float en = nodes6.node_free_energy<6>(nn); e6[nn] += en;}
+        for(int nn: range(nodes1 .n_elem)) {float en = nodes1.template node_free_energy<1>(nn); e1[nn] += en;}
+        for(int nn: range(nodes3 .n_elem)) {float en = nodes3.template node_free_energy<3>(nn); e3[nn] += en;}
+        for(int nn: range(nodes6 .n_elem)) {float en = nodes6.template node_free_energy<6>(nn); e6[nn] += en;}
 
         for(int ne: range(edges11.nodes_to_edge.n_edge)) {
             float en = edges11.energy_offset[ne];
@@ -917,19 +1147,19 @@ struct RotamerSidechain: public PotentialNode {
         split_moved_edge<6>(e1, e6, edges16, nodes6);
 
         for(int ne: range(edges33.nodes_to_edge.n_edge)) {
-            float en = edges33.edge_free_energy<3,3>(ne);
+            float en = edges33.template edge_free_energy<3,3>(ne);
             e3[edges33.edge_indices1[ne]] += 0.5*en;
             e3[edges33.edge_indices2[ne]] += 0.5*en;
         }
 
         for(int ne: range(edges36.nodes_to_edge.n_edge)) {
-            float en = edges36.edge_free_energy<3,6>(ne);
+            float en = edges36.template edge_free_energy<3,6>(ne);
             e3[edges36.edge_indices1[ne]] += 0.5*en;
             e6[edges36.edge_indices2[ne]] += 0.5*en;
         }
 
         for(int ne: range(edges66.nodes_to_edge.n_edge)) {
-            float en = edges66.edge_free_energy<6,6>(ne);
+            float en = edges66.template edge_free_energy<6,6>(ne);
             e6[edges66.edge_indices1[ne]] += 0.5*en;
             e6[edges66.edge_indices2[ne]] += 0.5*en;
         }
@@ -944,9 +1174,9 @@ struct RotamerSidechain: public PotentialNode {
         vector<float> e3(nodes3.n_elem, 0.f);
         vector<float> e6(nodes6.n_elem, 0.f);
 
-        for(int nn: range(nodes1 .n_elem)) {float en = nodes1.node_entropy<1,EType>(nn); e1[nn] += en;}
-        for(int nn: range(nodes3 .n_elem)) {float en = nodes3.node_entropy<3,EType>(nn); e3[nn] += en;}
-        for(int nn: range(nodes6 .n_elem)) {float en = nodes6.node_entropy<6,EType>(nn); e6[nn] += en;}
+        for(int nn: range(nodes1 .n_elem)) {float en = nodes1.template node_entropy<1,EType>(nn); e1[nn] += en;}
+        for(int nn: range(nodes3 .n_elem)) {float en = nodes3.template node_entropy<3,EType>(nn); e3[nn] += en;}
+        for(int nn: range(nodes6 .n_elem)) {float en = nodes6.template node_entropy<6,EType>(nn); e6[nn] += en;}
 
         if (EType == 0) {
             for(int ne: range(edges11.nodes_to_edge.n_edge)) {
@@ -959,19 +1189,19 @@ struct RotamerSidechain: public PotentialNode {
         }
 
         for(int ne: range(edges33.nodes_to_edge.n_edge)) {
-            float en = edges33.edge_entropy<3,3,EType>(ne);
+            float en = edges33.template edge_entropy<3,3,EType>(ne);
             e3[edges33.edge_indices1[ne]] += 0.5*en;
             e3[edges33.edge_indices2[ne]] += 0.5*en;
         }
 
         for(int ne: range(edges36.nodes_to_edge.n_edge)) {
-            float en = edges36.edge_entropy<3,6,EType>(ne);
+            float en = edges36.template edge_entropy<3,6,EType>(ne);
             e3[edges36.edge_indices1[ne]] += 0.5*en;
             e6[edges36.edge_indices2[ne]] += 0.5*en;
         }
 
         for(int ne: range(edges66.nodes_to_edge.n_edge)) {
-            float en = edges66.edge_entropy<6,6,EType>(ne);
+            float en = edges66.template edge_entropy<6,6,EType>(ne);
             e6[edges66.edge_indices1[ne]] += 0.5*en;
             e6[edges66.edge_indices2[ne]] += 0.5*en;
         }
@@ -993,9 +1223,9 @@ struct RotamerSidechain: public PotentialNode {
             int index = igraph.loc1[n];
 
             switch(n_rot) {
-                case 1: e1[id] += nodes1.cur_belief(rot,id) * energy_1body(0,index); break;
-                case 3: e3[id] += nodes3.cur_belief(rot,id) * energy_1body(0,index); break;
-                case 6: e6[id] += nodes6.cur_belief(rot,id) * energy_1body(0,index); break;
+                case 1: e1[id] += nodes1.marginal_at(rot,id) * energy_1body(0,index); break;
+                case 3: e3[id] += nodes3.marginal_at(rot,id) * energy_1body(0,index); break;
+                case 6: e6[id] += nodes6.marginal_at(rot,id) * energy_1body(0,index); break;
                 default: throw string("impossible");
             }
         }
@@ -1035,9 +1265,9 @@ struct RotamerSidechain: public PotentialNode {
         for(auto &el: edges11.edge_loc)
             igraph.edge_sensitivity[el.edge_num] = 1.f;
         for(auto &el: edges13.edge_loc)
-            igraph.edge_sensitivity[el.edge_num] = nodes3 .cur_belief(el.dim, edges13.edge_indices2[el.ne]);
+            igraph.edge_sensitivity[el.edge_num] = nodes3 .marginal_at(el.dim, edges13.edge_indices2[el.ne]);
         for(auto &el: edges16.edge_loc)
-            igraph.edge_sensitivity[el.edge_num] = nodes6 .cur_belief(el.dim, edges16.edge_indices2[el.ne]);
+            igraph.edge_sensitivity[el.edge_num] = nodes6 .marginal_at(el.dim, edges16.edge_indices2[el.ne]);
         for(auto edge_set: {&edges33,&edges36,&edges66})
             for(auto &el: edge_set->edge_loc)
                 igraph.edge_sensitivity[el.edge_num] = edge_set->marginal(el.dim, el.ne);
@@ -1055,8 +1285,8 @@ struct RotamerSidechain: public PotentialNode {
             unsigned n_rot    = id & selector; id >>= n_bit_rotamer;
 
             for(int i: range(n_prob_nodes)) {
-                NodeHolder* nh = node_holders_matrix[n_rot];
-                sens_1body[i](0,igraph.loc1[n]) += nh->cur_belief(rot,id);
+                Nodes* nh = node_holders_matrix[n_rot];
+                sens_1body[i](0,igraph.loc1[n]) += nh->marginal_at(rot,id);
             }
         }
     }
@@ -1065,17 +1295,17 @@ struct RotamerSidechain: public PotentialNode {
     void calculate_new_beliefs(float damping_for_this_iteration, bool do_swap_for_initial=false) {
         copy(nodes3.prob, nodes3.cur_belief);
         copy(nodes6.prob, nodes6.cur_belief);
-        edges33.update_beliefs<3,3>();
-        edges36.update_beliefs<3,6>();
-        edges66.update_beliefs<6,6>();
+        edges33.template update_beliefs<3,3>();
+        edges36.template update_beliefs<3,6>();
+        edges66.template update_beliefs<6,6>();
 
         if(do_swap_for_initial) {
             // we want the "old" values here
             nodes3.swap_beliefs();
             nodes6.swap_beliefs();
         }
-        nodes3.standardize_belief_update<3>(damping_for_this_iteration);
-        nodes6.standardize_belief_update<6>(damping_for_this_iteration);
+        nodes3.template standardize_belief_update<3>(damping_for_this_iteration);
+        nodes6.template standardize_belief_update<6>(damping_for_this_iteration);
     }
     
 
@@ -1088,24 +1318,9 @@ struct RotamerSidechain: public PotentialNode {
                     for(int ne: range(nh->n_elem))
                         nh->old_belief(no,ne) = nh->prob(no,ne);
 
-        alignas(16) float start_belief3 [4] = {1.f,1.f,1.f,0.f}; auto sb3  = Float4(start_belief3);
-        alignas(16) float start_belief6a[4] = {1.f,1.f,1.f,1.f}; auto sb6a = Float4(start_belief6a);
-        alignas(16) float start_belief6b[4] = {1.f,1.f,0.f,0.f}; auto sb6b = Float4(start_belief6b);
-        for(int ne=0; ne<edges33.nodes_to_edge.n_edge; ++ne) {
-            sb3 .store(edges33.old_belief.x+ne*8+0);
-            sb3 .store(edges33.old_belief.x+ne*8+4);
-        }
-        for(int ne=0; ne<edges36.nodes_to_edge.n_edge; ++ne) {
-            sb3 .store(edges36.old_belief.x+ne*12+0);
-            sb6a.store(edges36.old_belief.x+ne*12+4);
-            sb6b.store(edges36.old_belief.x+ne*12+8);
-        }
-        for(int ne=0; ne<edges66.nodes_to_edge.n_edge; ++ne) {
-            sb6a.store(edges66.old_belief.x+ne*16+ 0);
-            sb6b.store(edges66.old_belief.x+ne*16+ 4);
-            sb6a.store(edges66.old_belief.x+ne*16+ 8);
-            sb6b.store(edges66.old_belief.x+ne*16+12);
-        }
+        edges33.template initialize_messages<3,3>();
+        edges36.template initialize_messages<3,6>();
+        edges66.template initialize_messages<6,6>();
 
         calculate_new_beliefs(0.f, true);
         float max_deviation = 1e10f;
@@ -1125,13 +1340,13 @@ struct RotamerSidechain: public PotentialNode {
             max_deviation = max_keep_nan(nodes3.max_deviation(), nodes6.max_deviation()) / (1.f-damping);
         }
 
-        nodes1 .calculate_marginals<1>  ();
-        nodes3 .calculate_marginals<3>  ();
-        nodes6 .calculate_marginals<6>  ();
-        edges11.calculate_marginals<1,1>();
-        edges33.calculate_marginals<3,3>();
-        edges36.calculate_marginals<3,6>();
-        edges66.calculate_marginals<6,6>();
+        nodes1 .template calculate_marginals<1>  ();
+        nodes3 .template calculate_marginals<3>  ();
+        nodes6 .template calculate_marginals<6>  ();
+        edges11.template calculate_marginals<1,1>();
+        edges33.template calculate_marginals<3,3>();
+        edges36.template calculate_marginals<3,6>();
+        edges66.template calculate_marginals<6,6>();
         return make_pair(iter, max_deviation);
     }
 
@@ -1142,6 +1357,7 @@ struct RotamerSidechain: public PotentialNode {
     virtual void set_param(const std::vector<float>& new_param) override {igraph.set_param(new_param);}
 
     virtual DeviceNode* make_device(DeviceGraph& g, const vector<DerivComputation*>& systems) override {
+        if(!RotamerDeviceNode<BT>::exists) return nullptr;
         vector<const InteractionGraph<BT>*> igs;
         vector<int> bead_n_rot, bead_residue, bead_rot, n_residue;
         vector<DeviceCoord*> onebody;
@@ -1161,8 +1377,9 @@ struct RotamerSidechain: public PotentialNode {
                 bead_residue.push_back(id);
             }
         }
-        return device_rotamer(g, g.potential_of(*this), device_interaction_data(g, igs), onebody, bead_n_rot,
-                bead_residue, bead_rot, n_residue, damping, max_iter, tol, iteration_chunk_size);
+        return RotamerDeviceNode<BT>::make(g, g.potential_of(*this), device_interaction_data(g, igs),
+                onebody, bead_n_rot, bead_residue, bead_rot, n_residue,
+                damping, max_iter, tol, iteration_chunk_size);
     }
 };
 
@@ -1179,3 +1396,7 @@ struct RegisterRotamerSidechain {
 };
 
 static RegisterRotamerSidechain<preferred_bead_type> rotamer_node ("rotamer");
+
+// The CG-DM short-range side-chain pair table (`parameters/cg_dm/sidechain_pair.h5`), on the same belief
+// propagation over rotamer states: one solver, with the F0b and the F4b pairs mixed in its edges.
+static RegisterRotamerSidechain<CGShortPairInteraction> cg_pair_short_node ("cg_pair_short");

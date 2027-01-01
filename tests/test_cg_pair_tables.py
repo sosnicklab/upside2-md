@@ -10,6 +10,7 @@ the fit cannot send a radial table to infinity along a direction the energy does
 the first build shipped, measured in `upside4/findings.md` 4.16.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -22,9 +23,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py"))
 
 import cg_pair_dm as cg  # noqa: E402
-from cg_pair_build import fitted_coefficients, short_radial, stored_coefficients  # noqa: E402
+from cg_pair_build import (  # noqa: E402
+    fitted_coefficients,
+    long_radial,
+    short_radial,
+    stored_coefficients,
+)
 from cg_pair_forms import (  # noqa: E402
     ANGULAR_TABLES,
+    FORM_PRODUCTS,
     AZIMUTH_COEFFICIENTS,
     COSINE_COEFFICIENTS,
     KNOT_SPACING_ANG,
@@ -346,7 +353,7 @@ def test_every_correction_has_the_shape_of_its_table(tmp_path):
     7 A, which is 84 coefficients against 54, and the first writer sized every correction from the short
     radial table. The check runs through `merge_tables` as well, since that is what builds the shipped file.
     """
-    from cg_pair_build import LONG_FORM, long_radial, merge_tables, write_tables
+    from cg_pair_build import LONG_FORM, merge_tables, write_tables
 
     radial, long_table = short_radial(), long_radial()
     residues = ["ARG", "SER"]
@@ -389,7 +396,7 @@ def test_a_repair_shard_moves_a_pair_between_forms(tmp_path):
     engine, and one left behind in `f0b` is the table the gate rejected. Every pair the repair does not
     name keeps the base's table, which is what makes repairing 17 type pairs of 171 sound.
     """
-    from cg_pair_build import LONG_FORM, long_radial, merge_tables, write_tables
+    from cg_pair_build import LONG_FORM, merge_tables, write_tables
 
     radial, long_table = short_radial(), long_radial()
     residues = ["ARG", "SER"]
@@ -457,3 +464,110 @@ def test_the_azimuth_gauge_mean_is_exact_at_every_polar_angle():
                                               "cos_polar_a": np.full(len(azimuth), polar)})
         mean = float((design @ coefficients).mean())
         assert abs(mean - float(table.mean_weight @ coefficients)) < 1e-6, polar
+
+
+def test_the_engine_carries_the_same_cosine_gauge_weight():
+    """The gauge the engine damps a product toward below the first knot has to be the one the fit folded
+    into the isotropic table, or the two disagree where the envelope bites. A cosine table's mean weight
+    is a 4001-point average and differs from the exact integral of the basis in the fourth decimal, so it
+    cannot be rederived in the kernel: `src/cg_pair_interaction.h` carries it as the local table of
+    `cosine_mean_weight` and this is what holds the two together."""
+    text = (ROOT / "src" / "cg_pair_interaction.h").read_text()
+    body = text.split("weight[n_knot_cosine] = {", 1)[1].split("};", 1)[0]
+    engine = np.array([float(x.strip().rstrip("f")) for x in body.replace("\n", "").split(",")])
+    assert len(engine) == COSINE_COEFFICIENTS
+    assert np.array_equal(engine.astype(np.float32),
+                          ANGULAR_TABLES["polar_a"][0].mean_weight.numpy().astype(np.float32))
+
+
+def test_the_config_covers_every_ordered_pair_of_both_tables():
+    """The engine reads a dense table over ordered type pairs while the file stores one row per unordered
+    pair, so what the config builds has to be the file's row in one order and its mirror in the other, for
+    every pair and with nothing left unwritten. `is_compatible` refuses the config otherwise, but it
+    cannot say which pair was missed."""
+    sys.path.insert(0, str(ROOT / "py"))
+    import cg_pair_config as config
+
+    table = ROOT / "parameters" / "cg_dm" / "sidechain_pair.h5"
+    beads, residues = config.bead_order(table)
+
+    short = config.short_interaction_param(table)
+    assert short.shape == (len(beads), len(beads), config.N_PARAM_SHORT)
+    assert set(np.unique(short[:, :, 0])) == {1.0, float(config.N_PRODUCT_SHORT)}
+
+    # off the diagonal the mirror is the exchange; on it a homotypic F4b block carries the exchange on
+    # each product's partner instead, which is the crossed branch of `is_compatible`
+    exchange = config.exchange_slots()
+    off = ~np.eye(len(beads), dtype=bool)
+    assert np.array_equal(short[off], short.transpose(1, 0, 2)[off][:, exchange])
+    width = config.PRODUCT_WIDTH_SHORT
+    crossed = exchange.copy()
+    for product in range(config.N_PRODUCT_SHORT):
+        base = 1 + config.N_KNOT_RADIAL_SHORT + product * width
+        partner = 1 + config.N_KNOT_RADIAL_SHORT + (product ^ 1) * width
+        crossed[base:base + width] = exchange[base:base + width] - base + partner
+    for i in range(len(beads)):
+        block = short[i, i]
+        assert np.array_equal(block, block[exchange]) or np.array_equal(block, block[crossed]), beads[i]
+
+    long = config.long_interaction_param(table)
+    assert long.shape == (len(residues), len(residues), config.N_PARAM_LONG)
+    assert np.array_equal(long, long.transpose(1, 0, 2)[:, :, config.exchange_slots_long()])
+
+    with h5py.File(str(table), "r") as f:
+        for (first, second), row in zip(f["long/residue_pair"][:], f["long/table"][:]):
+            assert np.array_equal(long[first, second], row.astype("f4"))
+
+
+def test_the_engine_carries_the_same_widths_as_the_file():
+    """A width is a property of the form and lives in three places: the file's datasets, the Python that
+    builds the config, and the kernel. A residue or bead count is read from the file and belongs in none
+    of them, which is what lets a protonation state or a ligand bead type plug in (`upside4.md` 3)."""
+    sys.path.insert(0, str(ROOT / "py"))
+    import cg_pair_config as config
+
+    text = (ROOT / "src" / "cg_pair_interaction.h").read_text()
+    engine = dict((name, int(value)) for name, value in re.findall(
+        r"constexpr static const int (\w+)\s*=\s*(\d+);", text))
+    assert engine["n_knot_cosine"] == config.N_KNOT_COSINE == COSINE_COEFFICIENTS
+    assert engine["n_knot_azimuth"] == config.N_KNOT_AZIMUTH == AZIMUTH_COEFFICIENTS
+    assert engine["n_knot_radial_short"] == config.N_KNOT_RADIAL_SHORT == short_radial().coefficient_count
+    assert engine["n_knot_radial_long"] == config.N_KNOT_RADIAL_LONG == long_radial().coefficient_count
+    assert engine["n_product_short"] == config.N_PRODUCT_SHORT == FORM_PRODUCTS["F4b"]
+
+    with h5py.File(str(ROOT / "parameters" / "cg_dm" / "sidechain_pair.h5"), "r") as f:
+        assert f["long/table"].shape[1] == config.N_PARAM_LONG
+        assert f["short/f0b/table"].shape[1] == config.stored_row_width(1)
+        assert f["short/f4b/table"].shape[1] == config.stored_row_width(config.N_PRODUCT_SHORT)
+
+
+def test_the_one_body_prior_is_the_library_row_of_the_state_each_bead_stands_for():
+    """Belief propagation's 1-body energy is the rotamer library's own backbone-dependent prior, so it has
+    to be `-log rotamer_prob` of the state a bead type names, read from the library's flat rotamer index.
+    Off by one state there is a different rotamer's prior, which is a plausible energy at every pose and so
+    shows up in nothing the engine checks."""
+    sys.path.insert(0, str(ROOT / "py"))
+    import cg_pair_config as config
+
+    table = ROOT / "parameters" / "cg_dm" / "sidechain_pair.h5"
+    library = ROOT / "parameters" / "ff_3.0" / "sidechain.h5"
+    beads, _ = config.bead_order(table)
+    energy = config.short_onebody_energy(table, library)
+
+    with h5py.File(str(library), "r") as f:
+        restype_order = [x.decode("ascii") for x in f["restype_order"][:]]
+        start_stop_bead = f["rotamer_start_stop_bead"][:]
+        probability = f["rotamer_prob"][:]
+
+    assert energy.shape == (len(beads),) + probability.shape[:2] + (1,)
+    for index, name in enumerate(beads):
+        start, stop, n_bead = (int(x) for x in start_stop_bead[restype_order.index(name[:3])])
+        assert n_bead == 1
+        assert start + int(name[3:]) < stop
+        assert np.allclose(energy[index, :, :, 0], -np.log(probability[:, :, start + int(name[3:])]))
+
+    # the prior is a distribution over the states of one residue at every (phi, psi), which is what makes
+    # `-log p` the state's free energy rather than a number with an arbitrary offset
+    for residue in set(name[:3] for name in beads):
+        start, stop, _ = (int(x) for x in start_stop_bead[restype_order.index(residue)])
+        assert np.allclose(probability[:, :, start:stop].sum(axis=2), 1.0, atol=1e-6)

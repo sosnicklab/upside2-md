@@ -362,4 +362,9 @@ static RegisterNodeType<PlacementNode<FixedPlacement<1>, PlaceT::SCALAR         
 static RegisterNodeType<PlacementNode<FixedPlacement<3>, PlaceT::POINT                >,1> pl4("placement_fixed_point_only");
 static RegisterNodeType<PlacementNode<FixedPlacement<6>, PlaceT::POINT, PlaceT::VECTOR>,1> pl6("placement_fixed_point_vector_only");
 static RegisterNodeType<PlacementNode<FixedPlacement<7>, PlaceT::POINT, PlaceT::VECTOR, PlaceT::SCALAR>,1> pl7("placement_fixed_point_vector_scalar");
+// The CG-DM side-chain frame: the bead, the CA-to-bead direction, and the normal the azimuth is measured
+// from (`frame_from_bead` in `py/sidechain_cg.py`).  All three are fixed in the backbone frame, so the
+// frame turns with the residue and adds no degree of freedom; the two vectors rotate without translating
+// and their sensitivities come back as torque on `affine_alignment`, which carries them to N, CA and C.
+static RegisterNodeType<PlacementNode<FixedPlacement<9>, PlaceT::POINT, PlaceT::VECTOR, PlaceT::VECTOR>,1> pl9("placement_fixed_point_vector_vector");
 }

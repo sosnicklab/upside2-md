@@ -6,7 +6,7 @@ using namespace std;
 
 namespace {
 
-constexpr int max_pos_dim = 8;
+constexpr int max_pos_dim = 9;   // (point, vector, vector), the CG-DM side-chain frame
 enum DevicePlaceT {SCALAR=0, VECTOR=1, POINT=2};  // PlaceT's order
 
 struct DevicePlacement : public DeviceNode {

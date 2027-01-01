@@ -152,9 +152,69 @@ UPSIDE_HD inline float clamped_spline_left(const float* bspline_coeff, int n_coe
 //! For clamping with derivative continuity, you should really have
 //! bspline_coeff[n_coeff-3] == bspline_coeff[n_coeff-1]
 UPSIDE_HD inline float clamped_spline_right(const float* bspline_coeff, int n_coeff) {
-    return (1.f/6.f)*bspline_coeff[n_coeff-3] + 
-           (2.f/3.f)*bspline_coeff[n_coeff-2] + 
+    return (1.f/6.f)*bspline_coeff[n_coeff-3] +
+           (2.f/3.f)*bspline_coeff[n_coeff-2] +
            (1.f/6.f)*bspline_coeff[n_coeff-1];
+}
+
+//! \brief Value and derivative of a *periodic* uniform cubic B-spline
+//!
+//! The coefficients close on themselves: coefficient j wraps modulo n_coeff, so the spline has no end
+//! condition and every coefficient is free.  This is the azimuth table of the CG-DM pair forms, an angle
+//! on [-pi, pi) whose two ends are the same place, and it matches `AzimuthSpline.design` in
+//! `py/cg_pair_forms.py` weight for weight.
+//!
+//! x is in units of the knot spacing and may be anywhere in [0, n_coeff]; the wrap covers both ends, so a
+//! caller does not have to fold an angle that lands exactly on pi.  The derivative returned is with
+//! respect to x, so a caller working in the angle multiplies by n_coeff/(2 pi).
+//!
+//! The four coefficients a point reads wrap modulo n_coeff, so they are not contiguous at the seam and the
+//! four-lane evaluators below, which load four consecutive floats, cannot be used on this table.  The basis
+//! is therefore written once here and the value, the derivative and the coefficient derivative all read it.
+UPSIDE_HD inline void periodic_deBoor_basis(int index[4], float weight[4], float slope[4],
+        int n_coeff, float x) {
+    int bin = int(floorf(x));
+    float t = x - bin;
+    float s = 1.f - t;
+
+    weight[0] = (1.f/6.f)*s*s*s;
+    weight[1] = (1.f/6.f)*(3.f*t*t*t - 6.f*t*t + 4.f);
+    weight[2] = (1.f/6.f)*(-3.f*t*t*t + 3.f*t*t + 3.f*t + 1.f);
+    weight[3] = (1.f/6.f)*t*t*t;
+
+    slope[0]  = -0.5f*s*s;
+    slope[1]  =  0.5f*(3.f*t*t - 4.f*t);
+    slope[2]  =  0.5f*(-3.f*t*t + 2.f*t + 1.f);
+    slope[3]  =  0.5f*t*t;
+
+    for(int k=0; k<4; ++k) {
+        int j = (bin - 1 + k) % n_coeff;
+        index[k] = j<0 ? j+n_coeff : j;
+    }
+}
+
+UPSIDE_HD inline Vec<2> periodic_deBoor_value_and_deriv(const float* bspline_coeff, int n_coeff, float x) {
+    int index[4];
+    float weight[4], slope[4];
+    periodic_deBoor_basis(index, weight, slope, n_coeff, x);
+
+    float value = 0.f, deriv = 0.f;
+    for(int k=0; k<4; ++k) {
+        value += weight[k]*bspline_coeff[index[k]];
+        deriv += slope [k]*bspline_coeff[index[k]];
+    }
+    return make_vec2(value, deriv);
+}
+
+//! \brief The mean of a periodic uniform cubic B-spline over its whole period
+//!
+//! The periodic cubic B-splines are a partition of unity on a uniform knot vector, so the mean is the
+//! mean of the coefficients.  This is the `P_bar` the azimuth damping pulls toward, and making it exact
+//! is what lets a product's gauge factorise at every polar angle (`upside4/findings.md` 4.17).
+UPSIDE_HD inline float periodic_spline_mean(const float* bspline_coeff, int n_coeff) {
+    float total = 0.f;
+    for(int j=0; j<n_coeff; ++j) total += bspline_coeff[j];
+    return total/n_coeff;
 }
 
 #ifndef __CUDACC__  // the evaluators below work in Float4, which device files cannot instantiate
@@ -374,6 +434,44 @@ UPSIDE_HD inline Vec<2> deBoor_lane(const float* bspline_coeff, float x) {
     float y = x - truncf(x);
     const float* c = bspline_coeff - 1 + x_bin;
     return uniform_deBoor_algorithm(c[0], c[1], c[2], c[3], y);
+}
+
+//! \brief One evaluation of the B-spline at x, reading only the coefficients the table has
+//!
+//! `deBoor_lane` takes its bin from the integer part of x, so at the very top of a table's domain
+//! (x = n_knot-2 exactly, which a cosine of +1 reaches) it reads one coefficient past the end.  The
+//! fourth weight there is zero, so on a table with something after it the value is right and the read is
+//! only wrong; on the last table of a parameter block it is a read past the allocation.
+//!
+//! Holding the bin at the last one and carrying the position within it to 1 is the same cubic on four
+//! coefficients that exist: at a bin's right end the basis is (0, 1, 4, 1)/6, which is what the next bin
+//! gives at its left end, and the slope is likewise unchanged.  Below the top the bin is the same one
+//! `deBoor_lane` picks and the arithmetic is identical.
+UPSIDE_HD inline Vec<2> bounded_deBoor_lane(const float* bspline_coeff, float x, int n_knot) {
+    int x_bin = int(x);  // must be at least 1
+    if(n_knot-3 < x_bin) x_bin = n_knot-3;
+    const float* c = bspline_coeff - 1 + x_bin;
+    return uniform_deBoor_algorithm(c[0], c[1], c[2], c[3], x - x_bin);
+}
+
+//! \brief The derivative with respect to each of the four coefficients `bounded_deBoor_lane` reads, and
+//! the first of their indices
+//!
+//! `deBoor_coeff_deriv` carries the same off-the-end bin as `deBoor_lane`, and there it is a *write* past
+//! the end of the derivative vector rather than a read.  The bin is held back the same way, which moves
+//! the four weights onto the four coefficients the value was built from.
+inline void bounded_deBoor_coeff_deriv(int* starting_bin, float result[4], float x, int n_knot) {
+    int x_bin = int(x);
+    if(n_knot-3 < x_bin) x_bin = n_knot-3;
+    *starting_bin = x_bin-1;
+    float y = x - x_bin + 1.f;  // in [1, 2], the position in a bin of a table of four coefficients
+
+    float dc[4];
+    for(int i=0; i<4; ++i) {
+        dc[0]=dc[1]=dc[2]=dc[3]=0.f;
+        dc[i]=1.f;
+        result[i] = bounded_deBoor_lane(dc, y, 4).x();
+    }
 }
 
 //! \brief One evaluation of the clamped B-spline at x, as clamped_deBoor_value_and_deriv(const float* [4], Float4,

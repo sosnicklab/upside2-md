@@ -1203,6 +1203,82 @@ def write_rotamer(fasta, interaction_library, damping, sc_node_name, pl_node_nam
     create_array(pg, 'sequence_id', sequence_id(sc_node.affine_residue[:], chain_first_residue))
 
 
+def write_cg_pair(fasta, pair_table, sidechain_library, damping):
+    """The CG-DM side-chain pair tables (`parameters/cg_dm/sidechain_pair.h5`), which are two terms:
+
+    `cg_pair_short`, one table per pair of rotamer states inside 7 A, on its own belief propagation with a
+    bead per state carrying the frame the table's azimuths are measured in; and `cg_pair_long`, one table
+    per pair of residue types out to 17.5 A on the bead a residue's states merge to, outside belief
+    propagation. The two read different beads, which is why each places its own (`py/cg_pair_config.py`).
+
+    Belief propagation also reads the rotamer library's backbone-dependent prior as its 1-body energy, one
+    scalar per state on the same elements as the states themselves, which is the weight the long-range
+    table's merged bead already assumes.
+    """
+    import cg_pair_config as cg
+
+    beads, placement = cg.bead_placement(pair_table, sidechain_library)
+    bead_type, bead_id, residue = cg.short_elements(fasta, beads)
+
+    state_node = 'placement_fixed_point_vector_vector'
+    grp = t.create_group(potential, state_node)
+    grp._v_attrs.arguments = np.array([b'affine_alignment'])
+    create_array(grp, 'affine_residue', residue)
+    create_array(grp, 'layer_index',    bead_type)
+    create_array(grp, 'placement_data', placement)
+
+    # the node type is the group name's prefix, so the suffix keeps this 1-body energy apart from ff2.1's,
+    # whose elements are its own beads in its own order
+    onebody_node = 'placement_scalar_cg'
+    grp = t.create_group(potential, onebody_node)
+    grp._v_attrs.arguments = np.array([b'affine_alignment', b'rama_coord'])
+    create_array(grp, 'rama_residue',   residue)
+    create_array(grp, 'affine_residue', residue)
+    create_array(grp, 'layer_index',    bead_type)
+    create_array(grp, 'placement_data', cg.short_onebody_energy(pair_table, sidechain_library))
+
+    g = t.create_group(potential, 'cg_pair_short')
+    g._v_attrs.arguments = np.array([bstring(state_node), bstring(onebody_node)])
+    g._v_attrs.integrator_level = 1
+    g._v_attrs.max_iter = 1000
+    g._v_attrs.tol      = 1e-3
+    g._v_attrs.damping  = damping
+    g._v_attrs.iteration_chunk_size = 2
+
+    pg = t.create_group(g, 'pair_interaction')
+    create_array(pg, 'interaction_param', cg.short_interaction_param(pair_table))
+    create_array(pg, 'index',       np.arange(len(bead_type)))
+    create_array(pg, 'type',        bead_type)
+    create_array(pg, 'id',          bead_id)
+    create_array(pg, 'sequence_id', sequence_id(residue, chain_first_residue))
+
+    residues, merged = cg.residue_placement(pair_table)
+    number = cg.long_elements(fasta, residues)
+    residue_type = np.array([residues.index(fasta[n]) for n in number], dtype='i4')
+
+    # the node type is the group name's prefix, so the suffix keeps this placement apart from ff2.1's,
+    # which places a side-chain bead of its own on the same 6-dimensional node
+    merged_node = 'placement_fixed_point_vector_only_cg'
+    grp = t.create_group(potential, merged_node)
+    grp._v_attrs.arguments = np.array([b'affine_alignment'])
+    create_array(grp, 'affine_residue', number)
+    create_array(grp, 'layer_index',    residue_type)
+    create_array(grp, 'placement_data', merged)
+
+    g = t.create_group(potential, 'cg_pair_long')
+    g._v_attrs.arguments = np.array([bstring(merged_node)])
+    # the slow level of the multi-step integrator, where the short-range term already sits: the attribute
+    # defaults to the fast level, which would put the 17.5 A tail on a shorter timestep than the 7 A table
+    g._v_attrs.integrator_level = 1
+
+    pg = t.create_group(g, 'pair_interaction')
+    create_array(pg, 'interaction_param', cg.long_interaction_param(pair_table))
+    create_array(pg, 'index',       np.arange(len(number)))
+    create_array(pg, 'type',        residue_type)
+    create_array(pg, 'id',          number)
+    create_array(pg, 'sequence_id', sequence_id(number, chain_first_residue))
+
+
 #---------------------------------------------------------------------------
 #                           multibody interactions
 #---------------------------------------------------------------------------
@@ -1796,6 +1872,12 @@ def main():
             help='rotamer sidechain pair interaction parameters')
     parser.add_argument('--rotamer-solve-damping', default=0.4, type=float,
             help='damping factor in [0,1) for solving the sidechain placement problem')
+    parser.add_argument('--cg-pair-table', default=None,
+            help='CG-DM side-chain pair tables (parameters/cg_dm/sidechain_pair.h5).  Writes the short-range '+
+            'pair node on its own belief propagation over rotamer states, with one bead per state')
+    parser.add_argument('--cg-pair-library', default=None,
+            help='the rotamer library the CG-DM beads are built on, which must be the one the tables were '+
+            'derived from (parameters/<force field>/sidechain.h5).  Required by --cg-pair-table')
     parser.add_argument('--environment-potential', default='',
             help='Path to many-body environment potential')
     parser.add_argument('--environment-potential-type', default=1, type=int,
@@ -2011,6 +2093,13 @@ def main():
     if args.rotamer_interaction:
         # must be after write_count_hbond if hbond_coverage is used
         write_rotamer(fasta_seq, args.rotamer_interaction, args.rotamer_solve_damping, sc_node_name, pl_node_name)
+
+    if args.cg_pair_table:
+        if not args.cg_pair_library:
+            parser.error('--cg-pair-table needs --cg-pair-library, the rotamer library its beads are built on.')
+        require_affine = True
+        require_rama = True     # the 1-body rotamer prior is a map over (phi, psi)
+        write_cg_pair(fasta_seq, args.cg_pair_table, args.cg_pair_library, args.rotamer_solve_damping)
 
 
     # multibody terms
