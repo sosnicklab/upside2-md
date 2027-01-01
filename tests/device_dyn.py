@@ -63,10 +63,10 @@ def observables(path):
         T = o.temperature[n//2:, 0]
         obs = {'KE/1.5kT': o.kinetic[n//2:, 0]/(1.5*T), 'potential': o.potential[n//2:, 0]}
         hybrid = 'hybrid_control' in i
+        n_res = len(i.sequence)
         if hybrid:
             obs['protein KE/1.5kT'] = o.protein_kinetic[n//2:, 0]/(1.5*T)
             obs['lipid KE/1.5kT'] = o.lipid_kinetic[n//2:, 0]/(1.5*T)
-            n_res = len(i.sequence)
             lipid = i.particle_class[:] == b'LIPID'
             po4 = lipid & (i.atom_names[:] == b'PO4')
             t_frame = o.time[n//2+1] - o.time[n//2]
@@ -78,7 +78,9 @@ def observables(path):
         z = x[:, po4, 2]
         obs['thickness'] = 2.*np.abs(z - z.mean(1, keepdims=True)).mean(1)
     else:
-        N, CA, C = x[:, 0::3], x[:, 1::3], x[:, 2::3]
+        stride = x.shape[1]//n_res   # 4 with the carbonyl O integrated (up.md 5)
+        N, CA, C = x[:, 0::stride], x[:, 1::stride], x[:, 2::stride]
+        if stride == 4: obs['C=O'] = np.linalg.norm(x[:, 3::4]-C, axis=-1).mean(1)
     obs['N-CA'] = np.linalg.norm(CA-N, axis=-1).mean(1)
     obs['CA-C'] = np.linalg.norm(C-CA, axis=-1).mean(1)
     obs['C-N']  = np.linalg.norm(N[:,1:]-C[:,:-1], axis=-1).mean(1)

@@ -107,9 +107,9 @@ def write_affine_alignment(n_res):
     ref_geom[:,2] = ( 1.25222632, -0.87268266, 0.)  # C
     ref_geom -= ref_geom.mean(axis=1)[:,None]
 
-    N  = np.arange(n_res)*3 + 0
-    CA = np.arange(n_res)*3 + 1
-    C  = np.arange(n_res)*3 + 2
+    N  = np.arange(n_res)*atoms_per_res + 0
+    CA = np.arange(n_res)*atoms_per_res + 1
+    C  = np.arange(n_res)*atoms_per_res + 2
 
     atoms = np.column_stack((N,CA,C))
     create_array(grp, 'atoms', obj=atoms)
@@ -217,7 +217,7 @@ def write_const_wall_spring(parser, fasta, spring_table):
                     xxx[k] = float(f[4+k])
             xyz.append(xxx)
     atom         = np.array(atom)
-    atom         = atom*3+1  # Ca atoms
+    atom         = atom*atoms_per_res+1  # Ca atoms
     radius       = np.array(radius)
     spring_const = np.array(spring_const)
     wall_type    = np.array(wall_type)
@@ -290,7 +290,7 @@ def write_pair_wall_spring(parser, fasta, spring_table):
         spring_const.append(float(f[3]))
         wall_type.append(read_wall_type(f[4]))
     atom         = np.array(atom)
-    atom         = atom*3+1  # Ca atoms
+    atom         = atom*atoms_per_res+1  # Ca atoms
     radius       = np.array(radius)
     spring_const = np.array(spring_const)
     wall_type    = np.array(wall_type)
@@ -369,7 +369,7 @@ def write_const_spring(parser, fasta, spring_table):
                     xxx[k] = float(f[3+k])
             xyz.append(xxx)
     atom         = np.array(atom)
-    atom         = atom*3+1  # Ca atoms
+    atom         = atom*atoms_per_res+1  # Ca atoms
     radius       = np.array(radius)
     spring_const = np.array(spring_const)
     xyz          = np.array(xyz)
@@ -441,7 +441,7 @@ def write_pair_spring(parser, fasta, spring_table):
         radius.append(float(f[2]))
         spring_const.append(float(f[3]))
     atom         = np.array(atom)
-    atom         = atom*3+1  # Ca atoms
+    atom         = atom*atoms_per_res+1  # Ca atoms
     radius       = np.array(radius)
     spring_const = np.array(spring_const)
 
@@ -507,7 +507,7 @@ def write_nail_spring(parser, fasta, spring_table):
             radius.append(0.0)
             spring_const.append(float(f[1]))
     atom         = np.array(atom)
-    atom         = atom*3+1  # Ca atoms
+    atom         = atom*atoms_per_res+1  # Ca atoms
     radius       = np.array(radius)
     spring_const = np.array(spring_const)
 
@@ -534,11 +534,11 @@ def write_nail_spring(parser, fasta, spring_table):
 def make_restraint_group(group_num, residues, initial_pos, strength):
     np.random.seed(314159)  # make groups deterministic
 
-    r_atoms = np.array([(3*i+0,3*i+1,3*i+2) for i in sorted(residues)]).reshape((-1,))
+    r_atoms = np.array([(atoms_per_res*i+0,atoms_per_res*i+1,atoms_per_res*i+2) for i in sorted(residues)]).reshape((-1,))
     random_pairing = lambda: np.column_stack((r_atoms, np.random.permutation(r_atoms)))
 
     pairs      = np.concatenate([random_pairing() for i in range(2)], axis=0)
-    pairs      = [((x,y) if x<y else (y,x)) for x,y in pairs if x//3!=y//3]   # avoid same-residue restraints
+    pairs      = [((x,y) if x<y else (y,x)) for x,y in pairs if x//atoms_per_res!=y//atoms_per_res]   # avoid same-residue restraints
     pairs      = np.array(sorted(set(pairs)))
     pair_dists = vmag(initial_pos[pairs[:,0]]-initial_pos[pairs[:,1]])
 
@@ -575,7 +575,7 @@ def write_group_node(parser, fasta, spring_table):
     for j in index:
         if not (0 <= j < len(fasta)): raise ValueError(msg % (spring_table, j, len(fasta)))
 
-    index = index*3+1  # Ca atoms
+    index = index*atoms_per_res+1  # Ca atoms
     nodes = np.array(nodes)
 
     node = COMCoord(t, 'xyz', 'pos', 3, index, nodes, np.array([0,1,2]))
@@ -820,7 +820,7 @@ def write_pulling(parser, fasta, AFM_table, time_initial, time_step):
         msg = 'AFM energy specified for residue %i (zero is first residue) but there are only %i residues in the FASTA'
         if not (0 <= res < len(fasta)):
             raise ValueError(msg % (res, len(fasta)))
-        atom.append( int(f[0])*3 + 1 )  # restrain the CA atom in each residue
+        atom.append( int(f[0])*atoms_per_res + 1 )  # restrain the CA atom in each residue
         spring_const.append(float(f[1]))
         if len(fields[0]) == 8:
             starting_tip_pos.append( [float(x) for x in (f[2],f[3],f[4])] )
@@ -876,7 +876,7 @@ def write_tension(parser, fasta, tension_table):
         res = int(f[0])
         msg = 'tension energy specified for residue %i (zero is first residue) but there are only %i residues in the FASTA'
         if not (0 <= res < len(fasta)): raise ValueError(msg % (res, len(fasta)))
-        atom[i] = int(f[0])*3 + 1  # restrain the CA atom in each residue
+        atom[i] = int(f[0])*atoms_per_res + 1  # restrain the CA atom in each residue
         tension[i] = [float(x) for x in (f[1],f[2],f[3])]
 
     create_array(g, 'atom',    obj=atom)
@@ -1158,13 +1158,21 @@ def main():
         parser.error('--tension and --ask-before-using-AFM are two pulling modes; choose one')
 
 
-    global n_atom, t, potential
+    global n_atom, atoms_per_res, t, potential
     t = tb.open_file(args.config,'a')
     potential = t.root.input.potential
     fasta     = t.root.input.sequence[:]
     pos       = t.root.input.pos[:]
     n_res     = len(fasta)
-    n_atom    = 3*n_res
+    if 'atoms_per_residue' in t.root.input.pos._v_attrs._v_attrnamesuser:
+        atoms_per_res = int(t.root.input.pos._v_attrs.atoms_per_residue)
+    elif 'hybrid_control' in t.root.input:
+        raise ValueError('advanced_config.py does not support hybrid configs with lipid/BB blocks')
+    elif pos.shape[0] in (3*n_res, 4*n_res):
+        atoms_per_res = pos.shape[0] // n_res
+    else:
+        raise ValueError('unexpected pos shape %s for %d residues' % (pos.shape, n_res))
+    n_atom    = atoms_per_res*n_res
 
     multi_chain = False
     has_rl_info = False
@@ -1206,17 +1214,17 @@ def main():
             com_list = []
             for i in range(n_chains):
                 first_res, next_first_res = chain_endpts(n_res, chain_first_residue, i)
-                com_list.append(pos[first_res*3:next_first_res*3,:,0].mean(axis=0))
+                com_list.append(pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0].mean(axis=0))
         else: # receptor and ligand chains considered as groups
             # receptor com
             first_res = chain_endpts(n_res, chain_first_residue, 0)[0]
             next_first_res = chain_endpts(n_res, chain_first_residue, rl_chains[0]-1)[1]
-            r_com = pos[first_res*3:next_first_res*3,:,0].mean(axis=0)
+            r_com = pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0].mean(axis=0)
 
             # ligand com
             first_res = chain_endpts(n_res, chain_first_residue, rl_chains[0])[0]
             next_first_res = chain_endpts(n_res, chain_first_residue, n_chains-1)[1]
-            l_com = pos[first_res*3:next_first_res*3,:,0].mean(axis=0)
+            l_com = pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0].mean(axis=0)
 
             com_list = [r_com, l_com]
         # Distance between chain com and all atoms
@@ -1260,7 +1268,7 @@ def main():
             if not has_rl_info: # separate all chains
                 for j in range(n_chains):
                     first_res, next_first_res = chain_endpts(n_res, chain_first_residue, j)
-                    pos[first_res*3:next_first_res*3,:,0] = (pos[first_res*3:next_first_res*3,:,0] +
+                    pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0] = (pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0] +
                             displacement[j]*0.5*args.cavity_radius)
             else: # keep receptor and ligand chains together
                 np.random.seed(314159)  # deterministic directions, as for the restraint groups
@@ -1268,13 +1276,13 @@ def main():
                 first_res = chain_endpts(n_res, chain_first_residue, 0)[0]
                 next_first_res = chain_endpts(n_res, chain_first_residue, rl_chains[0]-1)[1]
                 pick_disp = np.random.choice([0, 2, 4])
-                pos[first_res*3:next_first_res*3,:,0] = pos[first_res*3:next_first_res*3,:,0] + displacement[pick_disp]*0.5*args.cavity_radius
+                pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0] = pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0] + displacement[pick_disp]*0.5*args.cavity_radius
 
                 # move ligand chains
                 first_res = chain_endpts(n_res, chain_first_residue, rl_chains[0])[0]
                 next_first_res = chain_endpts(n_res, chain_first_residue, n_chains-1)[1]
                 pick_disp = np.random.choice([1, 3, 5])
-                pos[first_res*3:next_first_res*3,:,0] = pos[first_res*3:next_first_res*3,:,0] + displacement[pick_disp]*0.5*args.cavity_radius
+                pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0] = pos[first_res*atoms_per_res:next_first_res*atoms_per_res,:,0] + displacement[pick_disp]*0.5*args.cavity_radius
             t.root.input.pos[:] = pos
 
     if args.group:

@@ -92,6 +92,7 @@ pos
  |- Angle               -> Spring_angle
  |- Dihedral_phi/psi    -> rama_coord
  |- Dihedral_omega      -> Spring_omega
+ |- Dihedral_oop        -> Spring_oop            (--integrated-o only)
  |- affine_alignment    -> backbone_pairs
                          -> placement_fixed_point_vector_only (CB)
                          -> placement_fixed_point_vector_scalar (hyd)
@@ -108,14 +109,16 @@ pos
 
 | Node | Key datasets | Notes |
 |---|---|---|
-| `Distance3D` | `id (M,2)` | Atom index pairs |
-| `Angle` | `id (M,3)` | Outputs the cosine at the third atom: (a0 - a2).(a1 - a2) normalised |
+| `Distance3D` | `id (M,2)` | Atom index pairs: N-CA, CA-C and C-N of the next residue, and with `--integrated-o` the C=O bond of each residue (`equil_dist` 1.24, `--bond-stiffness`) |
+| `Angle` | `id (M,3)` | Outputs the cosine at the third atom: (a0 - a2).(a1 - a2) normalised. With `--integrated-o` each residue also carries CA-C-O and O-C-N, both at cos 120 deg with `--o-angle-stiffness` |
 | `Dihedral_phi` | `id (n,4)` int64; -1 in slot 0 at every chain start | Phi dihedral atom quads |
 | `Dihedral_psi` | `id (n,4)` int64; -1 in slot 3 at every chain end | Psi dihedral atom quads |
 | `Dihedral_omega` | `id (n,4)` int64 | Omega dihedral atom quads |
+| `Dihedral_oop` | `id (n,4)` int64 | `--integrated-o` only: `(O, C, next N, CA)`, the dihedral about the peptide bond between the carbonyl O and the CA |
 | `Spring_bond` | `id (M,)`, `equil_dist (M,)`, `spring_const (M,)` | `@pbc=0`, `@dim1=0` |
 | `Spring_angle` | `id (M,)`, `equil_dist (M,)` (cosine), `spring_const (M,)` | Angles stored as cosines |
 | `Spring_omega` | `id (M,)`, `equil_dist (M,)` (pi, or 0 for a bond the FASTA marks cis), `spring_const (M,)` | `@pbc=1`, `@box_len=2pi` |
+| `Spring_oop` | `id (M,)`, `equil_dist (M,)` (pi), `spring_const (M,)` (`--o-planarity-stiffness`, 30) | `@pbc=1`, `@box_len=2pi`. `--integrated-o` only: the carbonyl O in the plane of CA, C and the next N. `Dihedral_oop` is exactly pi wherever `infer_H_O` would place the O, for any backbone geometry, so this term and the CA-C-O and O-C-N rows of `Spring_angle` put their minimum at that placement |
 | `Const3D[_name]` | `id (M,)`, `value (M,3)` | Fixed points (walls, springs, nail and group-nail anchors, the curvature centre), written from the config; `id` sizes the node |
 | `cb_membrane_potential` | `cb_index (n,)`, `res_type (n,)`, `weights (20,)`, `bl_nodes (n_bl-1,)`, `coeff (20,n_bl,n_node)`; `@z_start`, `@z_scale`, `@bl_range_sharpness`, `@left_right_node`, `@left_right_sharpness`, `@use_curvature`, `@curvature_sign` | Arguments `placement_fixed_point_only_CB`, `environment_coverage_sc`, `Const3D_curvature_center`. One row per residue not in `--membrane-exclude-residues`; the energy of its CB at its depth, blended between burial bins by the environment coverage and between the two leaflets at the bilayer centre. With `@use_curvature` the depth is measured from the sphere around the curvature centre, of radius its \|z\| |
 | `hb_membrane_potential` | `hb_index (n,)`, `hb_type (n,)` (0 donor, 1 acceptor), `coeff (2,2,n_node)`; attributes as `cb_membrane_potential` without the burial ones, and `@half_thickness` | Arguments `protein_hbond`, `Const3D_curvature_center`. `@half_thickness` bounds the radius `--curvature-changer-interval` samples (the changer reads it from this node). One row per backbone H and O of `infer_H_O` outside the excluded residues, its energy blended between unpaired and paired by its H-bond |
@@ -149,6 +152,7 @@ pos
 | Node | Key datasets | Notes |
 |---|---|---|
 | `infer_H_O` | sub-groups `donors` and `acceptors` with `residue`, `bond_length`, `id` | Backbone H and O position inference |
+| `infer_H_read_O` | `donors` with `residue`, `bond_length`, `id (n,3)`; `acceptors` with `residue`, `id (n,2)` (the carbonyl C and its O) | `infer_H_O` for the four-atom layout (`--integrated-o`, 5): the H is still placed from the previous C, the N and the CA, while each acceptor reads its O out of `pos` and takes the C=O direction from the bond. The output width and the element order, donors then acceptors, are `infer_H_O`'s, so every node below reads either one unchanged |
 | `protein_hbond` | `index1`, `id1`, `sequence_id1`, `type1` (donors: `infer_H_O` rows, residues, their sequence ids, parameter rows); `index2`, `id2`, `sequence_id2`, `type2` (acceptors) | Interaction graph; donor-acceptor pairs are found at run time, excluding those within 1 in `sequence_id` (6, pair exclusion) |
 | `hbond_energy` | `parameters`, `donor_resid`, `acceptor_resid`, `rama_resid`, optional `residue_class (n_res,)` int32, `@integrator_level=1` | From `hbond.h5` (2.2): 12 values, or 12 + 3 per residue class with `residue_class` |
 | `hbond_coverage` | interaction graph: `index1/2`, `id1/2` (residues), `sequence_id1/2`, `type1/2`, `interaction_param` | Side-chain coverage of each H-bond site (`protein_hbond` row); `type1` = 2 x backbone class + (donor 0, acceptor 1). This node and the coverage nodes below exclude the pairs within 2 in `sequence_id` (6, pair exclusion) |
@@ -230,7 +234,7 @@ momentum, its round and the box.
 
 | Group | Key datasets | Notes |
 |---|---|---|
-| `pivot_moves` | `pivot_atom (n,5)`, `pivot_range (n,2)`, `pivot_restype (n,)`, `proposal_pot (n_res,72,72)` | MC pivot move table; `proposal_pot` is each residue's own `rama_pot` layer and `pivot_restype` indexes it |
+| `pivot_moves` | `pivot_atom (n,5)`, `pivot_range (n,2)`, `pivot_restype (n,)`, `proposal_pot (n_res,72,72)` | MC pivot move table; `proposal_pot` is each residue's own `rama_pot` layer and `pivot_restype` indexes it. `pivot_range` is `[C of the pivoted residue, n_atom)` for new configs (holding `pivot_atom[3]`, any O between C and next N, and `pivot_atom[4]`); legacy stride-3 `.up` files with `[nextN+1, n_atom)` (neither `pivot_atom[3]` nor `pivot_atom[4]` inside) are also accepted and rotate `C` and `nextN` explicitly |
 | `jump_moves` | `atom_range (n_chain,2)`, `sigma_trans (n_chain,)`, `sigma_rot (n_chain,)` (radians) | Rigid chain translations and rotations; written instead of `pivot_moves` for multi-chain configs |
 
 ### 1.7 `/output` datasets
@@ -684,6 +688,17 @@ A protein-only configuration holds three atoms per residue:
 - index `3*i`: N of residue i
 - index `3*i+1`: CA of residue i
 - index `3*i+2`: C of residue i
+
+With `upside_config.py --integrated-o` it holds four, the carbonyl O as a degree of freedom of its own
+(`upside3.md` 7.5):
+- index `4*i` to `4*i+3`: N, CA, C, O of residue i, the hybrid's order
+
+`pos` carries the attribute `atoms_per_residue = 4` in that case, and its absence is the three-atom layout.
+The order puts the O between C and the next N, so the contiguous `pivot_range` of a psi move still covers
+every atom the move turns. Every residue has an O row, the last of each chain included; that one is no
+H-bond acceptor, since the acceptor list skips each chain's last residue, and it carries the C=O bond and
+the CA-C-O angle alone, which leaves its azimuth about CA-C free. The O is a normal dynamic atom of
+unit mass, unlike the hybrid's O slot below.
 
 A hybrid configuration holds four backbone atoms per residue, then one MARTINI BB bead per residue, then the
 environment (lipids, then ions):

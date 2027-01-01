@@ -51,7 +51,9 @@ def main():
     with tb.open_file(args.input_h5) as t:
         # /output/hbond holds the donors and then the acceptors, so each H-bond appears twice;
         # count it once, from the donor side
-        n_donor = t.root.input.potential.infer_H_O.donors.id.shape[0]
+        sites = t.root.input.potential.infer_H_read_O if 'infer_H_read_O' in t.root.input.potential \
+                else t.root.input.potential.infer_H_O
+        n_donor = sites.donors.id.shape[0]
      
         for g_no, g in enumerate(_output_groups(t)):
             # take into account that the first frame of each pos is the same as the last frame before restart

@@ -69,7 +69,11 @@ def kinetic_classes(t):
     inp = t.root.input
     n_atom = inp.pos.shape[0]
     if 'particle_class' not in inp:
-        return np.array(['N', 'CA', 'C'])[np.arange(n_atom) % 3], np.ones(n_atom, bool), None
+        # three atoms per residue, or four with the carbonyl O integrated, which is dynamic like the rest
+        stride = n_atom//len(inp.sequence)
+        assert stride in (3, 4), 'pos has %d atoms for %d residues' % (n_atom, len(inp.sequence))
+        return (np.array(['N', 'CA', 'C', 'O'][:stride])[np.arange(n_atom) % stride],
+                np.ones(n_atom, bool), None)
     cls = inp.particle_class[:].astype(str)
     roles = inp.atom_roles[:].astype(str)
     protein = inp.hybrid_env_topology.protein_membership[:] >= 0

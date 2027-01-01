@@ -101,7 +101,7 @@ def apply_spatial_transformation(pos, spatial_tranform_table):
     resid1, resid2 = np.array(fields[1][:2]).astype('int')
     axis_x, axis_y, axis_z, offset_x, offset_y, offset_z = np.array(fields[1][2:]).astype('float')
     assert resid1 != resid2, "please use different residues to specify the spatial transformation axis"
-    CA1, CA2 = resid1*3 + 1, resid2*3 + 1
+    CA1, CA2 = resid1*3 + 1, resid2*3 + 1  # the three-atom backbone, before any carbonyl O is inserted
     dist_12 = np.linalg.norm(pos[CA2]-pos[CA1])
     assert  dist_12 > 2, f"the chosen residues' Calphas have to be separated more than 2 angstrom! Right now it is {dist_12} angstrom."
     rotation = rotate_to_axis(pos[CA2]-pos[CA1], np.array([axis_x, axis_y, axis_z]))
@@ -241,6 +241,46 @@ def sequence_id(residue, chain_first_residue):
     residue = np.asarray(residue, dtype='i')
     return residue + 2*np.searchsorted(chain_first_residue, residue, side='right')
 
+# The atom layout of pos (up.md 5): N, CA and C of residue i at 3i, 3i+1 and 3i+2, with the carbonyl O at 4i+3 as
+# well when --integrated-o makes it a degree of freedom.  Every writer takes its atom indices from here.
+atoms_per_res = 3
+O_BOND_LENGTH = 1.24
+
+# The node that supplies the H-bond sites; --integrated-o swaps it for the one that reads the O out of pos
+hbond_node_name = 'infer_H_O'
+
+def atom_N (res): return atoms_per_res*np.asarray(res) + 0
+def atom_CA(res): return atoms_per_res*np.asarray(res) + 1
+def atom_C (res): return atoms_per_res*np.asarray(res) + 2
+def atom_O (res): return atoms_per_res*np.asarray(res) + 3
+
+def insert_carbonyl_O(pos):
+    # The O rows of a four-atom layout, placed where infer_H_O places them so the config starts at the three-atom
+    # energy.  The last residue of each chain has no next N: its O goes in the N-CA-C plane at the same 120 degrees
+    # from CA-C, on the far side from N, which is where its springs put it and leaves its azimuth free.
+    assert pos.shape[0] % 3 == 0
+    pos = np.asarray(pos, dtype='f8')
+    n_res = pos.shape[0]//3
+    N, CA, C = pos[0::3], pos[1::3], pos[2::3]
+    def unit(v): return v/np.linalg.norm(v, axis=-1, keepdims=True)
+
+    chain_last = np.array(sorted(set(int(i) for i in chain_first_residue) | {n_res}), dtype='i') - 1
+    last = np.zeros(n_res, dtype=bool)
+    last[chain_last] = True
+
+    a = unit(CA-C)
+    d = np.zeros((n_res,3))
+    inner = np.where(~last)[0]
+    d[inner] = -unit(a[inner] + unit(N[inner+1]-C[inner]))
+    b = N[last] - CA[last]
+    perp = b - (b*a[last]).sum(-1, keepdims=True)*a[last]
+    d[last] = np.cos(120.*deg)*a[last] - np.sin(120.*deg)*unit(perp)
+
+    out = np.zeros((4*n_res, 3))
+    out[0::4], out[1::4], out[2::4] = N, CA, C
+    out[3::4] = C + O_BOND_LENGTH*d
+    return out
+
 def find_multichain_terms(ids, chain_starts):
     assert len(ids.shape) == 2
     chain_starts = np.array(chain_starts, dtype='i')
@@ -263,9 +303,8 @@ def write_affine_alignment(n_res):
     ref_geom[:,2] = ( 1.25222632, -0.87268266, 0.)  # C
     ref_geom -= ref_geom.mean(axis=1)[:,None]
 
-    N  = np.arange(n_res)*3 + 0
-    CA = np.arange(n_res)*3 + 1
-    C  = np.arange(n_res)*3 + 2
+    res = np.arange(n_res)
+    N, CA, C = atom_N(res), atom_CA(res), atom_C(res)
 
     atoms = np.column_stack((N,CA,C))
     create_array(grp, 'atoms', obj=atoms)
@@ -289,7 +328,7 @@ def write_infer_H_O(fasta, excluded_residues):
     print ('hbond, %i donors, %i acceptors in sequence' % (len(donor_residues), len(acceptor_residues)))
 
     H_bond_length = 0.88
-    O_bond_length = 1.24
+    O_bond_length = O_BOND_LENGTH
 
     grp = t.create_group(potential, 'infer_H_O')
     grp._v_attrs.arguments = np.array([b'pos'])
@@ -303,10 +342,34 @@ def write_infer_H_O(fasta, excluded_residues):
     create_array(donors,    'bond_length', obj=H_bond_length*np.ones(len(   donor_residues)))
     create_array(acceptors, 'bond_length', obj=O_bond_length*np.ones(len(acceptor_residues)))
 
-    d_id = np.array((-1,0,1))[None,:] + 3*donor_residues   [:,None]
-    a_id = np.array(( 1,2,3))[None,:] + 3*acceptor_residues[:,None]
+    d_id = np.column_stack((atom_C(donor_residues-1), atom_N(donor_residues), atom_CA(donor_residues)))
+    a_id = np.column_stack((atom_CA(acceptor_residues), atom_C(acceptor_residues), atom_N(acceptor_residues+1)))
     create_array(donors,    'id', obj=d_id)
     create_array(acceptors, 'id', obj=a_id)
+
+def write_infer_H_read_O(fasta, excluded_residues):
+    # The same sites with the carbonyl O integrated: the H is still placed from the backbone, while an acceptor
+    # names its carbonyl C and its O and the node reads the position and the C=O direction from pos.
+    donor_residues, acceptor_residues = hbond_residues(fasta, excluded_residues)
+
+    print()
+    print ('hbond, %i donors, %i acceptors in sequence, O integrated' % (len(donor_residues), len(acceptor_residues)))
+
+    grp = t.create_group(potential, 'infer_H_read_O')
+    grp._v_attrs.arguments = np.array([b'pos'])
+
+    donors    = t.create_group(grp, 'donors')
+    acceptors = t.create_group(grp, 'acceptors')
+
+    create_array(donors,    'residue', obj=donor_residues)
+    create_array(acceptors, 'residue', obj=acceptor_residues)
+
+    create_array(donors,    'bond_length', obj=0.88*np.ones(len(donor_residues)))
+
+    create_array(donors,    'id', obj=np.column_stack((
+        atom_C(donor_residues-1), atom_N(donor_residues), atom_CA(donor_residues))))
+    create_array(acceptors, 'id', obj=np.column_stack((
+        atom_C(acceptor_residues), atom_O(acceptor_residues))))
 
 def write_weighted_pos(sc_node_name, pl_node_name): 
     # Bring position and probability together for the side chains
@@ -336,13 +399,14 @@ def write_CB(fasta):
     create_array(pgrp, 'placement_data',  placement_data)
 
 def write_rama_coord2():
-    n_res = n_atom//3
-    N_id = 3*np.arange(n_res)
-    id1 = np.column_stack((N_id-1,N_id,N_id+1,N_id+2))
-    id2 = np.column_stack((N_id,N_id+1,N_id+2,N_id+3))
-    id2[id2>=n_atom] = -1  # last atom is non-existent (as is first)
-    id3 = np.column_stack((N_id-1,N_id,N_id+1,N_id+2,N_id+3))
-    id3[id3>=n_atom] = -1  # last atom is non-existent (as is first)
+    n_res = n_atom//atoms_per_res
+    res = np.arange(n_res)
+    prev_C, N, CA, C, next_N = atom_C(res-1), atom_N(res), atom_CA(res), atom_C(res), atom_N(res+1)
+    prev_C[0]  = -1  # the first residue has no previous C
+    next_N[-1] = -1  # and the last no next N
+    id1 = np.column_stack((prev_C,N,CA,C))
+    id2 = np.column_stack((N,CA,C,next_N))
+    id3 = np.column_stack((prev_C,N,CA,C,next_N))
 
     if n_chains > 1:
         multichain_locs = (1-find_multichain_terms(id3, chain_starts)).nonzero()[0]
@@ -386,13 +450,17 @@ def write_dist_spring(args):
     dgrp = t.create_group(potential, 'Distance3D')
     dgrp._v_attrs.arguments = np.array([b'pos', b'pos'])
 
-    id = np.arange(n_atom-1)
-    id = np.column_stack((id,id+1))
-
-    equil_dist       = np.zeros(id.shape[0])
-    equil_dist[0::3] = 1.453
-    equil_dist[1::3] = 1.526
-    equil_dist[2::3] = 1.300
+    n_res = n_atom//atoms_per_res
+    rows = []
+    for r in range(n_res):
+        rows.append((atom_N(r),  atom_CA(r), 1.453))          # N->CA
+        rows.append((atom_CA(r), atom_C(r),  1.526))          # CA->C
+        if r+1 < n_res:
+            rows.append((atom_C(r), atom_N(r+1), 1.300))      # C->N of the next residue
+        if atoms_per_res == 4:
+            rows.append((atom_C(r), atom_O(r), O_BOND_LENGTH))  # the carbonyl C=O
+    id = np.array([(a,b) for a,b,d in rows])
+    equil_dist = np.array([d for a,b,d in rows])
 
     if n_chains > 1:
         between_chain = find_multichain_terms(id, chain_starts)
@@ -417,19 +485,27 @@ def write_angle_spring(args):
 
     agrp = t.create_group(potential, 'Angle')
     agrp._v_attrs.arguments = np.array([b'pos'])
-    id = np.arange(n_atom-2)
-    id = np.column_stack((id,id+2,id+1))
-
-    equil_angles       = np.zeros(id.shape[0])
-    equil_angles[0::3] = np.cos(109.5*deg)  # N->CA->C angle
-    equil_angles[1::3] = np.cos(120.0*deg)  # CA->C->N angle
-    equil_angles[2::3] = np.cos(120.0*deg)  # C->N->CA angle
+    n_res = n_atom//atoms_per_res
+    rows = []
+    for r in range(n_res):
+        rows.append((atom_N(r), atom_C(r), atom_CA(r), np.cos(109.5*deg), args.angle_stiffness))      # N->CA->C
+        if r+1 < n_res:
+            rows.append((atom_CA(r), atom_N(r+1), atom_C(r),    np.cos(120.0*deg), args.angle_stiffness))  # CA->C->N
+            rows.append((atom_C(r), atom_CA(r+1), atom_N(r+1),  np.cos(120.0*deg), args.angle_stiffness))  # C->N->CA
+        if atoms_per_res == 4:
+            rows.append((atom_CA(r), atom_O(r), atom_C(r), np.cos(120.0*deg), args.o_angle_stiffness))     # CA->C->O
+            if r+1 < n_res:
+                rows.append((atom_O(r), atom_N(r+1), atom_C(r), np.cos(120.0*deg), args.o_angle_stiffness))  # O->C->N
+    id = np.array([x[:3] for x in rows])
+    equil_angles = np.array([x[3] for x in rows])
+    stiffness    = np.array([x[4] for x in rows])
 
     if n_chains > 1:
         between_chain = find_multichain_terms(id, chain_starts)
         ndx = np.where(between_chain)[0]
         id  = id[ndx]
         equil_angles = equil_angles[ndx]
+        stiffness    = stiffness[ndx]
     create_array(agrp, 'id', obj=id)
 
     grp = t.create_group(potential, 'Spring_angle')
@@ -439,19 +515,17 @@ def write_angle_spring(args):
     grp._v_attrs.pbc  = 0
     grp._v_attrs.box_len  = 0
 
-    spring_const = args.angle_stiffness*np.ones(id.shape[0])
-
     create_array(grp, 'id',           obj=np.arange(id.shape[0]))
     create_array(grp, 'equil_dist',   obj=equil_angles)
-    create_array(grp, 'spring_const', obj=spring_const)
+    create_array(grp, 'spring_const', obj=stiffness)
 
 def write_omega_spring1(args, cis):
     # this is primarily used for omega bonds
     dgrp = t.create_group(potential, 'Dihedral_omega')
     dgrp._v_attrs.arguments = np.array([b'pos'])
 
-    id = np.arange(1,n_atom-3,3)  # start at CA atom
-    id = np.column_stack((id,id+1,id+2,id+3))
+    res = np.arange(n_atom//atoms_per_res - 1)
+    id = np.column_stack((atom_CA(res), atom_C(res), atom_N(res+1), atom_CA(res+1)))
     ndx = np.arange(id.shape[0])
     if n_chains > 1:
         between_chain = find_multichain_terms(id, chain_starts)
@@ -469,6 +543,31 @@ def write_omega_spring1(args, cis):
     create_array(grp, 'id',           obj=np.arange(id.shape[0]))
     create_array(grp, 'equil_dist',   obj=target_angle[ndx])
     create_array(grp, 'spring_const', obj=args.omega_stiffness*np.ones(id.shape[0]))
+
+def write_o_planarity_spring(args):
+    # The carbonyl O in the plane of CA, C and the next N.  The dihedral about the C-N bond between the O and the CA
+    # is exactly pi wherever infer_H_O would place the O, whatever the backbone geometry is, so this term and the
+    # CA-C-O and O-C-N angles put their minimum at that placement.
+    n_res = n_atom//atoms_per_res
+    res = np.arange(n_res-1)
+    id = np.column_stack((atom_O(res), atom_C(res), atom_N(res+1), atom_CA(res)))
+
+    if n_chains > 1:
+        id = id[np.where(find_multichain_terms(id, chain_starts))[0]]
+
+    dgrp = t.create_group(potential, 'Dihedral_oop')
+    dgrp._v_attrs.arguments = np.array([b'pos'])
+    create_array(dgrp, 'id', obj=id)
+
+    grp = t.create_group(potential, 'Spring_oop')
+    grp._v_attrs.arguments = np.array([b'Dihedral_oop'])
+    grp._v_attrs.integrator_level = 0
+    grp._v_attrs.dim1 = 0
+    grp._v_attrs.pbc  = 1
+    grp._v_attrs.box_len  = np.pi*2
+    create_array(grp, 'id',           obj=np.arange(id.shape[0]))
+    create_array(grp, 'equil_dist',   obj=np.pi*np.ones(id.shape[0]))
+    create_array(grp, 'spring_const', obj=args.o_planarity_stiffness*np.ones(id.shape[0]))
 
 def read_pro_state_file(parser, pro_state_file, seq):
     # the switching prolines sorted by residue (0 is the first residue), with their energy, k and width
@@ -518,8 +617,8 @@ def write_omega_spring2(parser, args, fasta_seq, cis, pro_state_file):
     ndx0 = np.array(ndx0)
 
     # this is primarily used for omega bonds
-    id = np.arange(1,n_atom-3,3)  # start at CA atom
-    id = np.column_stack((id,id+1,id+2,id+3))
+    res = np.arange(n_atom//atoms_per_res - 1)
+    id = np.column_stack((atom_CA(res), atom_C(res), atom_N(res+1), atom_CA(res+1)))
     if n_chains > 1:
         between_chain = find_multichain_terms(id, chain_starts)
         ndx = np.where(between_chain)[0]
@@ -529,7 +628,7 @@ def write_omega_spring2(parser, args, fasta_seq, cis, pro_state_file):
     id1 = []
     target_angle = []
     for i,ii in enumerate(id):
-        rid = (ii[3]-1)//3
+        rid = (ii[3]-1)//atoms_per_res
         if rid in ndx0:
             id0.append(id[i])
             target_angle.append(0.*deg if cis[rid] else 180.*deg)
@@ -900,13 +999,13 @@ def write_backbone_pair(fasta):
 def write_count_hbond(fasta, loose_hbond ):
     n_res = len(fasta)
 
-    infer_group = t.get_node('/input/potential/infer_H_O')
+    infer_group = t.get_node('/input/potential/'+hbond_node_name)
 
     n_donor    = infer_group.donors   .id.shape[0]
     n_acceptor = infer_group.acceptors.id.shape[0]
 
     igrp = t.create_group(potential, 'protein_hbond')
-    igrp._v_attrs.arguments = np.array([b'infer_H_O'])
+    igrp._v_attrs.arguments = np.array([bstring(hbond_node_name)])
 
     if use_intensive_memory:
         igrp._v_attrs.max_n_edge = n_res * 8
@@ -932,7 +1031,7 @@ def write_count_hbond(fasta, loose_hbond ):
 
 def write_short_hbond(fasta, hbond_energy):
     n_res = len(fasta)
-    infer_group = t.get_node('/input/potential/infer_H_O')
+    infer_group = t.get_node('/input/potential/'+hbond_node_name)
     d_residues = infer_group.donors   .residue[:]
     a_residues = infer_group.acceptors.residue[:]
 
@@ -1100,7 +1199,7 @@ def write_rotamer_backbone(fasta, coverage_library, sc_node_name):
                 else backbone_group[res] for resid, res in enumerate(fasta)]
 
     # for donor and acceptor
-    infer_group = t.get_node('/input/potential/infer_H_O')
+    infer_group = t.get_node('/input/potential/'+hbond_node_name)
     n_donor    = infer_group.donors   .id.shape[0]
     n_acceptor = infer_group.acceptors.id.shape[0]
     n_hbond    = n_donor + n_acceptor
@@ -1387,7 +1486,7 @@ def write_bb_environment(fasta, environment_library, sc_node_name, bb_env_fn, us
     n_sc = sc_node.affine_residue.shape[0]
 
     #
-    infer_group = t.get_node('/input/potential/infer_H_O')
+    infer_group = t.get_node('/input/potential/'+hbond_node_name)
     d_res_id    = infer_group.donors.residue[:]
     a_res_id    = infer_group.acceptors.residue[:]
     res_id      = np.concatenate([d_res_id, a_res_id])
@@ -1396,7 +1495,7 @@ def write_bb_environment(fasta, environment_library, sc_node_name, bb_env_fn, us
 
     # Compute SC coverage of the HN or OC
     cgrp = t.create_group(potential, 'environment_coverage_hb')
-    cgrp._v_attrs.arguments = np.array([b'infer_H_O',b'weighted_pos'])
+    cgrp._v_attrs.arguments = np.array([bstring(hbond_node_name),b'weighted_pos'])
     cgrp._v_attrs.num_aa_types = 20
     if use_intensive_memory:
         cgrp._v_attrs.max_n_edge = n_res * 160
@@ -1417,7 +1516,7 @@ def write_bb_environment(fasta, environment_library, sc_node_name, bb_env_fn, us
 
     # Compute acceptor coverage of the HN
     cgrp = t.create_group(potential, 'hb_environment_coverage_hn')
-    cgrp._v_attrs.arguments = np.array([b'infer_H_O',b'infer_H_O'])
+    cgrp._v_attrs.arguments = np.array([bstring(hbond_node_name),bstring(hbond_node_name)])
     if use_intensive_memory:
         cgrp._v_attrs.max_n_edge = n_res * 6
 
@@ -1436,7 +1535,7 @@ def write_bb_environment(fasta, environment_library, sc_node_name, bb_env_fn, us
 
     # Compute donor coverage of the OC
     cgrp = t.create_group(potential, 'hb_environment_coverage_oc')
-    cgrp._v_attrs.arguments = np.array([b'infer_H_O',b'infer_H_O'])
+    cgrp._v_attrs.arguments = np.array([bstring(hbond_node_name),bstring(hbond_node_name)])
     if use_intensive_memory:
         cgrp._v_attrs.max_n_edge = n_res * 6
 
@@ -1456,7 +1555,7 @@ def write_bb_environment(fasta, environment_library, sc_node_name, bb_env_fn, us
     # Compute donor coverage of the BB
     if use_hbb:
         cgrp = t.create_group(potential, 'hbbb_coverage')
-        cgrp._v_attrs.arguments = np.array([b'infer_H_O',b'pos'])
+        cgrp._v_attrs.arguments = np.array([bstring(hbond_node_name),b'pos'])
         coverage_param = np.array([[[6.0, 1.0, -0.1, 1.0]]])
         if use_intensive_memory:
             cgrp._v_attrs.max_n_edge = n_res * 200
@@ -1467,11 +1566,14 @@ def write_bb_environment(fasta, environment_library, sc_node_name, bb_env_fn, us
         create_array(cgrp, 'type1',  np.arange(n_donor)*0)
         create_array(cgrp, 'id1',    np.array(d_res_id))
         create_array(cgrp, 'sequence_id1', sequence_id(d_res_id, chain_first_residue))
-        # group 2 is the backbone N, CA and C
-        create_array(cgrp, 'index2', np.arange(n_res*3))
-        create_array(cgrp, 'type2',  np.arange(n_res*3)*0)
-        create_array(cgrp, 'id2',    np.arange(n_res*3)//3)
-        create_array(cgrp, 'sequence_id2', sequence_id(np.arange(n_res*3)//3, chain_first_residue))
+        # group 2 is the backbone N, CA and C, as rows of pos
+        bb_res = np.repeat(np.arange(n_res), 3)
+        bb_index = np.column_stack((atom_N(np.arange(n_res)), atom_CA(np.arange(n_res)),
+                                    atom_C(np.arange(n_res)))).ravel()
+        create_array(cgrp, 'index2', bb_index)
+        create_array(cgrp, 'type2',  bb_res*0)
+        create_array(cgrp, 'id2',    bb_res)
+        create_array(cgrp, 'sequence_id2', sequence_id(bb_res, chain_first_residue))
 
     # cat them 
     pgrp = t.create_group(potential, 'cat_pos_bb_coverage')
@@ -1609,7 +1711,7 @@ def write_membrane_potential3(fasta_seq, membrane_potential_fpath, membrane_thic
 
 
     # the backbone H and O of the excluded residues leave the membrane potential with their CB
-    infer_group = t.get_node('/input/potential/infer_H_O')
+    infer_group = t.get_node('/input/potential/'+hbond_node_name)
     res_id      = np.concatenate([infer_group.donors.residue[:], infer_group.acceptors.residue[:]])
     n_donor     = infer_group.donors.id.shape[0]
     hb_used     = np.array([i for i,r in enumerate(res_id) if r not in membrane_exclude_residues], dtype=int)
@@ -1706,7 +1808,7 @@ def write_membrane_potential4(fasta_seq, membrane_potential_fpath, membrane_thic
     grp._v_attrs.switch_sharpness     = switch_sharpness
 
     # the backbone H and O of the excluded residues leave the membrane potential with their CB
-    infer_group = t.get_node('/input/potential/infer_H_O')
+    infer_group = t.get_node('/input/potential/'+hbond_node_name)
     res_id      = np.concatenate([infer_group.donors.residue[:], infer_group.acceptors.residue[:]])
     n_donor     = infer_group.donors.id.shape[0]
     hb_used     = np.array([i for i,r in enumerate(res_id) if r not in membrane_exclude_residues], dtype=int)
@@ -1809,6 +1911,15 @@ def main():
             help='Bond spring constant in units of energy/A^2 (default 48)')
     parser.add_argument('--angle-stiffness', default=175., type=float,
             help='Angle spring constant in units of 1/dot_product (default 175)')
+    parser.add_argument('--integrated-o', default=False, action='store_true',
+            help='Carry the carbonyl O as a fourth atom of every residue with its own bonded springs, instead of '+
+            'placing it from N, CA and C at every force evaluation (upside3.md 7.5)')
+    parser.add_argument('--o-angle-stiffness', default=175., type=float,
+            help='Spring constant of the CA-C-O and O-C-N angles of an integrated O, in units of 1/dot_product '+
+            '(default 175, the backbone angles\' own)')
+    parser.add_argument('--o-planarity-stiffness', default=30., type=float,
+            help='Spring constant holding an integrated O in the CA, C, next-N plane, in units of energy/rad^2 '+
+            '(default 30, the omega spring\'s own)')
     parser.add_argument('--omega-stiffness', default=30., type=float,
             help='Omega angle spring constant in units of 1/dot_product (default 30)')
 
@@ -1932,9 +2043,12 @@ def main():
     fasta_seq = np.array([(x if x != 'CPR' else 'PRO') for x in fasta_seq_with_cpr])  # most potentials don't care about CPR
 
     global n_atom, t, potential, n_chains, chain_first_residue, chain_starts, rl_chains, use_intensive_memory
+    global atoms_per_res, hbond_node_name
 
     n_res = len(fasta_seq)
-    n_atom = 3*n_res
+    atoms_per_res = 4 if args.integrated_o else 3
+    if args.integrated_o: hbond_node_name = 'infer_H_read_O'
+    n_atom = atoms_per_res*n_res
 
     use_intensive_memory = False
     if n_res > 1000:
@@ -1946,41 +2060,7 @@ def main():
     create_array(input, 'sequence', obj=fasta_seq_with_cpr)
 
 
-    # the initial structure:
-    #---------------------------------------------
-
-    if args.initial_structure:
-        init_pos = np.load(args.initial_structure)
-        assert init_pos.shape == (n_atom, 3)
-
-    if args.target_structure:
-        def f():
-            # little function closure to protect the namespace from ever seeing the target structure
-            target_pos = np.load(args.target_structure)
-            assert target_pos.shape == (n_atom, 3)
-            g_target = t.create_group(t.root, 'target')
-            target_pos = target_pos[:,:,None]
-            t.create_array(t.root.target, 'pos', obj=target_pos[:,:,0])
-        f()
-
-    pos = np.zeros((n_atom, 3, 1), dtype='f4')
-    if args.initial_structure:
-        pos[:,:,0] = init_pos
-    else:
-        pos[:,:,0] = random_initial_config(len(fasta_seq))
-
-    if args.spatial_transform_from_table:
-        pos[:,:,0] = apply_spatial_transformation(pos[:,:,0], args.spatial_transform_from_table)
-
-    create_array(input, 'pos', obj=pos)
-
-    if args.intensive_memory:
-        use_intensive_memory = True
-    if args.no_intensive_memory:
-        use_intensive_memory = False
-
-
-    # the chains:
+    # the chains, read before the initial structure, whose carbonyl O needs each chain's last residue:
     #---------------------------------------------
 
     n_chains = 1
@@ -2006,6 +2086,53 @@ def main():
         print ()
         print ("n_chains:", n_chains)
 
+
+    # the initial structure:
+    #---------------------------------------------
+
+    if args.initial_structure:
+        init_pos = np.load(args.initial_structure)
+        assert init_pos.shape == (3*n_res, 3)
+
+    if args.target_structure:
+        def f():
+            # little function closure to protect the namespace from ever seeing the target structure
+            target_pos = np.load(args.target_structure)
+            assert target_pos.shape == (3*n_res, 3)
+            g_target = t.create_group(t.root, 'target')
+            if args.integrated_o: target_pos = insert_carbonyl_O(target_pos)
+            target_pos = target_pos[:,:,None]
+            t.create_array(t.root.target, 'pos', obj=target_pos[:,:,0])
+        f()
+
+    # The backbone is built and transformed with three atoms per residue, then the carbonyl O rows are inserted;
+    # the placement turns with a rigid transformation, so the order of the two does not matter
+    bb_pos = np.zeros((3*n_res, 3), dtype='f4')
+    if args.initial_structure:
+        bb_pos[:] = init_pos
+    else:
+        bb_pos[:] = random_initial_config(len(fasta_seq))
+
+    if args.spatial_transform_from_table:
+        bb_pos[:] = apply_spatial_transformation(bb_pos, args.spatial_transform_from_table)
+
+    pos = np.zeros((n_atom, 3, 1), dtype='f4')
+    pos[:,:,0] = insert_carbonyl_O(bb_pos) if args.integrated_o else bb_pos
+
+    create_array(input, 'pos', obj=pos)
+    if args.integrated_o:  # the layout a reader has to know about; its absence is the three-atom layout
+        t.root.input.pos._v_attrs.atoms_per_residue = atoms_per_res
+
+    if args.intensive_memory:
+        use_intensive_memory = True
+    if args.no_intensive_memory:
+        use_intensive_memory = False
+
+
+    # the chains:
+    #---------------------------------------------
+
+    if args.chain_break_from_file:
         if chain_first_residue.size:
             break_grp = t.create_group("/input","chain_break","Indicates that multi-chain simulation and removal of bonded potential terms accross chains requested")
             t.create_array(break_grp, "chain_first_residue", chain_first_residue, "Contains array of chain first residues, apart from residue 0")
@@ -2014,7 +2141,7 @@ def main():
                 t.create_array(break_grp, "rl_chains_actual", rl_chains_actual, "Numbers of actual receptor and ligand chains")
                 t.create_array(break_grp, "rl_chains", rl_chains, "Numbers of receptor and ligand chains")    
 
-        chain_starts = np.array(chain_first_residue)*3
+        chain_starts = np.array(chain_first_residue)*atoms_per_res
         chain_starts = np.append([0], chain_starts)
 
     # record the commands and options
@@ -2039,6 +2166,8 @@ def main():
         write_omega_spring2(parser, args, fasta_seq_with_cpr, cis, args.trans_cis)
     else:
         write_omega_spring1(args, cis)
+    if args.integrated_o:
+        write_o_planarity_spring(args)
 
     if args.rama_library:
         require_rama = True
@@ -2076,7 +2205,10 @@ def main():
         write_backbone_pair(fasta_seq)
 
     if args.hbond_energy:
-        write_infer_H_O  (fasta_seq, args.hbond_exclude_residues)
+        if args.integrated_o:
+            write_infer_H_read_O(fasta_seq, args.hbond_exclude_residues)
+        else:
+            write_infer_H_O (fasta_seq, args.hbond_exclude_residues)
         write_count_hbond(fasta_seq, args.loose_hbond_criteria )
         write_short_hbond(fasta_seq, args.hbond_energy)#, args.hbond_energy_patterns)
 
@@ -2216,7 +2348,9 @@ def main():
             create_array(grp, 'proposal_pot',  potential.rama_map_pot.rama_pot[:])
             create_array(grp, 'pivot_atom',    pivot_atom[non_terminal_residue])
             create_array(grp, 'pivot_restype', potential.rama_map_pot.rama_map_id_all[:][non_terminal_residue])
-            create_array(grp, 'pivot_range',   np.column_stack((grp.pivot_atom[:,4]+1,np.zeros(sum(non_terminal_residue),'i')+n_atom)))
+            # The range starts at the pivoted residue's C, the first atom a psi rotation moves, so every later atom
+            # moves with it whatever the layout puts between C and the next N
+            create_array(grp, 'pivot_range',   np.column_stack((grp.pivot_atom[:,3],np.zeros(sum(non_terminal_residue),'i')+n_atom)))
 
     # Scale potential if requested
     apply_param_scale(args.hb_scale, args.env_scale, args.rot_scale, args.memb_scale)

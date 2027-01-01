@@ -35,7 +35,9 @@ def main():
     engine = ue.Upside(args.top_h5)
 
     with tb.open_file(args.top_h5, 'r') as t:
-        donor = t.root.input.potential.infer_H_O.donors.residue[:]
+        sites = t.root.input.potential.infer_H_read_O if 'infer_H_read_O' in t.root.input.potential \
+                else t.root.input.potential.infer_H_O
+        donor = sites.donors.residue[:]
         n_donor = donor.size
         # for side chain buiral level
         weight = t.root.input.potential.sigmoid_coupling_environment.weights[:20]

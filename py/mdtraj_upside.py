@@ -49,7 +49,10 @@ def traj_from_upside(seq, time, pos, chain_first_residue, chain_counts, add_extr
     assert all(x<=n_res for x in chain_first_residue)
     assert 0 in chain_first_residue
 
-    assert pos.shape == (n_frame, 3*n_res, 3)
+    # three atoms per residue, N, CA and C, or four with the carbonyl O integrated (up.md 5)
+    stride = pos.shape[1]//n_res
+    assert stride in (3,4), 'pos has %d atoms for %d residues' % (pos.shape[1], n_res)
+    assert pos.shape == (n_frame, stride*n_res, 3)
     assert seq.shape == (n_res,)
 
     topo = md.Topology()
@@ -84,7 +87,7 @@ def traj_from_upside(seq, time, pos, chain_first_residue, chain_counts, add_extr
             atoms.append(topo.add_atom('CA',el.carbon,   res, atom_num)); atom_num+=1; CA=atoms[-1]
             atoms.append(topo.add_atom('C', el.carbon,   res, atom_num)); atom_num+=1; C =atoms[-1]
 
-            expanded_pos_columns.append(pos[:,3*nr:3*(nr+1)])
+            expanded_pos_columns.append(pos[:,stride*nr:stride*nr+3])
             N_pos  = expanded_pos_columns[-1][:,0]
             CA_pos = expanded_pos_columns[-1][:,1]
             C_pos  = expanded_pos_columns[-1][:,2]
@@ -100,7 +103,7 @@ def traj_from_upside(seq, time, pos, chain_first_residue, chain_counts, add_extr
                     atoms.append(topo.add_atom('NH', el.hydrogen, res, atom_num)); atom_num+=1; H =atoms[-1]
                     topo.add_bond(N,H)
 
-                    last_C_pos = pos[:,3*nr-1]
+                    last_C_pos = pos[:,stride*(nr-1)+2]
                     H_pos = N_pos - H_bond_length*vhat(vhat(last_C_pos-N_pos) + vhat(CA_pos-N_pos))
                     expanded_pos_columns.append(H_pos[:,None].astype('f4'))
 
@@ -118,7 +121,9 @@ def traj_from_upside(seq, time, pos, chain_first_residue, chain_counts, add_extr
                 atoms.append(topo.add_atom('O', el.oxygen, res, atom_num)); atom_num+=1; O =atoms[-1]
                 topo.add_bond(C,O)
 
-                if nr+1 not in chain_first_residue:
+                if stride == 4:
+                    O_pos = pos[:,4*nr+3]   # the O is an atom of the trajectory
+                elif nr+1 not in chain_first_residue:
                     next_N_pos = pos[:,3*nr+3]
                     O_pos = C_pos - O_bond_length*vhat(vhat(CA_pos-C_pos) + vhat(next_N_pos-C_pos))
                 else:

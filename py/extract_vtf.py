@@ -25,16 +25,21 @@ def vhat(x):  # special version for systems
 def print_augmented_vtf(fname, sequence, traj, chain_first_residue):
     n_timestep, n_atom, three, n_system = traj.shape
     assert three == 3
-    assert n_atom%3 ==0
-    n_res = n_atom//3
+    # three atoms per residue, N, CA and C, or four with the carbonyl O integrated (up.md 5)
+    n_res = len(sequence)
+    stride = n_atom//n_res
+    assert stride in (3,4) and n_atom == stride*n_res
 
     vtf = open(fname,'w')
 
-    N  = traj[:,0::3].astype('f4')
-    CA = traj[:,1::3].astype('f4')
-    C  = traj[:,2::3].astype('f4')
+    N  = traj[:,0::stride].astype('f4')
+    CA = traj[:,1::stride].astype('f4')
+    C  = traj[:,2::stride].astype('f4')
     H  = N[:,1: ] - H_bond * vhat(vhat(C [:,:-1]-N[:,1: ]) + vhat(CA[:,1: ]-N[:,1: ]))
-    O  = C[:,:-1] - O_bond * vhat(vhat(CA[:,:-1]-C[:,:-1]) + vhat(N [:,1: ]-C[:,:-1]))
+    if stride == 4:
+        O = traj[:,3::4].astype('f4')[:,:-1]   # the O is an atom of the trajectory
+    else:
+        O = C[:,:-1] - O_bond * vhat(vhat(CA[:,:-1]-C[:,:-1]) + vhat(N [:,1: ]-C[:,:-1]))
 
     # H is placed from the previous C and O from the next N, so neither exists at a chain end;
     # proline (CPR is cis-proline) has no amide H

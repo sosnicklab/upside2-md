@@ -104,6 +104,11 @@ build('1rkl_channel_included', rkl, surface=True, surface_included_residues='4-2
       channel_membrane_potential=ff_dir + 'membrane.h5', membrane_thickness=24.8,
       membrane_exclude_residues='0-2', hbond_exclude_residues='29-30')
 
+# the carbonyl O integrated (upside3.md 7.5), the same force field with four atoms per residue
+build('chig_intgo', chig, integrated_o=True)
+build('chig_intgo_hbbb', chig, integrated_o=True, use_heavy_atom_coverage=True, intensive_memory=True)
+build('1ubq_intgo', ubq, integrated_o=True)
+
 # advanced_config options
 build('chig_restraints_xyz', chig, adv=dict(
       fixed_wall=table('chig_xyz.wall', 'residue radius spring_const wall_type x0 y0 z0\n'

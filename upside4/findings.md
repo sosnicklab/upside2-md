@@ -1404,3 +1404,142 @@ of mean force.
 **No fingerprint predicts which domain loses most.** Spearman of each excess over the native against the
 per-domain TM loss is |rho| <= 0.26 with p >= 0.09 on both panels. The three defects are present in every
 domain at about the same size, and the variation in loss across domains is not theirs to explain.
+
+### 4.28 Where the three-atom layout is actually written down (2027-01-01)
+
+Before M2c's four-atom layout, both layers were swept for code that assumes three atoms per residue
+(`src/*.cpp`, `*.h`, `*.cu`; `py/*.py`, `tests/*.py`, `example/16.MARTINI/*.py`). The result sets the
+shape of the work, so it is recorded here rather than rediscovered.
+
+**The engine holds none of it.** There is no `n_atom/3`, `3*residue`, `i/3` or `i%3` anywhere in `src/`.
+Every node learns its rows of `pos` from an explicit integer dataset in the config (`id`, `atoms`,
+`index1`, `index_pos`, `atom_indices`, ...) and checks it against `pos.n_elem`. Every `3*i` in `src/` is
+either an xyz stride, a rotation-matrix index, or a flattened k-atoms-per-element parameter array whose
+values came from HDF5. The device nodes take their atom lists from the CPU node's already-HDF5-sourced
+parameters through `g.offset_index`, so they inherit whatever the writer says and none of them derives an
+atom index from a residue index.
+
+**One engine site is genuinely layout-dependent:** `PivotSampler`
+(`src/monte_carlo_sampler.cpp:133-149`). Its data is config-driven but the shape of the move is not: it
+rotates `rama_atom[3]` (C) and `rama_atom[4]` (next N) in two explicit blocks, then the contiguous range
+`pivot_range`, which the writer sets to `[next N + 1, n_atom)`. At stride 3 that is exactly
+`[C_i, n_atom)` with no gap. At stride 4 the residue's own O sits at `4i+3`, between `rama_atom[3]` and
+`rama_atom[4]`, so it is in neither the named atoms nor the range, and the constructor's check
+(`:56-59`) forbids widening the range to cover it. Every accepted pivot would leave the carbonyl O
+behind and shear the peptide plane, with nothing in the acceptance statistics to show it. The two
+explicit blocks apply the same transform as the loop, in increasing atom order, so deleting them,
+narrowing the check to `rama_atom[0..2]` and emitting `pivot_range = [C_i, n_atom)` is bitwise
+identical at stride 3 and correct at stride 4.
+
+**Two engine sites are decisions, not breaks.** `backbone_pairs` carries four reference slots (N, CA, C,
+CB) in residue space (`src/backbone_steric.cpp:19,37,53`, `src/device_affine.cu:146`), so an integrated O
+joins backbone sterics only if a fifth slot is added. And `Infer_H_O` keeps building the acceptor O from
+CA, C and the next N whatever `pos` holds, so a real O row would be a second, unread copy unless the
+acceptor side is replaced.
+
+**The writer is where the layout lives.** `py/upside_config.py` holds it in five direct residue-to-atom
+maps (`write_affine_alignment:266`, `write_infer_H_O:306`, `write_rama_coord2:339`,
+`apply_spatial_transformation:104`, `construct_equilibrium_structure:141`), four bonded writers that
+build the chain out of consecutive atom indices and assign equilibria by a three-cycle
+(`write_dist_spring:389`, `write_angle_spring:420`, `write_omega_spring1:453`, `write_omega_spring2:521`),
+the `pivot_moves` writer (`:2210`), and the layout globals (`:1937` `n_atom = 3*n_res`, `:2017`
+`chain_starts`). The bonded four are the ones that fail silently: at stride 4 `arange(n_atom-1)` bonds
+C to O to the next N, never writes the peptide C-N bond, and slides every equilibrium by one place
+from the first residue on. Outside it, `py/advanced_config.py` carries a duplicate
+`write_affine_alignment` (`:110`) and eight `residue*3+1` conversions, `py/mdtraj_upside.py` asserts the
+3N shape (`:52`) and rebuilds O itself (`:118-127`), `py/extract_vtf.py` slices `0::3`, and
+`py/PDB_to_initial_structure.py:198` is the origin of the three-atom `.initial.npy`.
+
+**Two counts that look like the stride and are not.** `write_rotamer_backbone`'s three hydrophobe layers
+(`:1145-1160`) are a dimension of the coverage library's tables, and `tests/index_oracle.py:585` restates
+them as a hardcoded 3 inside an otherwise stride-aware oracle. `affine_alignment`'s `atoms` is three
+frame atoms per residue by definition. Neither follows the layout.
+
+**The test layer already has the abstraction.** `tests/index_oracle.py:66` carries a `Layout` class
+keyed off `'hybrid_control' in inp` with `stride = 4 if hybrid else 3`, and its phi/psi, chain-start,
+donor and acceptor oracles are already written in terms of it; `tests/device_dyn.py:74` branches the same
+way. An integrated-O config is a third case for both: stride 4 with no BB block. `tests/invariance.py:70`
+is the one that fails quietly, fabricating atom names by `% 3` for any config without `particle_class`.
+
+### 4.29 The carbonyl O as a particle: what it costs and what it changes (2027-01-01)
+
+`upside3.md` 7.5's integrated O, built and measured. The three-atom layout stays the default and stays
+bit for bit what it was; `upside_config.py --integrated-o` writes the four-atom one. The design, the
+spring set and the argument for why that set has its minimum exactly at `Infer_H_O`'s placement are in
+`plan.md` M2c; this section is what the checks measured.
+
+**The layout is exact where it has to be.** `tests/regress.py compare` against `runs/m16_baseline/pre_m16.npz`,
+with the writer, the pivot fix and the new node all in place: **0 of 4,055 arrays differ, 0 only in A, 0
+only in B**. `tests/config_diff.py` over the 28 frozen fixtures rebuilt by the new writer: no dataset and
+no attribute differs, apart from the `/input/args` strings that record the paths, the invocation and the
+three new option names. `tests/index_oracle.py`: **0 mismatches on all 31 fixtures** (136 to 212 datasets
+each), the three four-atom fixtures included. `python -m pytest tests/ -q`: **40 passed**.
+
+Two traps were worth the audit. Writing `/input/pos._v_attrs.atoms_per_residue` unconditionally put a new
+attribute on every legacy config, so it is written only under `--integrated-o` and its absence is the
+three-atom layout. Building the initial structure in float64 and transforming it there moved
+`1dfn_cavity` and `1dfn_unbound` by 3.5e-06 A, because the old path ran `apply_spatial_transformation` on
+the float32 `pos` array; the insertion now starts from a float32 array. Index helpers that coerced dtype
+(`np.asarray(res)` to `'i'`) changed int64 datasets to int32 with the same values, which `config_diff`
+reports as a difference of 0 in N elements; they do not coerce.
+
+**Forces and parameter derivatives are right.** `tests/node_fd.py`: `chig_intgo` 69 lines **bad 0**,
+`chig_intgo_hbbb` 75 lines **bad 0**, `1ubq_intgo` 69 lines **bad 0**. `Spring_oop` on frame 0 reports a
+median relative error of 1.7e-01 at bad 0 because the native frame is the minimum: there
+`Dihedral_oop` is +-3.141592, `E = 2.05e-11` and `max|F| = 3.40e-05`, while the 0.2 A-noise frame gives
+`E = 37.9`, `max|F| = 56.2` and a median error of 4.7e-05.
+
+**The springs' minimum is at the placement, measured.** Bonded-only gradient with every O at
+`Infer_H_O`'s placement: `max |dE/dO|` is **2.48e-05** E_up/A on chignolin and **2.67e-04** on ubiquitin,
+against 1.15e+01 and 3.10e+01 on the backbone atoms of the same frame.
+
+**Plumbing is exact.** With every O set to the placed engine's own `infer_H_O` acceptor position, every
+node the two configs share agrees: worst relative difference **1.739e-06** on `chig_intgo` and
+`chig_intgo_hbbb`, **6.37e-07** on `1ubq_intgo`. The worst node in each is `rotamer`, whose belief
+propagation amplifies float32 rounding; every other node is at or below 3.2e-08. So `protein_hbond`,
+`hbond_energy`, `rotamer_backbone` and `bb_env` read the integrated O exactly as they read the placed one.
+
+**CPU and GPU agree.** `tests/device_v1.py` **0 failed** on the Mac host backend over all 12
+device-capable fixtures, and **0 failed** on a real beagle3 A40 (job `66618160`) over the same 12: the
+three four-atom fixtures (408, 420 and 408 quantities) and nine three-atom ones. Worst errors sit at the
+float32 rounding scale (`chig_intgo` 5.05e-06 against a 3.74e-06 scale).
+
+**The fastest bonded mode rises, and no angle stiffness prevents it.** Largest eigenvalue of the bonded
+Hessian, by central differences of the analytic gradient: chignolin **767.61** E_up/A^2 with the O placed
+against **944.80** integrated (omega 27.706 against 30.738 /tu), ubiquitin **761.14** against **923.42**.
+The attribution run separates the terms: the C=O bond alone (`k_O_angle = 0`, `k_oop = 0`) gives
+**786.80**, the planarity term adds 0.9 to **787.67**, and the two angles at 175 carry the rest to
+**944.80**. A scan of the angle stiffness gives 835.05, 851.79, 869.18, 887.40, 906.73, 927.65 and 944.80
+at 60, 80, 100, 120, 140, 160 and 175. The bond by itself raises the spectrum 2.5% because C gains a
+bonded neighbour, so the rule "the integrated layout's fastest bonded mode must not exceed the three-atom
+layout's" is unattainable and was dropped. What the fixed timesteps need is resolution: steps per fastest
+bonded period fall from 15.1 to 13.6 at `dt 0.015` and from 25.2 to 22.7 at `dt 0.009`, both far from the
+stability bound (`dt_max` 0.072 and 0.065). The stiffnesses are the backbone's own constants for the same
+kind of term, `k_CO = 48` (the cap `upside3.md` 7.5 argues for, met exactly), `k_O_angle = 175`,
+`k_oop = 30`.
+
+**Short dynamics** (`upside4/m2c_dynamics.py`), 24 runs of 2,000 tu from the native, seed 1, ubiquitin and
+the panel44 domains `3udcA02` and `1w0tA00`, four arms (ff3.0 and CG-DM, each with the O placed and
+integrated) at `dt 0.015` and `dt 0.009`, read from t = 500:
+
+* **Every run finite, 0 NaN.** Bad solves are 0 in 23 of 24; the one exception is CG-DM `1w0tA00` at
+  `dt 0.009` with the O **placed**, 9 solves, which is the M2b rate on the arm the integrated O does not
+  touch.
+* **`KE/1.5kT` with the three new degrees of freedom per residue counted**: run means 0.998 to 1.045,
+  extremes 0.784 and 1.264. The thermostat reaches kT on them.
+* **Bonds stay in their springs**: `C=O` 0.685 to 1.831 A about 1.24 and `C-N` 0.744 to 1.905 A about
+  1.30, both about +-4.3 sigma of `sqrt(kT/48)` over 22,500 samples a run, which is what the tail of a
+  harmonic well gives.
+* **O's spread about the placement** is 0.230 to 0.234 A rms on ff3.0 and 0.249 to 0.259 A on CG-DM,
+  split 0.133-0.136 along the bond and 0.187-0.191 across it (0.145-0.150 and 0.201-0.210 on CG-DM), and
+  it does not move with the timestep. The along-bond part is `sqrt(kT/48)` (0.129 A at T 0.800), and the
+  ratio between the two arms' temperatures is 1.085, which is `sqrt(0.942/0.800) = 1.085`: the O sits in
+  a harmonic well at the thermostat's temperature rather than drifting.
+* **The H-bond term does not notice on ff3.0**: mean count 24.631 integrated against 24.603 placed over
+  the 6 pairs, mean `hbond_energy` -102.491 against -102.497 E_up, per-run differences -0.97 to +1.02
+  bonds. On CG-DM the two arms differ by +2.0 bonds and -8.1 E_up, which is trajectory divergence at
+  T 0.942, not an energy difference: Check 2 proved the same coordinates give the same energy, and CG-DM's
+  structures move far in 2,000 tu (TM 0.38 to 0.74 across these runs).
+* **TM** is higher with the O integrated in 10 of the 12 pairs, mean +0.044 on ff3.0 and +0.056 on CG-DM.
+  One seed an arm cannot separate that from sampling; the 44-domain panel (`upside3.md` 7.5 item 4) is
+  what decides it.

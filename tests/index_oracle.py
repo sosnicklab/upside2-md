@@ -64,7 +64,10 @@ class Layout:
         self.n_res = n = len(self.seq)
         self.n_atom = inp['pos'].shape[0]
         self.hybrid = 'hybrid_control' in inp          # the engine's own switch (martini_hybrid.cpp:324)
-        self.stride = 4 if self.hybrid else 3
+        # the carbonyl O is a fourth atom of every residue in a hybrid, where it is overwritten each evaluation,
+        # and under --integrated-o, where it is a degree of freedom; the config records the second as an attribute
+        self.integrated_o = 'infer_H_read_O' in inp['potential']
+        self.stride = 4 if self.hybrid or self.integrated_o else 3
         if 'chain_break' in inp:
             starts = inp['chain_break/chain_first_residue'][:]
         elif self.hybrid:
@@ -80,6 +83,8 @@ class Layout:
         self.N, self.CA, self.C = self.stride*r, self.stride*r+1, self.stride*r+2
         if self.hybrid:
             self.O, self.BB = 4*r+3, 4*n+r
+        elif self.integrated_o:
+            self.O = 4*r+3
 
 def read_args(path, group='args'):
     # the options upside_config (args) and advanced_config (adv_args) record
@@ -140,13 +145,14 @@ def check_backbone(pot, L, args):
         for i in r:
             rows += [(L.N[i], L.CA[i]), (L.CA[i], L.C[i])]; kind += [0, 1]
             if not L.last[i]: rows.append((L.C[i], L.N[i+1])); kind.append(2)
+            if L.integrated_o: rows.append((L.C[i], L.O[i])); kind.append(3)
         rows, kind = np.array(rows), np.array(kind)
         stored = pot['Distance3D/id'][:]
         compare('Distance3D', 'id', np.sort(rows, axis=1), np.sort(stored, axis=1) if stored.shape == rows.shape else stored)
         if 'Spring_bond' in pot:
             sp = pot['Spring_bond']
             compare('Spring_bond', 'id', np.arange(len(stored)), sp['id'][:])
-            if stored.shape == rows.shape: check_equil_by_kind('Spring_bond', sp['equil_dist'][:], kind, 'N-CA CA-C C-N')
+            if stored.shape == rows.shape: check_equil_by_kind('Spring_bond', sp['equil_dist'][:], kind, 'N-CA CA-C C-N C=O')
             check_stiffness('Spring_bond', sp, args, 'bond_stiffness')
     if 'Angle' in pot:
         # coord_basic.cpp:222-225: the angle is at the THIRD atom (x1 = atom1-atom3, x2 = atom2-atom3)
@@ -155,6 +161,9 @@ def check_backbone(pot, L, args):
             rows.append((L.N[i], L.C[i], L.CA[i])); kind.append(0)
             if not L.last[i]:
                 rows += [(L.CA[i], L.N[i+1], L.C[i]), (L.C[i], L.CA[i+1], L.N[i+1])]; kind += [1, 2]
+            if L.integrated_o:
+                rows.append((L.CA[i], L.O[i], L.C[i])); kind.append(3)
+                if not L.last[i]: rows.append((L.O[i], L.N[i+1], L.C[i])); kind.append(4)
         rows, kind = np.array(rows), np.array(kind)
         stored = pot['Angle/id'][:]
         canon = lambda a: np.column_stack((np.sort(a[:, :2], axis=1), a[:, 2]))
@@ -162,8 +171,21 @@ def check_backbone(pot, L, args):
         if 'Spring_angle' in pot:
             sp = pot['Spring_angle']
             compare('Spring_angle', 'id', np.arange(len(stored)), sp['id'][:])
-            if stored.shape == rows.shape: check_equil_by_kind('Spring_angle', sp['equil_dist'][:], kind, 'at-CA at-C at-N')
-            check_stiffness('Spring_angle', sp, args, 'angle_stiffness')
+            if stored.shape == rows.shape:
+                check_equil_by_kind('Spring_angle', sp['equil_dist'][:], kind, 'at-CA at-C at-N CA-C-O O-C-N')
+                check_stiffness_by_kind('Spring_angle', sp['spring_const'][:], kind, args,
+                        ['angle_stiffness']*3 + ['o_angle_stiffness']*2)
+            else:
+                check_stiffness('Spring_angle', sp, args, 'angle_stiffness')
+    if 'Dihedral_oop' in pot:
+        # the O out of the CA, C, next-N plane: the dihedral about the C-N bond between the O and the CA, which
+        # the placement puts at pi whatever the backbone geometry is
+        oop = np.column_stack((L.O[inner], L.C[inner], L.N[inner+1], L.CA[inner]))
+        compare('Dihedral_oop', 'id', oop, pot['Dihedral_oop/id'][:])
+        sp = pot['Spring_oop']
+        compare('Spring_oop', 'id', np.arange(len(oop)), sp['id'][:])
+        compare('Spring_oop', 'equil_dist (the planar O, at pi)', np.full(len(oop), np.pi), sp['equil_dist'][:], 1e-6)
+        check_stiffness('Spring_oop', sp, args, 'o_planarity_stiffness')
     if 'Dihedral_phi' in pot:
         # coord_basic.cpp:327-330: atom -1 in slot 0 or 3 marks the missing angle of a chain end
         phi = np.column_stack((np.where(L.first, -1, L.C - L.stride), L.N, L.CA, L.C))
@@ -218,6 +240,13 @@ def check_equil_by_kind(node, equil, kind, names):
         compare(node, 'equil_dist of %s rows (one value per type)' % names[k], np.full(len(v), v[0]), v)
         print('INFO %s %s equil_dist %.6f' % (node, names[k], v[0]))
 
+def check_stiffness_by_kind(node, k, kind, args, keys):
+    # an integrated O's angles carry their own spring constant, so each kind of row is checked against its option
+    for j in range(kind.max()+1):
+        v = k[kind == j]
+        compare(node, 'spring_const of kind %d' % j,
+                np.full(len(v), args[keys[j]] if keys[j] in args else v[0]), v, 1e-12)
+
 def check_stiffness(node, sp, args, key):
     k = sp['spring_const'][:]
     compare(node, 'spring_const', np.full(len(k), args[key] if key in args else k[0]), k, 1e-12)
@@ -261,7 +290,7 @@ def check_pivots(f, pot, L):
         mid = r[~L.first & ~L.last]
         compare('pivot_moves', 'pivot_atom', np.column_stack((L.C[mid]-L.stride, L.N[mid], L.CA[mid], L.C[mid],
                                                              L.N[mid]+L.stride)), pv['pivot_atom'][:])
-        compare('pivot_moves', 'pivot_range', np.column_stack((L.N[mid]+L.stride+1, np.full(len(mid), L.n_atom))),
+        compare('pivot_moves', 'pivot_range', np.column_stack((L.C[mid], np.full(len(mid), L.n_atom))),
                 pv['pivot_range'][:])
         compare('pivot_moves', 'pivot_restype (map of the residue itself)', mid, pv['pivot_restype'][:])
         if 'rama_map_pot' in pot:
@@ -400,6 +429,23 @@ def check_hbond(pot, L, args, lib):
             compare('infer_H_O', side + '/bond_length (one value per side)', np.full(len(bl), bl[0]), bl)
         print('INFO infer_H_O bond_length donors %.4f acceptors %.4f' % (g['donors/bond_length'][0], g['acceptors/bond_length'][0]))
         compare('infer_H_O', 'N-H shorter than C=O', True, g['donors/bond_length'][0] < g['acceptors/bond_length'][0])
+    if 'infer_H_read_O' in pot:
+        # hbond.cpp: the donor half is Infer_H_O's, while an acceptor names its carbonyl C and the O the node
+        # reads from pos; the output order is the same, donors 0..nd-1 then acceptors
+        g = pot['infer_H_read_O']
+        st = g['donors/id'][:]
+        rows = np.column_stack((L.C[donors]-L.stride, L.N[donors], L.CA[donors]))
+        canon = lambda a: np.column_stack((a[:, 1], np.sort(a[:, [0, 2]], axis=1)))
+        compare('infer_H_read_O', 'donors/id (centre first, ends sorted)', canon(rows),
+                canon(st) if st.shape == rows.shape else st)
+        compare('infer_H_read_O', 'donors/residue', donors, g['donors/residue'][:])
+        bl = g['donors/bond_length'][:]
+        compare('infer_H_read_O', 'donors/bond_length (one value)', np.full(len(bl), bl[0]), bl)
+        compare('infer_H_read_O', 'acceptors/id (the carbonyl C and its O)',
+                np.column_stack((L.C[acceptors], L.O[acceptors])), g['acceptors/id'][:])
+        compare('infer_H_read_O', 'acceptors/residue', acceptors, g['acceptors/residue'][:])
+        compare('infer_H_read_O', 'no acceptor bond_length, the C=O bond sets it',
+                False, 'bond_length' in g['acceptors'])
     if 'protein_hbond' in pot:
         # hbond.cpp:329-340: output row nv copies infer_H_O row nv and an edge adds to row edge_indices1/2, so
         # index1/index2 must be the identity onto the donor and acceptor rows; id is the residue; sequence_id

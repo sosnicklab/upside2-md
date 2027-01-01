@@ -51,13 +51,23 @@ PivotSampler::PivotSampler(const std::string& name, hid_t grp, H5Logger& logger,
         if(p.restype<0 || p.restype>=n_layer) throw std::string("invalid pivot restype");
         if(p.pivot_range[0]<0 || p.pivot_range[0]>p.pivot_range[1] || p.pivot_range[1]>n_atom)
             throw std::string("pivot_range outside the system");
-        for(int na=0; na<5; ++na) {
+        for(int na=0; na<5; ++na)
             if(p.rama_atom[na]<0 || p.rama_atom[na]>=n_atom) throw std::string("pivot_atom outside the system");
+        // The move rotates pivot_range about the phi and psi axes, so the range must never contain the
+        // axis-defining atoms (prev C, N, CA).  In the unified layout (and stride 4 with carbonyl O),
+        // pivot_range starts at C and covers C, O (if present), next N, and the tail; legacy stride-3
+        // .up files start at next N + 1 and rely on rotating C and next N explicitly.  Accept both
+        // conventions and reject partial inclusion.
+        for(int na=0; na<3; ++na)
             if(p.pivot_range[0] <= p.rama_atom[na] && p.rama_atom[na] < p.pivot_range[1])
-                throw std::string("pivot_range cannot contain any atoms in pivot_atom ") + 
+                throw std::string("pivot_range cannot contain the previous C, the N or the CA of pivot_atom ") + 
                     std::to_string(p.pivot_range[0]) + " <= " + std::to_string(p.rama_atom[na]) + 
                     " < " + std::to_string(p.pivot_range[1]);
-        }
+        bool has_c     = p.pivot_range[0] <= p.rama_atom[3] && p.rama_atom[3] < p.pivot_range[1];
+        bool has_nextn = p.pivot_range[0] <= p.rama_atom[4] && p.rama_atom[4] < p.pivot_range[1];
+        if(has_c != has_nextn)
+            throw std::string("pivot_range must contain both C and next N or neither ") +
+                std::to_string(p.pivot_range[0]) + " .. " + std::to_string(p.pivot_range[1]);
     }
 
     traverse_dset<3,float>(grp, "proposal_pot", [&](size_t nl, size_t nx, size_t ny, float x) {proposal_pot.push_back(x);});
@@ -131,18 +141,14 @@ void PivotSampler::propose_random_move(float* delta_lprob,
     float phi_U[9]; axis_angle_to_rot(phi_U, delta_rama.x(), normalized(CA-N ));
     float psi_U[9]; axis_angle_to_rot(psi_U, delta_rama.y(), normalized(C -CA));
 
-    {
-        auto y = load_vec<3>(pos, p.rama_atom[3]);  // C
-        float3 after_psi = psi_origin + apply_rotation(psi_U, y        -psi_origin); // unnecessary but harmless
-        float3 after_phi = phi_origin + apply_rotation(phi_U, after_psi-phi_origin);
-        store_vec(pos, p.rama_atom[3], after_phi);
-    }
-
-    {
-        auto y = load_vec<3>(pos, p.rama_atom[4]);  // nextN
-        float3 after_psi = psi_origin + apply_rotation(psi_U, y        -psi_origin);
-        float3 after_phi = phi_origin + apply_rotation(phi_U, after_psi-phi_origin);
-        store_vec(pos, p.rama_atom[4], after_phi);
+    // Legacy stride-3 .up files set pivot_range = [nextN+1, n_atom); rotate C and nextN explicitly if outside range
+    if(!(p.pivot_range[0] <= p.rama_atom[3] && p.rama_atom[3] < p.pivot_range[1])) {
+        for(int na: {p.rama_atom[3], p.rama_atom[4]}) {
+            auto y = load_vec<3>(pos, na);
+            float3 after_psi = psi_origin + apply_rotation(psi_U, y        -psi_origin);
+            float3 after_phi = phi_origin + apply_rotation(phi_U, after_psi-phi_origin);
+            store_vec(pos, na, after_phi);
+        }
     }
 
     for(int na=p.pivot_range[0]; na<p.pivot_range[1]; ++na) {

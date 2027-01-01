@@ -462,7 +462,7 @@ too tight for two 89-system processes; the resubmission takes the node's default
 
 **Result** (`findings.md` 4.27): zero-correction CG-DM holds **TM 0.365** on panel44 and **0.438** on
 mdCATH89 where ff3.0 holds 0.704 and 0.760, paired **-0.340 [-0.367, -0.312]** and **-0.322 [-0.340,
--0.305]**, with CA-RMSD 5.63 and 6.66 A against 1.89 and 2.71. Every one of the 708 runs is finite,
+-0.305]**, with CA-RMSD 5.63 and 6.66 A against 1.89 and 2.71. Every one of the 1,064 runs is finite,
 `KE/1.5kT` per domain 1.020-1.086, largest C-N bond 2.13 A, and belief propagation missed its convergence
 test on about 4e-5 of its solves without ever producing a NaN. Nothing has settled by 10,000 tu: read over
 the whole 20,000 the two panels fall to 0.331 and 0.404.
@@ -477,3 +477,49 @@ is not supported, opposite-charge contacts rising 0% and 16% where like-charge c
 106%, so charge specificity is weaker than the native's rather than stronger.
 
 **Stopped here for review**: M2c (the integrated carbonyl O) and M3 are not started.
+
+## M2c: the integrated carbonyl O (2027-01-01)
+
+**Built**: `upside_config.py --integrated-o` writes the four-atom `(N, CA, C, O)` layout; without it the
+writer emits today's bytes. O is placed at `Infer_H_O`'s own geometry in the initial structure and held
+there by the backbone's own spring constants (C=O bond `r0 = 1.24 A` at `k = 48`, the CA-C-O and
+O-C-N_next angles at 175, a `Dihedral_oop`/`Spring_oop` planarity at 30), a set whose minimum is exactly
+the placement for any backbone geometry. New node `infer_H_read_O` reads O from `pos` on CPU
+(`src/hbond.cpp`) and GPU (`src/device_hbond.cu`) and emits the same 6-wide donors-then-acceptors output,
+so no consumer's indices change and `Infer_H_O` keeps serving ff2.1, ff3.0 and the hybrid. `PivotSampler`
+lost its two explicit C and next-N blocks for a `pivot_range` starting at the pivoted residue's C, which
+is bitwise identical at stride 3 and correct at stride 4. The readers (`mdtraj_upside.py`,
+`extract_vtf.py`, `get_info_from_upside_traj.py`, `get_protection_state.py`) and the test layer
+(`index_oracle.py`, `device_dyn.py`, `invariance.py`, three new fixtures, `tests/test_integrated_o.py`)
+take the stride from the config.
+
+**Verified** (`findings.md` 4.29, `plan.md` M2c Checks): legacy configs bitwise unchanged
+(`regress.py compare` **0 of 4,055**, `config_diff.py` clean on 28 fixtures, `index_oracle.py` 0
+mismatches on 31); `node_fd.py` **bad 0** on all three four-atom fixtures; plumbing exact to float32
+rounding (worst 1.739e-06, the `rotamer` node); `device_v1.py` **0 failed** on the Mac host backend and
+on a beagle3 A40 (`66618160`); `pytest tests/` 40 passed; 24 short runs of 2,000 tu over four arms and
+two timesteps all finite with `KE/1.5kT` 0.998-1.045 and both bonds thermal.
+
+**Measured cost**: the fastest bonded mode rises from 767.61 to 944.80 E_up/A^2 on chignolin, 2.5% of it
+from the C=O bond alone, which is why the plan's original "must not rise" rule was dropped for a
+resolution statement (13.6 steps per period at `dt 0.015`, against a stability bound of `dt_max` 0.072).
+O's thermal spread about the placement is 0.23 A on ff3.0 and scales as `sqrt(T)`.
+
+**Stopped here for review**: the 44-domain panel (`upside3.md` 7.5 item 4) and M3 are not started.
+
+## M2c audit fixes & M3a start (Antigravity, 2027-01-01)
+
+- **M2c audit fixes:**
+  - `src/monte_carlo_sampler.cpp`: `PivotSampler` now accepts both unified `[C, n_atom)` and legacy pre-built
+    stride-3 `[nextN+1, n_atom)` `pivot_range` conventions (rotating `C` and `nextN` explicitly when outside
+    `pivot_range`), restoring compatibility with existing `ff2.1`/`ff3.0` `.up` files on disk.
+  - `py/advanced_config.py`: replaced all 16 hardcoded stride-3 formulas with config-derived `atoms_per_res`
+    (3 or 4, raising cleanly on hybrid).
+  - Added `test_pivot_moves_legacy_and_integrated_o` and `test_advanced_config_stride4` to
+    `tests/test_integrated_o.py`. Rebuilt engine; `pytest` 47/47 passed.
+- **M3a tables built (`py/cg_bb_sc_dm.py`, `parameters/cg_dm/bb_sc.h5`, `tests/test_cg_bb_sc.py`):**
+  - Built all `5 x 84 = 420` dry MARTINI `BB-SC` spline tables (`P5, P4, Nda, N0, C5` x 84 SC states, `K = 4`
+    damped-azimuth bounded products, `cutoff = 15.4 A`, exact zero correction beside `/table`) in 57.5 s on
+    8 cores: `0 / 420` over the 1.5 kT cut, median `|W_max| = 0.229 kT`, p99 `0.736 kT`, max `0.739 kT`,
+    deepest error `-0.062 kT`, min repulsive wall `+2.41 kT`, min core `+10.79 E_up`, max `|coeff| = 43.4`.
+  - `tests/test_cg_bb_sc.py`: 5/5 passed. Next: CPU + CUDA `cg_bb_sc` 1-body node.

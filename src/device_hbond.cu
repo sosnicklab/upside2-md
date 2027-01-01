@@ -110,6 +110,130 @@ struct DeviceInferHO : public DeviceNode {
 };
 
 
+// The donor half of DeviceInferHO with the acceptor half reading the O out of pos, matching Infer_H_Read_O.  The
+// donor and acceptor output rows are listed rather than counted, since the device packs every system's donors and
+// acceptors into one array.
+struct DeviceInferHReadO : public DeviceNode {
+    DeviceCoord &out, &pos;
+    DeviceArray<int> donor_elem, donor_atom;       // output row, then 3 atoms per donor
+    DeviceArray<float> donor_bond_length;
+    DeviceArray<int> acceptor_elem, acceptor_atom; // output row, then the carbonyl C and its O
+    DeviceArray<float> donor_data;                 // unit vectors to prev and next, and their normalised sum, each with its 1/|v|
+    DeviceArray<float> acceptor_data;              // the C=O unit vector with its 1/|O-C|
+
+    DeviceInferHReadO(DeviceCoord& out_, DeviceCoord& pos_, const vector<int>& donor_elem_,
+            const vector<int>& donor_atom_, const vector<float>& donor_bond_length_,
+            const vector<int>& acceptor_elem_, const vector<int>& acceptor_atom_):
+        out(out_), pos(pos_), donor_elem(donor_elem_), donor_atom(donor_atom_),
+        donor_bond_length(donor_bond_length_), acceptor_elem(acceptor_elem_), acceptor_atom(acceptor_atom_),
+        donor_data(12*donor_bond_length_.size()), acceptor_data(4*acceptor_elem_.size()) {}
+
+    void compute_value(ComputeMode mode) override {
+        VecArray x = pos.value();
+        float* o = out.output.ptr;
+        int w = out.row_width;
+        {
+            const int* e = donor_elem.ptr;
+            const int* a = donor_atom.ptr;
+            const float* bl = donor_bond_length.ptr;
+            float* dd = donor_data.ptr;
+            parallel_for(int(donor_elem.n), DEVICE_LAMBDA (int nd) {
+                // For output, first three components are position of H and second three are the HN bond direction
+                // Bond direction is a unit vector; curr is the N atom.  This algorithm assumes perfect 120 degree
+                // bond angles.
+                auto prev_c = load_vec<3>(x, a[3*nd+0]);
+                auto curr_c = load_vec<3>(x, a[3*nd+1]);
+                auto next_c = load_vec<3>(x, a[3*nd+2]);
+
+                auto prev = prev_c - curr_c; auto prev_invmag = inv_mag(prev); prev *= prev_invmag;
+                auto next = next_c - curr_c; auto next_invmag = inv_mag(next); next *= next_invmag;
+                auto disp = prev   + next  ; auto disp_invmag = inv_mag(disp); disp *= disp_invmag;
+
+                auto hbond_dir = -disp;
+                auto hbond_pos = bl[nd]*hbond_dir + curr_c;
+
+                store_vec(dd+12*nd+0, prev); dd[12*nd+ 3] = prev_invmag;
+                store_vec(dd+12*nd+4, next); dd[12*nd+ 7] = next_invmag;
+                store_vec(dd+12*nd+8, disp); dd[12*nd+11] = disp_invmag;
+
+                store_vec(o+e[nd]*w+0, hbond_pos);
+                store_vec(o+e[nd]*w+3, hbond_dir);
+            });
+        }
+        {
+            const int* e = acceptor_elem.ptr;
+            const int* a = acceptor_atom.ptr;
+            float* ad = acceptor_data.ptr;
+            parallel_for(int(acceptor_elem.n), DEVICE_LAMBDA (int na) {
+                // The O is an atom of pos, so the position is read and the OC bond direction is the C=O bond
+                auto curr_c = load_vec<3>(x, a[2*na+0]);
+                auto o_pos  = load_vec<3>(x, a[2*na+1]);
+
+                auto bond = o_pos - curr_c; auto bond_invmag = inv_mag(bond);
+                auto hbond_dir = bond*bond_invmag;
+
+                store_vec(ad+4*na, hbond_dir); ad[4*na+3] = bond_invmag;
+
+                store_vec(o+e[na]*w+0, o_pos);
+                store_vec(o+e[na]*w+3, hbond_dir);
+            });
+        }
+    }
+
+    void propagate_deriv() override {
+        auto s = out.sens.view(), ps = pos.sens.view();
+        int w = out.row_width, wp = pos.row_width;
+        {
+            const int* e = donor_elem.ptr;
+            const int* a = donor_atom.ptr;
+            const float* bl = donor_bond_length.ptr;
+            const float* dd = donor_data.ptr;
+            parallel_for(int(donor_elem.n), DEVICE_LAMBDA (int nd) {
+                int nv = e[nd];
+                auto sens_pos = make_vec3(s.get(nv*w+0), s.get(nv*w+1), s.get(nv*w+2));
+                auto sens_dir = make_vec3(s.get(nv*w+3), s.get(nv*w+4), s.get(nv*w+5));
+
+                auto sens_neg_unitdisp = sens_dir + bl[nd]*sens_pos;
+
+                auto prev = load_vec<3>(dd+12*nd+0); float prev_invmag = dd[12*nd+ 3];
+                auto next = load_vec<3>(dd+12*nd+4); float next_invmag = dd[12*nd+ 7];
+                auto disp = load_vec<3>(dd+12*nd+8); float disp_invmag = dd[12*nd+11];
+
+                auto sens_nonunit_disp =   disp_invmag *(dot(disp,sens_neg_unitdisp)*disp - sens_neg_unitdisp);
+                auto sens_nonunit_prev = (-prev_invmag)*(dot(prev,sens_nonunit_disp)*prev - sens_nonunit_disp);
+                auto sens_nonunit_next = (-next_invmag)*(dot(next,sens_nonunit_disp)*next - sens_nonunit_disp);
+
+                auto sens_curr = sens_pos - sens_nonunit_prev - sens_nonunit_next;
+                for(int d=0; d<3; ++d) {
+                    ps.add(a[3*nd+0]*wp+d, sens_nonunit_prev[d]);
+                    ps.add(a[3*nd+1]*wp+d, sens_curr[d]);
+                    ps.add(a[3*nd+2]*wp+d, sens_nonunit_next[d]);
+                }
+            });
+        }
+        {
+            const int* e = acceptor_elem.ptr;
+            const int* a = acceptor_atom.ptr;
+            const float* ad = acceptor_data.ptr;
+            parallel_for(int(acceptor_elem.n), DEVICE_LAMBDA (int na) {
+                int nv = e[na];
+                auto sens_pos = make_vec3(s.get(nv*w+0), s.get(nv*w+1), s.get(nv*w+2));
+                auto sens_dir = make_vec3(s.get(nv*w+3), s.get(nv*w+4), s.get(nv*w+5));
+
+                auto dir = load_vec<3>(ad+4*na); float bond_invmag = ad[4*na+3];
+
+                // the direction's sensitivity acts on the component of the bond perpendicular to it
+                auto sens_bond = bond_invmag*(sens_dir - dot(dir,sens_dir)*dir);
+
+                for(int d=0; d<3; ++d) {
+                    ps.add(a[2*na+0]*wp+d, -sens_bond[d]);
+                    ps.add(a[2*na+1]*wp+d,  sens_bond[d] + sens_pos[d]);
+                }
+            });
+        }
+    }
+};
+
 struct DeviceProteinHBond : public DeviceNode {
     DeviceCoord &out, &infer;
     DeviceInteractionGraph<ProteinHBondInteraction> igraph;
@@ -255,6 +379,12 @@ struct DeviceHBondEnergy : public DeviceNode {
 DeviceNode* device_infer_h_o(DeviceCoord& out, DeviceCoord& pos, const vector<int>& atom,
         const vector<float>& bond_length) {
     return new DeviceInferHO(out, pos, atom, bond_length);
+}
+
+DeviceNode* device_infer_h_read_o(DeviceCoord& out, DeviceCoord& pos, const vector<int>& donor_elem,
+        const vector<int>& donor_atom, const vector<float>& donor_bond_length,
+        const vector<int>& acceptor_elem, const vector<int>& acceptor_atom) {
+    return new DeviceInferHReadO(out, pos, donor_elem, donor_atom, donor_bond_length, acceptor_elem, acceptor_atom);
 }
 
 DeviceNode* device_protein_hbond(DeviceGraph& graph, DeviceCoord& out, DeviceCoord& infer,

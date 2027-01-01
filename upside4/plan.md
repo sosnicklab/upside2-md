@@ -486,9 +486,154 @@ CG-DM's or is off.
       and contacts within 6 A between opposite charges against contacts between like charges (dry
       MARTINI's `Qd`-`Qa` attraction, which the panel's implicit solvent would screen). The like-charge
       count is the control that separates charge overbinding from plain collapse.
-- [ ] integrated carbonyl O per `upside3.md` 7.5.
+- [x] **M2c: integrated carbonyl O** (`upside3.md` 7.5), before M3 so the correction is built on the final
+      backbone. O becomes a real particle in `pos` with its own bonded springs, and a node reads it for the
+      terms that used the placement. H stays placed, the hybrid keeps its derived O, and ff2.1 and ff3.0
+      configs stay bit for bit what they are. The design below was settled before any source change, on the
+      two layout audits recorded in `findings.md` 4.28.
 
-### M3-M5
+      **1. Opt-in.** `upside_config.py --integrated-o`, passed through `run_upside.upside_config`. Without
+      it the writer emits today's bytes, which `tests/config_diff.py` checks against the frozen
+      `runs/m16_baseline/fixtures`. `advanced_config.py` reads the stride from the config it opens and
+      raises if an option it cannot express under stride 4 is asked for.
+
+      **2. Layout.** `N, CA, C, O` at `4i .. 4i+3`, the hybrid's order (`up.md` 5), uniform over every
+      residue including each chain's last. Two things decide the order. A psi pivot rotates
+      `{O_i, N_{i+1}, ...}`, which is one contiguous range only if O sits between C and the next N; and
+      `tests/index_oracle.py`'s `Layout`, `tests/device_dyn.py` and the hybrid's `(n_res, 4)` map already
+      read this order, so they gain a case rather than a branch. `upside_config.py` gets one source of
+      truth for the map (`atoms_per_res` and `atom_N/CA/C/O(res)`) and every writer in `findings.md` 4.28's
+      list goes through it; at stride 3 the helpers return today's indices, so the output is unchanged.
+      The config records the layout as `/input/pos._v_attrs.atoms_per_residue`, since `hybrid_control` also
+      implies the BB block and the fixed-slot treatment, which integrated O must not inherit.
+
+      **3. The initial O.** `--integrated-o` keeps taking the three-atom `.initial.npy` and inserts the O
+      rows itself at `Infer_H_O`'s own placement, `O = C - 1.24 unitvec(unitvec(C-CA) + unitvec(C-N_next))`.
+      Nothing in the training tree or in `PDB_to_initial_structure.py` has to be regenerated, and Check 2
+      becomes exact by construction. Each chain's last residue has no next N: its O goes in the N-CA-C
+      plane at 120 degrees from CA-C on the far side from N, which is where its springs put it.
+
+      **4. Bonded terms for O**, physical, fixed before the tests, and reusing the existing nodes. The
+      C=O bond is a row appended to `Distance3D` and `Spring_bond`, `r0 = 1.24 A`, `k = 48 E_up/A^2`, the
+      backbone's own `--bond-stiffness`, which is the cap `upside3.md` 7.5 argues for at unit mass. The
+      two angles CA-C-O and O-C-N_next are rows appended to `Angle` and `Spring_angle` at
+      `cos 120 deg`, and the planarity term is a new `Dihedral_oop` and `Spring_oop` on
+      `(O, C, N_next, CA)` with target `pi` and `pbc` as the omega spring has. Each chain's last residue
+      gets the bond and the CA-C-O angle only; its azimuth about CA-C is a free coordinate, which is what
+      a terminal carboxylate O has and costs nothing since it is not an acceptor.
+
+      This set has its **exact minimum at the placement for any backbone geometry**, which is why it is
+      this set. `Angle` reads a cosine of normalised vectors and `Distance3D` a length, so radius and
+      direction separate: the bond fixes `|O-C| = 1.24`, and with `u = unitvec(CA-C)`, `v = unitvec(N-C)`
+      and the O direction `n`, the angle energy `(u.n - c0)^2 + (v.n - c0)^2` has gradient
+      `2(-cos phi - c0)(u+v)` at `n = -unitvec(u+v)`, which is parallel to `n` and so has no tangential
+      part whatever the CA-C-N angle `2 phi` is. The angles alone leave the out-of-plane direction flat at
+      `2 phi = 120 deg` and unstable below it, which is the planarity term's job, and that term is exactly
+      `pi` at the placement for any `phi`. The residual gradient at the placement is measured, not assumed.
+
+      The angle and planarity stiffnesses are the backbone's own constants for the same kind of term, 175
+      and 30. The rule this plan first wrote for them, that the integrated layout's fastest bonded mode must
+      not exceed the three-atom layout's, cannot be met at any angle stiffness and has been replaced by the
+      measurement. The largest eigenvalue of the bonded Hessian on chignolin is 767.61 E_up/A^2 placed and
+      944.80 integrated; the attribution run (k_O_angle = 0, k_oop = 0) gives 786.80 for the C=O bond alone,
+      787.67 with the planarity term and 944.80 with the angles, so the bond by itself raises the spectrum
+      2.5% because C gains a bonded neighbour, whatever the angles are set to. What the timesteps need is
+      resolution, not a frozen spectrum: 1/omega_max falls from 15.1 steps per fastest bonded period to 13.6
+      at dt 0.015 and from 25.2 to 22.7 at dt 0.009, both far from the stability bound (dt_max 0.072 and
+      0.065). The bond's own stiffness, the one `upside3.md` 7.5 names, is met exactly at 48.
+
+      **5. The node that reads O.** New type `infer_H_read_O` (CPU `src/hbond.cpp`, device
+      `src/device_hbond.cu`), same 6-wide output and same donors-then-acceptors order as `infer_H_O`, so
+      no consumer's `index1`/`index2` changes. Donors are inferred exactly as today from
+      `donors/id (n,3)` and `donors/bond_length`. Acceptors read `acceptors/id (n,2) = (C, O)` and emit
+      position `O` and direction `d = unitvec(O - C)`; the pullback is exact, `sens_v = (sens_d -
+      (d.sens_d) d)/|O-C|`, to `O` with `+sens_pos + sens_v` and to `C` with `-sens_v`. The writer picks
+      the group name from one module variable, so the twelve consumers of `b'infer_H_O'` follow it.
+      `Infer_H_O` is untouched and keeps serving ff2.1, ff3.0 and the hybrid.
+
+      **6. The pivot fix** (`findings.md` 4.28): delete the two explicit blocks that rotate C and the next
+      N, narrow the disjointness check to `rama_atom[0..2]`, and write `pivot_range = [C_i, n_atom)`.
+      Bitwise identical at stride 3, correct at stride 4.
+
+      **7. Readers.** `mdtraj_upside.py` reads the O column instead of rebuilding it and takes the
+      previous C from the map; `extract_vtf.py`, `get_info_from_upside_traj.py` and
+      `get_protection_state.py` follow the map; `tests/index_oracle.py` and `tests/device_dyn.py` gain the
+      stride-4 non-hybrid case; `tests/invariance.py` stops naming atoms by `% 3`; `tests/registry.py`
+      gains the new node type and the new writers; `tests/fixtures.py` gains an integrated-O fixture, built
+      into a fresh directory so `runs/m16_baseline/fixtures` stays frozen.
+
+      **Checks**, all four run; the numbers are in `findings.md` 4.29.
+      - [x] 1. `tests/node_fd.py`: `chig_intgo` 69 lines, `chig_intgo_hbbb` 75 and `1ubq_intgo` 69, all
+            **bad 0**. `Spring_oop`'s large median error on frame 0 is the native frame sitting at the
+            minimum (`E = 2.05e-11`, `max|F| = 3.40e-05`); the noise frame gives a median of 4.7e-05.
+      - [x] 2. **Plumbing.** With every O at the placed engine's own `infer_H_O` acceptor position, the
+            worst shared node differs by **1.739e-06** (`chig_intgo`, `chig_intgo_hbbb`) and **6.37e-07**
+            (`1ubq_intgo`), in both cases `rotamer`, whose belief propagation amplifies float32 rounding;
+            every other node is at or below 3.2e-08. The bonded gradient at the placement is
+            **2.48e-05** E_up/A on chignolin and **2.67e-04** on ubiquitin, against 1.15e+01 and 3.10e+01
+            on the backbone.
+      - [x] 3. **Regression and parity.** `tests/regress.py compare` against `runs/m16_baseline/pre_m16.npz`:
+            **0 of 4,055 differ, 0 only in A, 0 only in B**. `tests/config_diff.py` on the 28 frozen
+            fixtures: no dataset and no attribute differs apart from the `/input/args` strings.
+            `tests/index_oracle.py`: **0 mismatches on 31 fixtures**. `tests/device_v1.py` **0 failed** on
+            the Mac host backend and on a beagle3 A40 (`66618160`), 12 configs each. `pytest tests/`:
+            **40 passed**.
+      - [x] 4. **Short dynamics**, 24 runs of 2,000 tu from the native, seed 1, ubiquitin and the panel44
+            domains `3udcA02` and `1w0tA00`, four arms at both timesteps (`upside4/m2c_dynamics.py`,
+            `runs/m2c_dyn`): every run finite, **0 NaN**; 0 bad solves in 23 of 24, the exception being
+            CG-DM `1w0tA00` at `dt 0.009` with the O **placed** (9). `KE/1.5kT` run means 0.998-1.045
+            with the new degrees of freedom counted; `C=O` 0.685-1.831 A and `C-N` 0.744-1.905 A, both
+            about 4.3 sigma of `sqrt(kT/48)` over 22,500 samples a run; O's spread about the placement
+            0.230-0.234 A on ff3.0 and 0.249-0.259 A on CG-DM, timestep-independent and scaling as
+            `sqrt(T)` between the arms. The H-bond term does not notice on ff3.0 (24.631 bonds against
+            24.603, `hbond_energy` -102.491 against -102.497 E_up); CG-DM's +2.0 bonds is trajectory
+            divergence at T 0.942, which Check 2 rules out as an energy difference. TM is higher with the
+            O integrated in 10 of the 12 pairs (+0.044 ff3.0, +0.056 CG-DM), which one seed an arm cannot
+            separate from sampling.
+
+      **Audited and fixed (Antigravity, 2027-01-01):**
+      - `src/monte_carlo_sampler.cpp`: restored backward compatibility with legacy pre-built stride-3 `.up`
+        files (`pivot_range = [nextN+1, n_atom)`), which previously threw on load; `PivotSampler` now accepts
+        both unified `[C, n_atom)` and legacy `[nextN+1, n_atom)` ranges while rejecting axis overlap or
+        partial inclusion (`tests/test_integrated_o.py::test_pivot_moves_legacy_and_integrated_o`).
+      - `py/advanced_config.py`: replaced all 16 hardcoded stride-3 calculations with config-derived
+        `atoms_per_res` (3 or 4, raising on hybrid) (`tests/test_integrated_o.py::test_advanced_config_stride4`).
+
+### M3-M5 & Burn-Mode Schedule (2027-01-01, per `ANTIGRAVITY.md`)
+
+**Quota window plan (11:00 to 23:45 CST, ~13 h to weekly reset; Antigravity implementing M3 directly while
+Claude 5's M2c session is idle / free for parallel cluster runs):**
+- **Claude 5 estimated hours:** 0 h remaining on M2c (exited cleanly at 11:00 CST); optional 1.5–2 h if
+  delegated a cluster `panel44` comparison later, leaving local `src/` and `py/` free for Antigravity.
+- **Window 1 (11:00–16:00 CST):**
+  - [x] Audit M2c, fix `PivotSampler` legacy `.up` compatibility and `advanced_config.py` stride-4 support,
+        verify `pytest` (47 passed) and `regress.py compare` (0 of 4,055), commit & push M2c.
+  - [ ] **M3a (CG-DM `BB-SC` table + CPU/CUDA 1-body node):**
+        1. [x] `py/cg_bb_sc_dm.py` + `parameters/cg_dm/bb_sc.h5` (5 dry MARTINI BB types `P5, P4, Nda, N0, C5`
+               x 84 SC states = 420 K=4 bounded tables out to 15.4 A, `0 / 420` over 1.5 kT cut, median
+               `|W_max| = 0.229 kT`, max `0.739 kT`, `tests/test_cg_bb_sc.py` 5/5 passed).
+        2. [ ] CPU + CUDA `cg_bb_sc` 1-body energy node (`BackboneBead` emitting `(bb_com, h_j)` from
+               `pos` + `protein_hbond`, and `CGBBSCInteraction` blending the residue's `(h=0, h=0.5, h=1)`
+               triplet via quadratic Bernstein weights `(1-h)^2, 2h(1-h), h^2` with exact `dE/dh` pullback
+               to `protein_hbond` and exact `param_deriv`), wired as a 1-body argument to `cg_pair_short`.
+        3. [ ] Verify `node_fd.py` bad 0, table-vs-engine float32 equality, `regress.py compare` 0/4,055,
+               `device_v1.py` 0 failed on Mac host + `beagle3` GPU, and isolated `panel44` zero-correction
+               evaluation on `beagle3` to measure exact TM recovery from closing the BB-SC hole alone.
+- **Window 2 (16:00–21:00 CST):**
+  - [ ] **M3b (Stage A zero-init spline correction + GPU ConDiv trainer):**
+        1. Separate `/correction` loading and radial-only `param_deriv` for `cg_pair_short`, `cg_pair_long`,
+           and `cg_bb_sc` (`V_runtime = V_CG_ref + dV_theta`, L2 prior toward zero).
+        2. Zero-init `D1–D4` Stage A burial/coverage spline nodes on CPU + CUDA (`node_fd.py` bad 0,
+           `device_v1.py` 0 failed).
+        3. `L4` coil-collapsed misfold replay + `N2` class-balanced GPU ConDiv training harness, 2-protein
+           smoke test, and launch Stage A training on `beagle3`.
+- **Window 3 (21:00–23:45 CST):**
+  - [ ] **M3c (Zero-retraining pH + ligand builder + `CG-AA` `DES-Amber / TIP4P-D` pilot harness):**
+        1. Constant-pH titratable state tables (`ASH/GLH/HIP/LYN/CYM`) + titration 1-body chemical potential
+           verified with zero engine changes.
+        2. Small-molecule ligand bead-type table builder hook verified with zero engine changes.
+        3. `DES-Amber / TIP4P-D` `BU2` pilot harness + audit of any running cluster checkpoints.
+
 Per `upside4.md` 4: zero-init spline correction (Stage A, `D1-D4`) with `L4` misfold replay and `N2` class
 balance; experimental targets `H5`, `N3`, `I1` one at a time; then the Stage B decision. Three constraints
 from `upside4.md`'s 2026-12-31 revision bind this work before it starts.

@@ -50,6 +50,9 @@ def upside_config(fasta,
                   bond_stiffness=None,
                   angle_stiffness=None,
                   omega_stiffness=None,
+                  integrated_o=False,
+                  o_angle_stiffness=None,
+                  o_planarity_stiffness=None,
 
                   rama_library=None,
                   rama_sheet_mix_energy=None,
@@ -110,6 +113,12 @@ def upside_config(fasta,
         args.append('--angle-stiffness=%s'%angle_stiffness)
     if omega_stiffness is not None:
         args.append('--omega-stiffness=%s'%omega_stiffness)
+    if integrated_o:
+        args.append('--integrated-o')
+    if o_angle_stiffness is not None:
+        args.append('--o-angle-stiffness=%s'%o_angle_stiffness)
+    if o_planarity_stiffness is not None:
+        args.append('--o-planarity-stiffness=%s'%o_planarity_stiffness)
 
     if rama_library is not None:
         args.append('--rama-library=%s'%rama_library)

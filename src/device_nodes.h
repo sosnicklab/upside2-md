@@ -87,6 +87,11 @@ DeviceNode* device_wall_spring(AccumView potential, DeviceCoord& pos, int dim1,
 // sites are the donors then the acceptors of each system; atom holds 3 per site
 DeviceNode* device_infer_h_o(DeviceCoord& out, DeviceCoord& pos, const std::vector<int>& atom,
         const std::vector<float>& bond_length);
+// the same sites with the O read from pos: donor_elem and acceptor_elem are the output rows, donor_atom holds 3
+// per donor and acceptor_atom the carbonyl C and its O
+DeviceNode* device_infer_h_read_o(DeviceCoord& out, DeviceCoord& pos, const std::vector<int>& donor_elem,
+        const std::vector<int>& donor_atom, const std::vector<float>& donor_bond_length,
+        const std::vector<int>& acceptor_elem, const std::vector<int>& acceptor_atom);
 // n_donor of each system; the interaction's first set is the donors, its second the acceptors, both of `infer`
 DeviceNode* device_protein_hbond(DeviceGraph& graph, DeviceCoord& out, DeviceCoord& infer,
         const DeviceInteractionData& ig, const std::vector<int>& n_donor);
