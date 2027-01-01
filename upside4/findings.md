@@ -1302,3 +1302,105 @@ declared but never referenced` for `bp_new_beliefs`'s three edge counts, in the 
 other representation is dead. 664 warnings before, 736 after, no error and no new kind anywhere else. They
 are the compiler confirming that `if(LOG)` resolves at compile time, which is what scopes the change to
 one kernel; nothing was restructured to silence a diagnostic.
+
+### 4.27 What the CG-DM reference force field is worth at zero correction (2027-01-01)
+
+M2b runs the two panels the ff3.0 release was judged on with `dE_theta = 0`, so the number is what the
+physical base earns on its own. Both panels start from the native structure and are scored against it
+(`ff3_selection/panel.py`), so this is native stability and not de novo folding. Code
+`upside4/m2b_panel.py`, `upside4/m2b_meta.py` and `upside4/m2b_diagnose.py`; jobs and paths in
+`remote_jobs.md` row `upside4-m2b`.
+
+**The scorer was checked against the release before it was used on anything.** Run over ff3.0's own panel
+files in ff3.0's window it returns mean TM **0.704**, TM > 0.5 **0.940**, CA-RMSD median **1.89** and mean
+**2.02 A** on panel44 and **0.760 / 0.982 / 2.71 / 2.83** on mdCATH89, which are the numbers
+`checks/ff34_20261130/logs/f34_read_t1_50336166.out` and `checks/ff34_fullval_20261204/read_mdcath.txt`
+report, and its size and fold strata reproduce that reader's too (mdCATH 0.722 / 0.779 / 0.780 by size,
+0.742 / 0.770 / 0.769 by fold). Fold class here is DSSP's on the native backbone, with the carbonyl O
+placed by Upside's own `Infer_H_O` rule, and it puts 88 of the 89 mdCATH domains in the class
+`candidates_mdcath.csv` drew them for. Every number below therefore comes from one scorer.
+
+**The result**, frames after `t 2,000` to `t 10,000`, four seeds pooled, CA-RMSD with 10 residues trimmed
+from each terminus:
+
+| | panel44 (44 domains) | | | mdCATH89 (89 domains) | | |
+|---|---|---|---|---|---|---|
+| | CG-DM, T 0.9420 | CG-DM, T 0.8 | ff3.0, T 0.8 | CG-DM, T 0.9420 | CG-DM, T 0.8 | ff3.0, T 0.8 |
+| mean TM | **0.365** | 0.511 | 0.704 | **0.438** | 0.551 | 0.760 |
+| median TM | 0.343 | 0.504 | 0.728 | 0.432 | 0.553 | 0.779 |
+| TM > 0.5 | 0.131 | 0.512 | 0.940 | 0.291 | 0.681 | 0.982 |
+| RMSD median (A) | **5.63** | 3.85 | 1.89 | **6.66** | 4.94 | 2.71 |
+| RMSD mean (A) | 5.48 | 3.64 | 2.02 | 6.79 | 5.08 | 2.83 |
+| Rg / Rg_native | 0.969 | 0.953 | 0.967 | **0.923** | 0.933 | 0.974 |
+
+ff3.0's mdCATH panel ran at `dt 0.009` where every CG-DM arm here runs at the `dt 0.015` the evaluation
+was asked for, so its column carries a time-step difference as well; panel44's three columns are all at
+0.015.
+
+Paired over domains, CG-DM at 0.9420 minus ff3.0, with a 95% bootstrap interval: panel44 TM
+**-0.340 [-0.367, -0.312]** (Wilcoxon p 1e-13), RMSD +3.46 [+3.13, +3.77] A, Rg/Rg_native +0.002
+[-0.010, +0.015] (p 0.5); mdCATH89 TM **-0.322 [-0.340, -0.305]** (p 3e-16), RMSD +3.96 [+3.66, +4.31] A,
+Rg/Rg_native **-0.051 [-0.064, -0.040]** (p 8e-14).
+
+**Nothing has settled by 10,000 tu.** Read over the whole 20,000 tu instead, panel44 falls to TM 0.331 and
+RMSD 6.26 A and mdCATH89 to 0.404 and 7.26 A, with Rg/Rg_native 0.968 and 0.914. The runs are still
+losing structure when they stop, so these are upper bounds on what the base holds.
+
+**No fold class or composition is distinguishably worse.** panel44's paired TM loss is -0.313
+[-0.362, -0.268] helical, -0.362 [-0.411, -0.316] beta, -0.366 [-0.406, -0.319] mixed; mdCATH89's is
+-0.305, -0.338 and -0.324 with intervals of the same width, -0.338 / -0.339 / -0.291 over its three size
+bins, and -0.325 against -0.320 between its charge-poor and charge-rich halves. The failure is uniform.
+
+**The one stratified signal is compaction, and it follows charge.** On mdCATH89 the charge-rich half
+(above 25% D, E, K, R) loses 0.061 [0.084, 0.042] of Rg/Rg_native against ff3.0 where the charge-poor half
+loses 0.041 [0.053, 0.030], and the hydrophobic-rich half (above 39% A, C, I, L, M, F, V, W) loses 0.036
+against the hydrophobic-poor half's 0.067. panel44 shows the same two directions.
+
+**Health.** All 1,064 runs (176 + 356 at T = 0.9420 and 176 + 356 at T = 0.8) finite, no NaN anywhere.
+`KE / 1.5kT` per domain 1.023-1.064 (mean 1.037) on panel44 and 1.020-1.086 (1.045) on mdCATH89 at 0.9420
+(1.021-1.066 mean 1.037 and 1.018-1.091 mean 1.046 at 0.8), against ff3.0's 1.016-1.040 at the same `dt
+0.015` and 1.004-1.008 at its `dt 0.009`: the excess is the time step's discretisation, not the force
+field's. Largest peptide C-N bond 2.07 A, 2.13 A, 2.02 A and 2.03 A, against ff3.0's 2.03 and 2.00.
+Belief propagation failed its convergence test 8,987 times over panel44's 176 runs (51 a run), 59,037
+times over mdCATH89's 356 (166 a run), 3,621 times over panel44's T = 0.8 control (176 runs) and 23,903
+times over mdCATH89's T = 0.8 control (356 runs), about 4e-5 of the solves; that counter is the iteration
+limit and not a NaN, and every frame of every run is finite. ff3.0's panel ran below `--log-level
+detailed` and has no such counter, so it is unmeasured there rather than zero.
+
+**What is missing, measured against each domain's own native structure** with the same most-probable-rotamer
+rule on both (`upside4/m2b_diagnose.py`, every 100th scored frame):
+
+| | panel44 CG-DM 0.9420 | panel44 CG-DM 0.8 | panel44 native | mdCATH CG-DM | mdCATH native |
+|---|---|---|---|---|---|
+| closest bead to a foreign backbone atom (A) | 0.44 | 0.52 | 0.96 | 0.42 | 1.04 |
+| such pairs under 3 A, per domain | 8.3 | 6.5 | 0.8 | 22.1 | 2.8 |
+| domains with any | 44 of 44 | 44 of 44 | 21 of 44 | 89 of 89 | 71 of 89 |
+| side-chain neighbours within 10 A | 12.17 | 12.19 | 10.66 | 14.37 | 12.09 |
+| opposite-charge contacts under 6 A | 2.57 | 2.51 | 2.57 | 6.06 | 5.20 |
+| like-charge contacts under 6 A | 1.23 | 0.92 | 0.50 | 2.17 | 1.06 |
+
+1. **The absent BB-SC table is the specific defect.** A side-chain bead reaches 0.42 to 0.44 A of another
+   residue's N, CA or C where the native backbone with the same rotamer rule reaches 0.96 to 1.04, and
+   sub-3 A pairs run 10x the native count on panel44 and 8x on mdCATH89, in every domain of both. The M2
+   config has no side-chain to backbone nonbonded term at all (`plan.md` M2), and only N, CA, C and CB
+   hold two backbones apart, so this is the predicted hole appearing where it was predicted.
+2. **The absent burial term shows as uniform over-packing**: 15% more side-chain neighbours than the
+   native on panel44 and 19% on mdCATH89, every domain of both, with mdCATH89's radius of gyration down to
+   0.923 of native against ff3.0's 0.974.
+3. **`Qd`-`Qa` overbinding is not supported as a specific effect.** Opposite-charge contacts rise by 0%
+   and 16% while like-charge contacts rise by 147% and 106%, so relative to like-charge contacts charge
+   specificity is *weaker* than the native's, 2.1 against 5.1 on panel44 and 2.8 against 4.9 on mdCATH89.
+   What the charged beads do is pull everything closer: the charge content tracks the compaction, above.
+
+**The temperature is a third of the gap and none of the damage.** CG-DM at ff3.0's own `T = 0.8` and
+10,000 tu recovers TM 0.365 to 0.511 of the 0.704 on panel44 and 0.438 to 0.551 of the 0.760 on mdCATH89,
+so 0.146 of panel44's 0.339 gap is temperature and 0.193 is the force field, and 0.113 of mdCATH89's 0.322
+against 0.209. But every fingerprint is unchanged at 0.8: neighbours 12.19 against 12.17 (native 10.66),
+sub-3 A backbone pairs 6.5 against 8.3 (native 0.8), like-charge contacts 1.8x native against 2.5x. The
+structures are wrong for the same reasons at either temperature; the colder run merely leaves them less
+time to get there. This is a control and not a result, because at 0.8 the CG-DM tables are not potentials
+of mean force.
+
+**No fingerprint predicts which domain loses most.** Spearman of each excess over the native against the
+per-domain TM loss is |rho| <= 0.26 with p >= 0.09 on both panels. The three defects are present in every
+domain at about the same size, and the variation in loss across domains is not theirs to explain.

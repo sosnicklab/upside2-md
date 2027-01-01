@@ -457,7 +457,35 @@ CG-DM's or is off.
         linear run reports its largest finite spread as the float32 ceiling of 103.3.
       * **Cost**: `cg_pair_short` is 1.556 ms against 0.575 ms on ubiquitin, 2.7x the node and 2.2x the
         whole trajectory. No guard, clamp or floor was added, and no tolerance was moved.
-- [ ] CG-DM at `dE_theta = 0` on `panel44` and `mdCATH89`, against ff3.0's `TM 0.704` / `0.760`.
+- [x] **M2b: CG-DM at `dE_theta = 0` on `panel44` and `mdCATH89`** (done 2027-01-01, `findings.md` 4.27:
+      mean TM **0.365** and **0.438** against ff3.0's 0.704 and 0.760, paired **-0.340** and **-0.322**;
+      the temperature carries 0.146 of panel44's gap and 0.113 of mdCATH89's, the force field the rest;
+      the absent BB-SC table and the absent burial term show in every domain of both panels, charged
+      overbinding does not), against ff3.0's `TM 0.704` / `0.760`
+      and `RMSD 1.89` / `2.71 A` (`checks/ff34_20261130/logs/f34_read_t1_50336166.out`,
+      `checks/ff34_fullval_20261204/read_mdcath.txt`). The panels are `ff3_selection`'s, read and never
+      written; the protocol is `ff3_selection/panel.py`'s, so the number is native stability, not de novo
+      folding: start from the domain's native structure, heat from `T/20` to `T` between `t 96` and
+      `t 400`, seeds 1 to 4, frame interval 10, pivot MC every 5 tu, `dt 0.015`, TM every 10th frame after
+      `t 2,000` by the benchmark's own `tmscore.py` at `step 2`, CA-RMSD over every frame after `t 2,000`
+      with 10 residues trimmed from each terminus. Code `upside4/m2b_panel.py` and `upside4/m2b_meta.py`,
+      cluster work directory `/project/trsosnic/yinhan/upside4/m2b`.
+      Two settings depart from ff3.0's panel on purpose, and the report carries both:
+      * **`T = 0.9420 T_up`** (303.15 K on ff3.0's calibration) where the panel ran `0.8`. A potential of
+        mean force is the free energy only at the temperature it was integrated at, so CG-DM's tables have
+        one physically meaningful temperature and it is not the panel's. The confound this creates is
+        answered by a control arm of CG-DM at `T = 0.8` on `panel44`, which meets ff3.0's published
+        numbers at their own temperature.
+      * **20,000 tu** where the panel ran 10,000, scored in both ff3.0's window (`t 2,000` to `10,000`)
+        and the whole run, so the second half says whether the structures are still moving.
+
+      The diagnosis of what the zero correction leaves out is `upside4/m2b_diagnose.py`, three
+      fingerprints read on the scored frames with each domain's native structure as the reference:
+      the closest approach of a side-chain bead to a foreign backbone atom and the count of such pairs
+      under 3 A (the absent BB-SC table), side-chain neighbours within 10 A (the absent burial term),
+      and contacts within 6 A between opposite charges against contacts between like charges (dry
+      MARTINI's `Qd`-`Qa` attraction, which the panel's implicit solvent would screen). The like-charge
+      count is the control that separates charge overbinding from plain collapse.
 - [ ] integrated carbonyl O per `upside3.md` 7.5.
 
 ### M3-M5

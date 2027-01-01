@@ -428,4 +428,52 @@ that finish, so the fix sits inside the seed scatter, and a 20,000 tu trajectory
 two log runs of one seed on two engines differ by 0.08. The cost is 2.7x on the node and 2.2x on the
 trajectory.
 
-**Stopped here for review**: `panel44` and `mdCATH89` are not launched.
+M2a was audited and committed as `f68c72b`.
+
+## 2027-01-01 M2b launched: the zero-correction evaluation on both ff3.0 panels
+
+**Built** (`plan.md` M2b): `upside4/m2b_panel.py` writes a CG-DM config per domain, runs a whole panel as
+one `upside --gpu` process a seed, and scores TM, CA-RMSD, radius of gyration and health;
+`upside4/m2b_meta.py` gives each domain its fold class from DSSP on the native backbone, with the
+carbonyl O placed by Upside's own `Infer_H_O` rule; `upside4/m2b_diagnose.py` reads the three fingerprints
+of what the zero correction leaves out. Cluster work directory `/project/trsosnic/yinhan/upside4/m2b`,
+submission scripts `upside4/cluster/m2b_*.sbatch`, jobs in `remote_jobs.md` row `upside4-m2b`.
+
+**The scorer reproduces ff3.0's published panel exactly.** Run over the release's own `f34_03` files in
+the release's window, it returns mean TM **0.704**, TM > 0.5 **0.940**, RMSD median **1.89** and mean
+**2.02 A** on panel44, which are the four numbers
+`checks/ff34_20261130/logs/f34_read_t1_50336166.out` reports. The comparison therefore rests on one
+scorer rather than on two, and ff3.0 now has per-domain values in the same strata as CG-DM.
+
+**The fold classes reproduce the release's too.** DSSP on the native backbone puts 88 of the 89 mdCATH
+domains in the class `candidates_mdcath.csv` drew them for, so the mdCATH fold rows can be read against
+ff3.0's published ones, and panel44, which has no published classes, gets the same definition.
+
+**The smoke passed end to end** (job `66539664`, A100): 2 domains x 2 seeds x 2,000 tu, every frame
+finite, KE/1.5kT 0.83-1.25, CNmax 1.92 A, 1 belief-propagation non-convergence in four runs, which is
+the solver's iteration limit and not a NaN. Throughput on that A100 is 364 steps/s for a 44-system
+process and 108 for an 89-system one.
+
+**Ran**: panel44 (`66540606`, 1 GPU, 2 h 44 min) and mdCATH89 (`66541143`, 2 GPUs, 5 h 59 min) on
+beagle3, 20,000 tu, four seeds, T = 0.9420 T_up, plus a T = 0.8 control of each at ff3.0's own 10,000 tu
+(`66556508` 1 h 24 min, `66565939` 4 h 44 min). A first mdCATH submission died at 40 s on a `--mem` I set
+too tight for two 89-system processes; the resubmission takes the node's default share and peaked at
+22.3 G.
+
+**Result** (`findings.md` 4.27): zero-correction CG-DM holds **TM 0.365** on panel44 and **0.438** on
+mdCATH89 where ff3.0 holds 0.704 and 0.760, paired **-0.340 [-0.367, -0.312]** and **-0.322 [-0.340,
+-0.305]**, with CA-RMSD 5.63 and 6.66 A against 1.89 and 2.71. Every one of the 708 runs is finite,
+`KE/1.5kT` per domain 1.020-1.086, largest C-N bond 2.13 A, and belief propagation missed its convergence
+test on about 4e-5 of its solves without ever producing a NaN. Nothing has settled by 10,000 tu: read over
+the whole 20,000 the two panels fall to 0.331 and 0.404.
+
+**Diagnosis**: the temperature carries 0.146 of panel44's 0.339 gap and 0.113 of mdCATH89's 0.322, the
+force field the rest (0.193 and 0.209), but the
+structural fingerprints are identical at either temperature. Against each domain's own native structure, a
+side-chain bead reaches 0.42 A of a foreign backbone atom where the native reaches 1.04, and sub-3 A pairs
+run 8x to 10x the native count in every domain of both panels: the absent BB-SC table. Side-chain
+neighbours run 15% and 19% above the native in every domain: the absent burial term. Charged overbinding
+is not supported, opposite-charge contacts rising 0% and 16% where like-charge contacts rise 147% and
+106%, so charge specificity is weaker than the native's rather than stronger.
+
+**Stopped here for review**: M2c (the integrated carbonyl O) and M3 are not started.
